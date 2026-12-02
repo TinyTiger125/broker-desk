@@ -5,6 +5,7 @@ import { join } from "node:path";
 import { gzipSync } from "node:zlib";
 
 const SOURCE_URL = "https://www.post.japanpost.jp/service/search/zipcode/download/utf/zip/utf_ken_all.zip";
+const RELEASE_PAGE = "https://www.post.japanpost.jp/service/search/zipcode/download/utf-zip.html";
 const OUTPUT_PATH = join(process.cwd(), "src", "data", "japan-postal-code-index.ts");
 
 function parseCsvLine(line) {
@@ -41,6 +42,11 @@ async function main() {
   const tempDir = mkdtempSync(join(tmpdir(), "broker-desk-postal-"));
   const zipPath = join(tempDir, "utf_ken_all.zip");
   try {
+    const releaseResponse = await fetch(RELEASE_PAGE);
+    if (!releaseResponse.ok) throw new Error(`postal release page unavailable: ${releaseResponse.status}`);
+    const release = (await releaseResponse.text()).match(/<p\b[^>]*>\s*(\d{4})年(\d{1,2})月(\d{1,2})日更新\s*<\/p>/);
+    if (!release) throw new Error("Japan Post release date not found");
+    const sourceReleaseDate = [release[1], release[2].padStart(2, "0"), release[3].padStart(2, "0")].join("-");
     const response = await fetch(SOURCE_URL);
     if (!response.ok) throw new Error(`download failed: ${response.status} ${response.statusText}`);
     writeFileSync(zipPath, Buffer.from(await response.arrayBuffer()));
@@ -83,6 +89,7 @@ async function main() {
       "export const JAPAN_POSTAL_CODE_INDEX_METADATA = {",
       `  generatedAt: ${JSON.stringify(generatedAt)},`,
       `  source: ${JSON.stringify(SOURCE_URL)},`,
+      `  sourceReleaseDate: ${JSON.stringify(sourceReleaseDate)},`,
       `  postalCodeCount: ${postalCodeCount},`,
       `  format: "gzip+base64",`,
       "} as const;",
