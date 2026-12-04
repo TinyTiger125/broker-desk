@@ -45,6 +45,9 @@ const copy = {
     notes: "メモ",
     yen: "円",
     unset: "未設定",
+    otherInfo: "その他の物件情報",
+    emptyGroup: "入力された項目はありません。",
+    filledCount: (filled: number, total: number) => `入力済み ${filled}/${total} 項目`,
   },
   zh: {
     companyRead: "公司成员可见／只读",
@@ -65,6 +68,9 @@ const copy = {
     notes: "备注",
     yen: "日元",
     unset: "未设置",
+    otherInfo: "其他物件信息",
+    emptyGroup: "没有已填写的项目。",
+    filledCount: (filled: number, total: number) => `已填 ${filled}/${total} 项`,
   },
   ko: {
     companyRead: "회사 구성원 공개 / 읽기 전용",
@@ -85,6 +91,9 @@ const copy = {
     notes: "메모",
     yen: "엔",
     unset: "미설정",
+    otherInfo: "기타 매물 정보",
+    emptyGroup: "입력된 항목이 없습니다.",
+    filledCount: (filled: number, total: number) => `입력 ${filled}/${total}개`,
   },
 } as const;
 
@@ -105,6 +114,18 @@ function formatBusinessValue(value: string, sourceRow: number, unset: string): s
   return value;
 }
 
+function isFilledValue(value: string): boolean {
+  const trimmed = value.trim();
+  if (!trimmed) return false;
+  try {
+    const parsed = JSON.parse(trimmed) as unknown;
+    if (Array.isArray(parsed)) return parsed.length > 0;
+  } catch {
+    // Plain text, including "0" and "無", is a filled value.
+  }
+  return true;
+}
+
 export function PropertyProfileReadOnly({ locale, reason, property }: PropertyProfileReadOnlyProps) {
   const text = copy[locale];
   return (
@@ -112,42 +133,51 @@ export function PropertyProfileReadOnly({ locale, reason, property }: PropertyPr
       <p className="rounded-lg border border-sky-200 bg-sky-50 px-4 py-3 text-sm font-semibold text-sky-900">
         {reason === "company_read" ? text.companyRead : text.ownerReadOnly}
       </p>
-      <dl className="grid gap-x-6 gap-y-4 sm:grid-cols-2">
-        <div><dt className="text-xs font-bold text-slate-500">{text.furigana}</dt><dd className="mt-1 text-sm text-slate-800">{property.furigana || text.unset}</dd></div>
-        <div><dt className="text-xs font-bold text-slate-500">{text.area}</dt><dd className="mt-1 text-sm text-slate-800">{property.area || text.unset}</dd></div>
-        <div><dt className="text-xs font-bold text-slate-500">{text.postalCode}</dt><dd className="mt-1 text-sm text-slate-800">{property.postalCode ? formatJapanesePostalCode(property.postalCode) : text.unset}</dd></div>
-        <div><dt className="text-xs font-bold text-slate-500">{text.usage}</dt><dd className="mt-1 text-sm text-slate-800">{property.usage || text.unset}</dd></div>
-        <div><dt className="text-xs font-bold text-slate-500">{text.size}</dt><dd className="mt-1 text-sm text-slate-800">{formatNumber(property.sizeSqm, text.unset)}</dd></div>
-        <div><dt className="text-xs font-bold text-slate-500">{text.price}</dt><dd className="mt-1 text-sm text-slate-800">{formatNumber(property.listingPrice, text.unset)}{Number.isFinite(property.listingPrice) ? ` ${text.yen}` : ""}</dd></div>
-        <div><dt className="text-xs font-bold text-slate-500">{text.listingRent}</dt><dd className="mt-1 text-sm text-slate-800">{formatNumber(property.listingRent, text.unset)}{typeof property.listingRent === "number" && Number.isFinite(property.listingRent) ? ` ${text.yen}` : ""}</dd></div>
-        <div><dt className="text-xs font-bold text-slate-500">{text.listingCommonFee}</dt><dd className="mt-1 text-sm text-slate-800">{formatNumber(property.listingCommonFee, text.unset)}{typeof property.listingCommonFee === "number" && Number.isFinite(property.listingCommonFee) ? ` ${text.yen}` : ""}</dd></div>
-        <div><dt className="text-xs font-bold text-slate-500">{text.managementFee}</dt><dd className="mt-1 text-sm text-slate-800">{formatNumber(property.managementFee, text.unset)}{typeof property.managementFee === "number" && Number.isFinite(property.managementFee) ? ` ${text.yen}` : ""}</dd></div>
-        <div><dt className="text-xs font-bold text-slate-500">{text.repairFee}</dt><dd className="mt-1 text-sm text-slate-800">{formatNumber(property.repairFee, text.unset)}{typeof property.repairFee === "number" && Number.isFinite(property.repairFee) ? ` ${text.yen}` : ""}</dd></div>
-        <div className="sm:col-span-2"><dt className="text-xs font-bold text-slate-500">{text.notes}</dt><dd className="mt-1 whitespace-pre-wrap text-sm text-slate-800">{property.notes || text.unset}</dd></div>
-      </dl>
       <div className="space-y-3 border-t border-slate-200 pt-4" aria-label="重要事項説明書の物件項目">
         <div>
           <h2 className="text-base font-black text-slate-950">重要事項説明書の物件項目</h2>
         </div>
         {PROPERTY_BUSINESS_GROUPS.map((group) => {
-          const fields = PROPERTY_BUSINESS_FIELDS.filter((field) => field.groupId === group.id);
-          const hasValue = fields.some((field) => propertyBusinessFieldValue(field, property.businessFields ?? {}, { name: property.name, roomNumber: property.roomNumber ?? "", address: property.address ?? "", sizeSqm: "" }).trim() || propertyBusinessFieldDetailValue(field, property.businessFields ?? {}).trim());
+          const fields = PROPERTY_BUSINESS_FIELDS.filter((field) => field.groupId === group.id && !field.duplicateOf);
+          const filledFields = fields.filter((field) => isFilledValue(propertyBusinessFieldValue(field, property.businessFields ?? {}, { name: property.name, roomNumber: property.roomNumber ?? "", address: property.address ?? "", sizeSqm: "" })) || isFilledValue(propertyBusinessFieldDetailValue(field, property.businessFields ?? {})));
+          const hasValue = filledFields.length > 0;
           return (
             <details key={group.id} open={hasValue} className="rounded-lg border border-slate-200 bg-slate-50 p-3">
-              <summary className="cursor-pointer text-sm font-black text-slate-900" aria-label={group.label}>{group.label}</summary>
-              <dl className="mt-3 grid gap-x-4 gap-y-3 sm:grid-cols-2">
-                {fields.map((field) => {
+              <summary className="cursor-pointer text-sm font-black text-slate-900" aria-label={group.label}>{group.label}<span className="ml-2 text-xs font-semibold text-slate-500">{text.filledCount(filledFields.length, fields.length)}</span></summary>
+              {filledFields.length === 0 ? <p className="mt-3 text-sm text-slate-500">{text.emptyGroup}</p> : <dl className="mt-3 grid gap-x-4 gap-y-3 sm:grid-cols-2">
+                {filledFields.map((field) => {
                   const value = propertyBusinessFieldValue(field, property.businessFields ?? {}, { name: property.name, roomNumber: property.roomNumber ?? "", address: property.address ?? "", sizeSqm: typeof property.sizeSqm === "number" ? String(property.sizeSqm) : "" });
                   const detailValue = propertyBusinessFieldDetailValue(field, property.businessFields ?? {});
                   const semantics = getPropertyFieldSemantics(field.sourceRow);
                   const label = semantics.displayLabel ?? (semantics.context ? `${semantics.context}｜${field.label}` : field.label);
-                  return <div key={`${field.sourceRow}-${field.key}`}><dt className="text-xs font-bold text-slate-500">{label}{field.duplicateOf ? "（同一データ）" : ""}</dt><dd className="mt-1 whitespace-pre-wrap text-sm text-slate-800">{formatBusinessValue(value, field.sourceRow, text.unset)}</dd>{semantics.detailLabel ? <><dt className="mt-2 text-xs font-bold text-slate-500">{semantics.detailLabel}</dt><dd className="mt-1 whitespace-pre-wrap text-sm text-slate-800">{detailValue || text.unset}</dd></> : null}</div>;
+                  const mainValueFilled = isFilledValue(value);
+                  const detailValueFilled = isFilledValue(detailValue);
+                  return <div key={`${field.sourceRow}-${field.key}`}>{mainValueFilled ? <><dt className="text-xs font-bold text-slate-500">{label}</dt><dd className="mt-1 whitespace-pre-wrap text-sm text-slate-800">{formatBusinessValue(value, field.sourceRow, text.unset)}</dd></> : null}{semantics.detailLabel && detailValueFilled ? <><dt className="mt-2 text-xs font-bold text-slate-500">{semantics.detailLabel}</dt><dd className="mt-1 whitespace-pre-wrap text-sm text-slate-800">{detailValue}</dd></> : null}</div>;
                 })}
-              </dl>
+              </dl>}
             </details>
           );
         })}
       </div>
+      <details className="rounded-lg border border-slate-200 bg-slate-50 p-3">
+        <summary className="cursor-pointer text-sm font-black text-slate-900">{text.otherInfo}</summary>
+        {(() => {
+          const legacyRows = [
+            [text.furigana, property.furigana ? property.furigana : ""],
+            [text.area, property.area ? property.area : ""],
+            [text.postalCode, property.postalCode ? formatJapanesePostalCode(property.postalCode) : ""],
+            [text.usage, property.usage ? property.usage : ""],
+            [text.size, typeof property.sizeSqm === "number" && Number.isFinite(property.sizeSqm) ? formatNumber(property.sizeSqm, text.unset) : ""],
+            [text.price, typeof property.listingPrice === "number" && Number.isFinite(property.listingPrice) ? `${formatNumber(property.listingPrice, text.unset)} ${text.yen}` : ""],
+            [text.listingRent, typeof property.listingRent === "number" && Number.isFinite(property.listingRent) ? `${formatNumber(property.listingRent, text.unset)} ${text.yen}` : ""],
+            [text.listingCommonFee, typeof property.listingCommonFee === "number" && Number.isFinite(property.listingCommonFee) ? `${formatNumber(property.listingCommonFee, text.unset)} ${text.yen}` : ""],
+            [text.managementFee, typeof property.managementFee === "number" && Number.isFinite(property.managementFee) ? `${formatNumber(property.managementFee, text.unset)} ${text.yen}` : ""],
+            [text.repairFee, typeof property.repairFee === "number" && Number.isFinite(property.repairFee) ? `${formatNumber(property.repairFee, text.unset)} ${text.yen}` : ""],
+            [text.notes, property.notes ? property.notes : ""],
+          ].filter(([, value]) => isFilledValue(value));
+          return legacyRows.length === 0 ? <p className="mt-3 text-sm text-slate-500">{text.emptyGroup}</p> : <dl className="mt-3 grid gap-x-4 gap-y-3 sm:grid-cols-2">{legacyRows.map(([label, value]) => <div key={label}><dt className="text-xs font-bold text-slate-500">{label}</dt><dd className="mt-1 whitespace-pre-wrap text-sm text-slate-800">{value}</dd></div>)}</dl>;
+        })()}
+      </details>
     </section>
   );
 }

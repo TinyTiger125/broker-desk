@@ -97,9 +97,9 @@ const ordinanceNames = [
 
 const semantics: Record<number, PropertyFieldSemantics> = {
   11: { unit: "階" }, 12: { unit: "階" }, 13: { unit: "㎡" }, 19: { unit: "㎡" }, 20: { unit: "㎡" },
-  21: { displayLabel: "専有部分｜バルコニー有無", options: yesNo, context: "友人追加項目。専用使用権表のバルコニーとは別オブジェクト。" },
-  22: { displayLabel: "専有部分｜バルコニー面積", unit: "㎡", context: "友人追加項目。専用使用権表のバルコニーとは別オブジェクト。" },
-  25: { displayLabel: "未完成物件等｜該当の有無（同一データ）", options: ["該当します", "該当しません"], context: "175行（第14項）と同一データ。" },
+  21: { displayLabel: "専有部分｜バルコニー有無", options: yesNo },
+  22: { displayLabel: "専有部分｜バルコニー面積", unit: "㎡" },
+  25: { displayLabel: "未完成物件等｜該当の有無", options: ["該当します", "該当しません"] },
   26: { displayLabel: "土地｜敷地権の登記", options: yesNo, detailLabel: "有の場合は敷地権、無の場合は敷地利用権" },
   30: { unit: "㎡" }, 32: { unit: "持分" }, 34: { unit: "㎡" }, 35: { unit: "㎡" }, 36: { unit: "㎡" },
   37: { displayLabel: "土地｜規約敷地", options: ["無", "有"], detailLabel: "有の場合の詳細" },
@@ -185,8 +185,8 @@ const semantics: Record<number, PropertyFieldSemantics> = {
   158: { displayLabel: "飲用水｜整備予定", context: "飲用水", detailLabel: "予定時期（令和 年 月頃）" },
   159: { displayLabel: "飲用水｜負担金予定額", context: "飲用水", unit: "円" },
   160: { displayLabel: "ガス｜直ちに利用可能な施設", context: "ガス" },
-  161: { displayLabel: "ガス｜供給方式", options: ["都市ガス", "プロパンガス", "ガス引込無し"], context: "友人追加項目；ガス欄の供給方式を三択で保持。" },
-  162: { displayLabel: "ガス｜供給会社", context: "友人追加項目。", detailLabel: "会社名" },
+  161: { displayLabel: "ガス｜供給方式", options: ["都市ガス", "プロパンガス", "ガス引込無し"] },
+  162: { displayLabel: "ガス｜供給会社", detailLabel: "会社名" },
   163: { displayLabel: "ガス｜整備予定", context: "ガス", detailLabel: "予定時期（令和 年 月頃）" },
   164: { displayLabel: "ガス｜負担金予定額", context: "ガス", unit: "円" },
   165: { options: ["該当"], detailLabel: "ガスの敷地内配管等設備の所有権・使用権が第三者にある場合" },
@@ -215,8 +215,8 @@ const semantics: Record<number, PropertyFieldSemantics> = {
   210: { displayLabel: "管理業者管理者方式｜該当の有無", options: applicable },
   211: { displayLabel: "建物｜維持修繕記録｜共用部分｜有無", options: yesNo },
   212: { displayLabel: "建物｜維持修繕記録｜共用部分｜内容", detailLabel: "有の場合の記録内容" },
-  213: { displayLabel: "建物｜維持修繕記録｜専有部分（売買対象部分）｜有無（C3-358）", options: yesNo },
-  214: { displayLabel: "建物｜維持修繕記録｜専有部分（売買対象部分）｜内容（C3-358）", detailLabel: "有の場合の記録内容" },
+  213: { displayLabel: "建物｜維持修繕記録｜専有部分（売買対象部分）｜有無", options: yesNo },
+  214: { displayLabel: "建物｜維持修繕記録｜専有部分（売買対象部分）｜内容", detailLabel: "有の場合の記録内容" },
 };
 
 export function getPropertyFieldSemantics(sourceRow: number): PropertyFieldSemantics {

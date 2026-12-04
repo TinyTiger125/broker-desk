@@ -229,7 +229,7 @@ function PropertyBusinessSection({
             const updateDetail = (next: string) => onBusinessChange(propertyBusinessFieldDetailKey(field), next);
             return (
               <div key={`${field.sourceRow}-${field.key}`} className={effectiveKind === "textarea" || effectiveKind === "multi" ? "space-y-1 md:col-span-2" : "space-y-1"}>
-                <label htmlFor={id} className="text-sm font-semibold text-slate-700">{label}{field.duplicateOf ? <span className="ml-1 text-xs font-normal text-slate-500">（同一データ）</span> : null}</label>
+                <label htmlFor={id} className="text-sm font-semibold text-slate-700">{label}</label>
                 {semantics.detailLabel ? <label htmlFor={`${id}-detail`} className="block text-xs font-medium text-slate-500">{semantics.detailLabel}</label> : null}
                 {effectiveKind === "multi" ? (
                   <fieldset className="grid gap-2 rounded-lg border border-slate-300 bg-white p-3 sm:grid-cols-2">
@@ -493,7 +493,7 @@ export function PropertyResponsiveForm({ action, locale, initialValues, initialB
           <h2 id="property-business-fields-heading" className="text-base font-black text-slate-950">重要事項説明書の物件項目</h2>
         </div>
         {PROPERTY_BUSINESS_GROUPS.map((group, index) => {
-          const fields = PROPERTY_BUSINESS_FIELDS.filter((field) => field.groupId === group.id);
+          const fields = PROPERTY_BUSINESS_FIELDS.filter((field) => field.groupId === group.id && !field.duplicateOf);
           const hasValue = fields.some((field) => propertyBusinessFieldValue(field, businessFields, { name: values.name, roomNumber: values.roomNumber, address: values.address, sizeSqm: values.sizeSqm }).trim());
           const basicCompatibility = index === 0 ? (
             <div className="mb-3 grid gap-3 rounded-lg border border-blue-100 bg-blue-50/50 p-3 md:grid-cols-2">
