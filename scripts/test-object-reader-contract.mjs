@@ -20,12 +20,16 @@ function load(filePath, dependencies = {}) {
   return moduleInstance.exports;
 }
 
-const contract = load(path.join(root, "src/lib/object-reader-contract.ts"));
+const catalog = load(path.join(root, "src/lib/property-business-field-catalog.ts"));
+const contract = load(path.join(root, "src/lib/object-reader-contract.ts"), {
+  "@/lib/property-business-field-catalog": catalog,
+});
 const attribution = load(path.join(root, "src/lib/object-reader-attribution.ts"), {
   "@/lib/object-reader-contract": contract,
 });
 const mapping = load(path.join(root, "src/lib/object-reader-mapping.ts"), {
   "@/lib/object-reader-attribution": attribution,
+  "@/lib/object-reader-contract": contract,
 });
 const readerSource = fs.readFileSync(path.join(root, "src/lib/openai-object-reader.ts"), "utf8");
 const routingSource = fs.readFileSync(path.join(root, "src/lib/ai/model-routing.ts"), "utf8");
@@ -57,6 +61,11 @@ assert.equal(contract.parseObjectReaderResponse({
   pages: [{ pageNumber: 1, lines: ["面積 15.34㎡"] }],
   candidates: [candidate("object_1", "物件", "property.sizeSqm", "15.34")],
 }).candidates[0].fieldKey, "property.sizeSqm");
+assert.equal(contract.parseObjectReaderResponse({
+  documentType: "important_matters",
+  pages: [{ pageNumber: 1, lines: ["床面積（壁芯） 42.10㎡"] }],
+  candidates: [candidate("object_1", "物件", "c3_016", "42.10")],
+}).candidates[0].fieldKey, "c3_016", "C3 business catalog keys must be accepted by the reader contract");
 assert.equal(contract.parseObjectReaderResponse({
   documentType: "registry",
   pages: [{ pageNumber: 1, lines: ["物件名 合成物件"] }],
@@ -137,9 +146,27 @@ const oneObject = mapping.mapObjectReaderCandidates({
   existingFields: [{ fieldKey: "property.name", value: "人类已保存物件", normalizedValue: "人类已保存物件" }],
 });
 assert.equal(oneObject.status, "mapped");
-assert.deepEqual(oneObject.preservedFieldKeys, ["property.name"]);
-assert.equal(oneObject.decisions.find((item) => item.fieldKey === "property.name")?.action, "preserve_existing");
+assert.deepEqual(oneObject.preservedFieldKeys, ["c3_001"]);
+assert.equal(oneObject.decisions.find((item) => item.fieldKey === "c3_001")?.action, "preserve_existing", "legacy name output must target the C3 name field");
 assert.equal(oneObject.decisions.find((item) => item.fieldKey === "lease.rent")?.action, "suggest");
+
+const twoAreas = mapping.mapObjectReaderCandidates({
+  candidates: [
+    candidate("object_1", "物件", "c3_001", "合成レジデンス"),
+    candidate("object_1", "物件", "c3_016", "42.10"),
+    candidate("object_1", "物件", "c3_017", "39.80"),
+  ],
+});
+assert.deepEqual(twoAreas.decisions.map((item) => item.fieldKey), ["c3_001", "c3_016", "c3_017"], "wall-core and registry areas must remain separate candidate keys");
+
+const duplicateObjectNames = mapping.mapObjectReaderCandidates({
+  candidates: [
+    candidate("object_1", "物件1", "c3_001", "物件A"),
+    candidate("object_2", "物件2", "c3_001", "物件A"),
+  ],
+});
+assert.equal(duplicateObjectNames.status, "ambiguous_objects", "same visible name across different subjects must not be written to one object");
+assert.deepEqual(duplicateObjectNames.decisions, []);
 
 const multipleObjects = mapping.mapObjectReaderCandidates({
   candidates: [
@@ -162,6 +189,7 @@ assert(readerSource.includes("property_lease_document_extraction_assist"), "obje
 assert(readerSource.includes("property.name") && readerSource.includes("lease.rent"), "object adapter must expose canonical property and lease keys");
 assert(readerSource.includes("property.furigana"), "object prompt must include the existing furigana field");
 assert(readerSource.includes("property.sizeSqm"), "object adapter must expose the existing area field");
+assert(readerSource.includes("c3_016") || readerSource.includes("PROPERTY_BUSINESS_FIELD_PROMPT"), "object adapter must expose C3 business field keys");
 assert(readerSource.includes("Do not create registry"), "object adapter must reject document-derived business fields");
 assert(readerSource.includes("unique unit together with the building or land"), "object prompt must keep a unique unit and its containing context on one subject");
 assert(readerSource.includes("whole-building total area or a parcel area"), "object prompt must not map building or parcel totals to unit size");

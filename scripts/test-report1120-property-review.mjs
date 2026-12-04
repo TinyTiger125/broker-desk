@@ -25,6 +25,7 @@ const { groupPropertyReviewCandidates, validatePropertyReviewValue } = require(r
 const { formatJapanesePostalCode, normalizeJapanesePostalCode } = require(resolve(root, "src/lib/japanese-postal-code-validation.ts"));
 const { PropertyEntryCandidateReview } = require(resolve(root, "src/components/property-entry-candidate-review.tsx"));
 const { localPropertyReaderFixture } = require(resolve(root, "src/lib/local-property-reader-fixture.ts"));
+const { mapObjectReaderCandidates } = require(resolve(root, "src/lib/object-reader-mapping.ts"));
 const { renderToStaticMarkup } = require("react-dom/server");
 const React = require("react");
 
@@ -57,6 +58,17 @@ process.env.BROKER_DESK_READER_FIXTURE = "report1120";
 assert.deepEqual(localPropertyReaderFixture(fixtureBytes, "report1120-synthetic-a.pdf")?.map((item) => item.value), ["架空テストマンション", "23.47", "8130017"]);
 assert.deepEqual(localPropertyReaderFixture(fixtureBytes, "report1120-synthetic-b.pdf")?.map((item) => item.value), ["架空テストマンション", "26.3"]);
 assert.equal(localPropertyReaderFixture(Buffer.from("%PDF-1.4"), "report1120-synthetic-a.pdf"), null, "a matching filename cannot activate the fixture without its marker");
+delete process.env.BROKER_DESK_LOCAL_RUNTIME;
+delete process.env.BROKER_DESK_READER_FIXTURE;
+
+const c3FixtureBytes = Buffer.from("%PDF-1.4\nBROKER_DESK_C3_1204_SYNTHETIC\n");
+process.env.BROKER_DESK_LOCAL_RUNTIME = "1";
+process.env.BROKER_DESK_READER_FIXTURE = "c3-1204";
+const c3Fields = localPropertyReaderFixture(c3FixtureBytes, "c3-1204-synthetic-a.pdf");
+assert.deepEqual(c3Fields?.map((item) => [item.fieldKey, item.value]), [["c3_001", "C3合成レジデンス"], ["c3_016", "42.10"], ["c3_017", "39.80"]], "C3 fixture must expose the two area rows independently");
+const c3Mapped = mapObjectReaderCandidates({ candidates: c3Fields });
+assert.deepEqual(c3Mapped.decisions.map((item) => item.fieldKey), ["c3_001", "c3_016", "c3_017"], "local C3 candidates must be reviewable under their catalog keys");
+assert.equal(localPropertyReaderFixture(c3FixtureBytes, "report1120-synthetic-a.pdf"), null, "C3 fixture must not alter the old fixture namespace");
 delete process.env.BROKER_DESK_LOCAL_RUNTIME;
 delete process.env.BROKER_DESK_READER_FIXTURE;
 

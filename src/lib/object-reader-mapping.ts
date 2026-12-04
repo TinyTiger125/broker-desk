@@ -1,6 +1,11 @@
 import type { ExtractedInputField } from "@/lib/input-file-extractor";
 import { selectSingleObjectReaderCandidates } from "@/lib/object-reader-attribution";
-import type { ObjectReaderCandidate } from "@/lib/object-reader-contract";
+import {
+  normalizeObjectReaderFieldKey,
+  PROPERTY_BUSINESS_FIELD_LABELS,
+  PROPERTY_BUSINESS_NUMBER_FIELD_KEYS,
+  type ObjectReaderCandidate,
+} from "@/lib/object-reader-contract";
 
 const FIELD_LABELS: Record<string, string> = {
   "property.furigana": "物件フリガナ",
@@ -37,7 +42,17 @@ const FIELD_LABELS: Record<string, string> = {
   // Notes is an existing field, but the model prompt explicitly forbids using
   // it as a catch-all for source clauses.
   "property.notes": "備考",
+  ...PROPERTY_BUSINESS_FIELD_LABELS,
 };
+
+/** Canonical key consumed by the property business-field form. */
+export function objectReaderCandidateFieldKey(fieldKey: string): string {
+  return normalizeObjectReaderFieldKey(fieldKey);
+}
+
+export function isObjectReaderNumericFieldKey(fieldKey: string): boolean {
+  return PROPERTY_BUSINESS_NUMBER_FIELD_KEYS.has(objectReaderCandidateFieldKey(fieldKey));
+}
 
 export type ObjectReaderMappingDecision = {
   fieldKey: ObjectReaderCandidate["fieldKey"];
@@ -69,19 +84,20 @@ export function mapObjectReaderCandidates(input: {
   if (attribution.status !== "single_object") {
     return { status: attribution.status, decisions: [], preservedFieldKeys: [] };
   }
-  const existing = new Map(input.existingFields?.map((field) => [field.fieldKey, field]) ?? []);
+  const existing = new Map(input.existingFields?.map((field) => [objectReaderCandidateFieldKey(field.fieldKey), field]) ?? []);
   const decisions: ObjectReaderMappingDecision[] = [];
   const preservedFieldKeys: string[] = [];
   for (const candidate of attribution.candidates) {
     if (!FIELD_LABELS[candidate.fieldKey] || candidate.uncertainty === "not_found" || !candidate.value) continue;
+    const fieldKey = objectReaderCandidateFieldKey(candidate.fieldKey);
     const sourceRange = `page ${candidate.pageNumber}; evidence=${candidate.sourceText}; uncertainty=${candidate.uncertainty}`;
-    const current = existing.get(candidate.fieldKey);
+    const current = existing.get(fieldKey);
     if (hasValue(current)) {
-      preservedFieldKeys.push(candidate.fieldKey);
-      decisions.push({ fieldKey: candidate.fieldKey, action: "preserve_existing", uncertainty: candidate.uncertainty, sourceRange });
+      preservedFieldKeys.push(fieldKey);
+      decisions.push({ fieldKey, action: "preserve_existing", uncertainty: candidate.uncertainty, sourceRange });
       continue;
     }
-    decisions.push({ fieldKey: candidate.fieldKey, action: "suggest", value: candidate.value, uncertainty: candidate.uncertainty, sourceRange });
+    decisions.push({ fieldKey, action: "suggest", value: candidate.value, uncertainty: candidate.uncertainty, sourceRange });
   }
   return { status: "mapped", decisions, preservedFieldKeys };
 }

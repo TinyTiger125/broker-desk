@@ -1,4 +1,46 @@
+import { PROPERTY_BUSINESS_FIELDS, type PropertyBusinessField } from "@/lib/property-business-field-catalog";
+
 export type ObjectReaderUncertainty = "clear" | "unclear" | "conflict" | "not_found";
+
+/**
+ * The C3 business catalog is the source of truth for the property fields that
+ * an object reader may propose. Keep the derived list here so the response
+ * contract, JSON schema and preview all share the exact same key set.
+ */
+export const PROPERTY_BUSINESS_FIELD_KEYS = [...new Set(PROPERTY_BUSINESS_FIELDS.map((field) => field.key))] as readonly string[];
+export const PROPERTY_BUSINESS_FIELD_KEY_SET = new Set(PROPERTY_BUSINESS_FIELD_KEYS);
+export const PROPERTY_BUSINESS_FIELD_LABELS = Object.fromEntries(
+  PROPERTY_BUSINESS_FIELDS.map((field) => [field.key, field.label]),
+) as Record<string, string>;
+export const PROPERTY_BUSINESS_FIELD_PROMPT = PROPERTY_BUSINESS_FIELDS
+  .map((field) => `${field.key}=${field.label}`)
+  .join("; ");
+export const PROPERTY_BUSINESS_NUMBER_FIELD_KEYS = new Set(
+  PROPERTY_BUSINESS_FIELDS.filter((field) => field.kind === "number").map((field) => field.key),
+);
+export type PropertyBusinessFieldKey = PropertyBusinessField["key"];
+
+/**
+ * Older reader versions used the profile keys below. They remain valid input,
+ * but the new review/form contract uses the corresponding C3 keys.
+ */
+const LEGACY_PROPERTY_FIELD_ALIASES: Record<string, string> = {
+  "property.name": "c3_001",
+  "property.roomNumber": "c3_004",
+  "property.address": "c3_005",
+};
+
+export function normalizeObjectReaderFieldKey(fieldKey: string): string {
+  return LEGACY_PROPERTY_FIELD_ALIASES[fieldKey] ?? fieldKey;
+}
+
+export function isPropertyBusinessFieldKey(fieldKey: string): fieldKey is PropertyBusinessFieldKey {
+  return PROPERTY_BUSINESS_FIELD_KEY_SET.has(fieldKey);
+}
+
+export function isPropertyBusinessNumberFieldKey(fieldKey: string): boolean {
+  return PROPERTY_BUSINESS_NUMBER_FIELD_KEYS.has(normalizeObjectReaderFieldKey(fieldKey));
+}
 
 /** A missing category is allowed; each uploaded source remains independently reviewable. */
 export type PropertyDocumentType =
@@ -66,7 +108,8 @@ export type ObjectReaderFieldKey =
   | "property.listingCommonFee"
   | "property.managementFee"
   | "property.repairFee"
-  | "property.notes";
+  | "property.notes"
+  | PropertyBusinessFieldKey;
 
 export type ObjectReaderSourceLocation = {
   lineIndex?: number;
@@ -129,6 +172,7 @@ const ALLOWED_FIELD_KEYS = new Set<ObjectReaderFieldKey>([
   "property.managementFee",
   "property.repairFee",
   "property.notes",
+  ...PROPERTY_BUSINESS_FIELD_KEYS,
 ]);
 
 // Supplied important-matters material is 22 pages. Keep a bounded ceiling

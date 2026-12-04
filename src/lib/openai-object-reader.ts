@@ -5,13 +5,15 @@ import {
   normalizeObjectReaderPageIndex,
   parseObjectReaderResponse,
   OBJECT_READER_MAX_PAGES,
+  PROPERTY_BUSINESS_FIELD_KEYS,
+  PROPERTY_BUSINESS_FIELD_PROMPT,
   type PropertyDocumentType,
   type ObjectReaderResponse,
 } from "@/lib/object-reader-contract";
 
 const OBJECT_READER_TIMEOUT_MS = 60_000;
 const OBJECT_READER_MAX_OUTPUT_TOKENS = 12_000;
-const OBJECT_READER_FIELD_KEYS = [
+export const OBJECT_READER_FIELD_KEYS = [
   "property.furigana", "property.name", "property.roomNumber", "property.postalCode", "property.address", "property.usage",
   "lease.contractType", "lease.contractStartDate", "lease.contractEndDate", "lease.moveInDate", "lease.rent",
   "lease.commonFee", "lease.parkingFee", "lease.waterTownFee", "lease.otherMonthlyFee", "lease.monthlyRentTotal",
@@ -19,6 +21,7 @@ const OBJECT_READER_FIELD_KEYS = [
   "lease.initialCostTotal", "lease.paymentMethod", "lease.rentPaymentDay",
   "property.area", "property.sizeSqm", "property.listingPrice", "property.listingRent", "property.listingCommonFee",
   "property.managementFee", "property.repairFee", "property.notes",
+  ...PROPERTY_BUSINESS_FIELD_KEYS,
 ] as const;
 
 export const OBJECT_READER_SCHEMA = {
@@ -39,7 +42,7 @@ export const OBJECT_READER_SCHEMA = {
       items: {
         type: "object", additionalProperties: false,
         properties: {
-          fieldKey: { type: "string", enum: OBJECT_READER_FIELD_KEYS },
+          fieldKey: { type: "string", enum: [...OBJECT_READER_FIELD_KEYS] },
           value: { type: "string" }, pageNumber: { type: "integer", minimum: 0 }, sourceText: { type: "string" },
           uncertainty: { type: "string", enum: ["clear", "unclear", "conflict", "not_found"] },
           subjectKey: { type: "string", minLength: 1, maxLength: 100 }, subjectLabel: { type: "string", minLength: 1, maxLength: 100 },
@@ -87,7 +90,9 @@ export function buildOpenAiObjectReaderInput(buffer: Buffer, filename: string, d
   const instructions = [
     `Read this Japanese property document as an assistive extraction step. The uploaded source category is ${documentType}.`,
     "Return only the requested structured schema and never write business facts.",
-    "Use only the existing property-profile and case-field keys in the schema. Do not invent document-derived fields, and do not put unmapped clauses into property.notes.",
+    `For the 211-row 重要事項説明書 business catalog, use the exact canonical c3_* key shown below when a source fact matches one of those rows. The catalog is: ${PROPERTY_BUSINESS_FIELD_PROMPT}.`,
+    "The legacy property.* keys remain accepted for compatibility with older reader outputs; do not substitute a legacy key when a matching c3_* key is available.",
+    "Use only keys explicitly enumerated in the schema (legacy property-profile keys, c3_* catalog keys, and lease.* case keys). Do not invent document-derived fields, and do not put unmapped clauses into property.notes.",
     "Keep property profile fields (name, furigana, region, address, room, postal code, usage, size, listing price and existing fee fields) separate from existing lease terms.",
     "Use one stable subjectKey for the same visible object across pages; when multiple objects appear, use different keys.",
     "When the source presents one unique unit together with the building or land that contains and contextualizes that unit, use one shared subjectKey for that unit and its containing building/land context; preserve each fact's original source wording and do not merge genuinely independent units.",

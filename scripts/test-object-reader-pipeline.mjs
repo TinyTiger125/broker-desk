@@ -62,6 +62,8 @@ assert.deepEqual(normalizeObjectReaderCandidateValue("property.sizeSqm", "1,234.
 assert.deepEqual(normalizeObjectReaderCandidateValue("property.sizeSqm", "15.34 square meters", "clear"), { value: "15.34", uncertainty: "clear" }, "English area units must become number-input-safe values");
 assert.deepEqual(normalizeObjectReaderCandidateValue("property.sizeSqm", "19.45㎡ / 15.34㎡", "clear"), { value: "19.45㎡ / 15.34㎡", uncertainty: "unclear" }, "multiple area values must remain unresolved");
 assert.deepEqual(normalizeObjectReaderCandidateValue("property.sizeSqm", "１５：３４㎡", "clear"), { value: "15.34", uncertainty: "unclear" }, "colon area convention must be explicit low-confidence normalization");
+assert.deepEqual(normalizeObjectReaderCandidateValue("c3_016", "床面積（壁芯） 42.10㎡", "clear"), { value: "42.1", uncertainty: "clear" }, "C3 wall-core area must become number-input-safe without changing its field key");
+assert.deepEqual(normalizeObjectReaderCandidateValue("c3_017", "床面積（登記簿） 39.80㎡", "clear"), { value: "39.8", uncertainty: "clear" }, "C3 registry area must remain a separate number-input-safe candidate");
 const form = new FormData(); form.set("caseId", brokerageCase.id); form.set("targetType", "property"); form.set("targetId", property.id); form.set("uploadFile", new File(["%PDF-synthetic"], "lease.pdf", { type: "application/pdf" }));
 await assert.rejects(uploadObjectImportAction(form), /REDIRECT:/);
 const scope = { tenantId: tenant.id, userId: user.id };

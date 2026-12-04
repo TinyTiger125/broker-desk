@@ -4,7 +4,7 @@ import type { ImportJob } from "@/lib/data";
 import type { ObjectImportCandidateRecord, ObjectImportRepository } from "@/lib/object-import-repository";
 import { parseObjectImportNotes, normalizeObjectImportFieldKey } from "@/lib/object-import-contract";
 import { selectSingleObjectReaderCandidates } from "@/lib/object-reader-attribution";
-import type { ObjectReaderResponse, ObjectReaderSourceLocation } from "@/lib/object-reader-contract";
+import { isPropertyBusinessNumberFieldKey, type ObjectReaderResponse, type ObjectReaderSourceLocation } from "@/lib/object-reader-contract";
 import { customerIdentityFieldKey, hasExactPrintedIdentityEvidence, isCustomerGenderValue, isCustomerNameFieldKey, isCustomerNameRepresentationValue, isStandaloneCustomerTarget, normalizeCustomerIdentityValue } from "@/lib/customer-identity-field-catalog";
 import { visibleClientNameFieldFromEvidence } from "@/lib/client-name-representation";
 import type { InputFieldEvidenceAlternative, InputFieldUncertainty } from "@/lib/input-file-extractor";
@@ -48,8 +48,12 @@ function normalizedNumber(token: string) {
 }
 
 function normalizedDecimal(token: string) {
-  const value = Number(token.replaceAll(",", ""));
-  return Number.isFinite(value) && Number.isSafeInteger(value * 100_000_000) ? String(value) : null;
+  const normalized = token.replaceAll(",", "").trim();
+  const value = Number(normalized);
+  if (!Number.isFinite(value) || !Number.isSafeInteger(Math.round(value * 100_000_000))) return null;
+  const [whole, fraction = ""] = normalized.split(".");
+  const trimmedFraction = fraction.replace(/0+$/, "");
+  return `${String(Number(whole))}${trimmedFraction ? `.${trimmedFraction}` : ""}`;
 }
 
 function normalizeMoneyCandidate(value: string): string | null {
@@ -66,6 +70,19 @@ function normalizeMoneyCandidate(value: string): string | null {
   }
   if (/^\d[\d,]*(?:\.\d+)?$/.test(text)) return normalizedNumber(text);
   return null;
+}
+
+/**
+ * C3 numeric rows arrive with their printed unit/label attached. Keep the raw
+ * candidate in provenance but expose a number-input-safe value to review. A
+ * range, ratio or multiple numeric tokens is deliberately left unresolved.
+ */
+function normalizeBusinessNumberCandidate(value: string): string | null {
+  const text = normalizeJapaneseDigits(value).trim();
+  if (/[~〜～\-−:：/]/.test(text)) return null;
+  const matches = [...text.matchAll(/\d[\d,]*(?:\.\d+)?/g)];
+  if (matches.length !== 1) return null;
+  return normalizedDecimal(matches[0][0]);
 }
 
 function normalizeAreaCandidate(value: string): { value: string; ambiguous: boolean } | null {
@@ -98,6 +115,10 @@ export function normalizeObjectReaderCandidateValue(fieldKey: string, value: str
   if (PROPERTY_MONEY_FIELDS.has(fieldKey)) {
     const amount = normalizeMoneyCandidate(value);
     return amount ? { value: amount, uncertainty } : { value, uncertainty: "unclear" };
+  }
+  if (isPropertyBusinessNumberFieldKey(fieldKey)) {
+    const number = normalizeBusinessNumberCandidate(value);
+    return number ? { value: number, uncertainty } : { value, uncertainty: "unclear" };
   }
   return { value, uncertainty };
 }

@@ -1,4 +1,4 @@
-import type { ObjectReaderCandidate } from "@/lib/object-reader-contract";
+import { isPropertyBusinessFieldKey, type ObjectReaderCandidate } from "@/lib/object-reader-contract";
 
 export type ObjectReaderAttributionResult = {
   status: "single_object" | "ambiguous_objects" | "no_object";
@@ -27,7 +27,8 @@ export function selectSingleObjectReaderCandidates(
   }
   const subjectKey = subjectKeys[0];
   const propertyIdentityCandidates = visibleCandidates.filter((candidate) =>
-    candidate.fieldKey.startsWith("property.") && isObjectLabel(candidate.subjectLabel),
+    (candidate.fieldKey.startsWith("property.") || isPropertyBusinessFieldKey(candidate.fieldKey))
+      && isObjectLabel(candidate.subjectLabel),
   );
   if (propertyIdentityCandidates.length === 0) {
     return { status: "no_object", candidates: [] };

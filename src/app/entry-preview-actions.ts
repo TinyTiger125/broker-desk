@@ -12,7 +12,7 @@ import { selectSingleObjectReaderCandidates } from "@/lib/object-reader-attribut
 import { customerIdentityFieldKey, customerIdentityFieldLabel, hasExactPrintedIdentityEvidence, hasPrintedIdentityPageEvidence, hasStrictPrintedAddressPageEvidence, isCustomerNameFieldKey, isCustomerNameRepresentationValue, normalizeCustomerGenderValue, normalizeCustomerIdentityValue } from "@/lib/customer-identity-field-catalog";
 import { toObjectRecordFieldKey } from "@/lib/object-import-contract";
 import { normalizeObjectReaderCandidateValue } from "@/lib/object-import-processor-adapter";
-import { OBJECT_READER_FIELD_LABELS } from "@/lib/object-reader-mapping";
+import { OBJECT_READER_FIELD_LABELS, objectReaderCandidateFieldKey, isObjectReaderNumericFieldKey } from "@/lib/object-reader-mapping";
 import { readExcelWorkbook } from "@/lib/excel-workbook";
 import { extractInputFileFromWorkbook } from "@/lib/input-file-extractor";
 import { CASE_FIELD_KEY_SET, getCaseFieldLabel } from "@/lib/case-field-catalog";
@@ -42,7 +42,7 @@ function hasCustomerIdentityAnchor(
 }
 
 function validPropertyNumericPreview(key: string, value: string): boolean {
-  if (!PROPERTY_NUMERIC_PREVIEW_KEYS.has(key)) return true;
+  if (!PROPERTY_NUMERIC_PREVIEW_KEYS.has(key) && !isObjectReaderNumericFieldKey(key)) return true;
   if (!/^\d+(?:\.\d+)?$/.test(value)) return false;
   const number = Number(value);
   if (key === "sizeSqm") return Number.isFinite(number) && number > 0 && number <= 1_000_000;
@@ -166,8 +166,11 @@ export async function previewEntryDocumentsAction(formData: FormData): Promise<E
             uncertainty = uncertainty === "conflict" ? "conflict" : "unclear";
           }
         } else {
-          try { key = toObjectRecordFieldKey("property", field.fieldKey); } catch { continue; }
-          label = OBJECT_READER_FIELD_LABELS[field.fieldKey] ?? key;
+          const canonicalKey = objectReaderCandidateFieldKey(field.fieldKey);
+          // C3 business keys are already writable catalog keys. Legacy
+          // profile keys still pass through the existing object-field adapter.
+          try { key = /^c3_\d+$/.test(canonicalKey) ? canonicalKey : toObjectRecordFieldKey("property", field.fieldKey); } catch { continue; }
+          label = OBJECT_READER_FIELD_LABELS[canonicalKey] ?? OBJECT_READER_FIELD_LABELS[field.fieldKey] ?? key;
           const normalized = normalizeObjectReaderCandidateValue(field.fieldKey, field.value, field.uncertainty);
           value = normalized.value;
           uncertainty = normalized.uncertainty;
