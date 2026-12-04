@@ -99,7 +99,7 @@ const semantics: Record<number, PropertyFieldSemantics> = {
   11: { unit: "階" }, 12: { unit: "階" }, 13: { unit: "㎡" }, 19: { unit: "㎡" }, 20: { unit: "㎡" },
   21: { displayLabel: "専有部分｜バルコニー有無", options: yesNo },
   22: { displayLabel: "専有部分｜バルコニー面積", unit: "㎡" },
-  25: { displayLabel: "未完成物件等｜該当の有無", options: ["該当します", "該当しません"] },
+  25: { displayLabel: "本物件は未完成物件等に該当しますか？", options: ["該当します", "該当しません"] },
   26: { displayLabel: "土地｜敷地権の登記", options: yesNo, detailLabel: "有の場合は敷地権、無の場合は敷地利用権" },
   30: { unit: "㎡" }, 32: { unit: "持分" }, 34: { unit: "㎡" }, 35: { unit: "㎡" }, 36: { unit: "㎡" },
   37: { displayLabel: "土地｜規約敷地", options: ["無", "有"], detailLabel: "有の場合の詳細" },
