@@ -85,6 +85,7 @@ const copy = {
     postalLookupNotFound: "該当する郵便番号が見つかりません。詳細住所はそのまま入力してください。",
     postalLookupUnavailable: "郵便番号データを利用できません。詳細住所を確認してください。",
     postalLookupInvalid: "郵便番号は7桁で入力してください。",
+    filledCount: (filled: number, total: number) => `入力済み ${filled}/${total} 項目`,
   },
   zh: {
     basic: "基本信息",
@@ -121,6 +122,7 @@ const copy = {
     postalLookupNotFound: "未找到该邮编。请保留并补充详细地址。",
     postalLookupUnavailable: "邮编数据暂不可用，请确认详细地址。",
     postalLookupInvalid: "请输入7位邮编。",
+    filledCount: (filled: number, total: number) => `已填 ${filled}/${total} 项`,
   },
   ko: {
     basic: "기본 정보",
@@ -157,6 +159,7 @@ const copy = {
     postalLookupNotFound: "해당 우편번호를 찾지 못했습니다. 상세 주소를 그대로 입력해 주세요.",
     postalLookupUnavailable: "우편번호 데이터를 사용할 수 없습니다. 상세 주소를 확인해 주세요.",
     postalLookupInvalid: "우편번호 7자리를 입력해 주세요.",
+    filledCount: (filled: number, total: number) => `입력 ${filled}/${total}개`,
   },
 } as const;
 
@@ -170,6 +173,18 @@ function parseMultiValue(value: string): string[] {
   } catch {
     return [];
   }
+}
+
+function isFilledValue(value: string): boolean {
+  const trimmed = value.trim();
+  if (!trimmed) return false;
+  try {
+    const parsed = JSON.parse(trimmed) as unknown;
+    if (Array.isArray(parsed)) return parsed.length > 0;
+  } catch {
+    // Plain text, including "0" and "無", is a filled value.
+  }
+  return true;
 }
 
 const propertyEntryFieldKeys = new Set<keyof PropertyFormValues>([
@@ -206,11 +221,12 @@ function PropertyBusinessSection({
   const yes = locale === "zh" ? "是" : locale === "ko" ? "예" : "有";
   const no = locale === "zh" ? "否" : locale === "ko" ? "아니오" : "無";
   const empty = locale === "zh" ? "未填写" : locale === "ko" ? "미입력" : "未入力";
+  const filledCount = fields.filter((field) => isFilledValue(propertyBusinessFieldValue(field, values, legacy)) || isFilledValue(propertyBusinessFieldDetailValue(field, values))).length;
   return (
     <section aria-labelledby={headingId} className={`rounded-md ${expanded ? "border border-slate-300 bg-white p-3" : "bg-slate-100 px-3 py-2"}`}>
       <button type="button" aria-expanded={expanded} aria-controls={contentId} onClick={() => setExpanded((current) => !current)} className="group inline-flex min-h-7 min-w-0 cursor-pointer items-center justify-start gap-2 rounded-md text-left text-sm font-bold text-slate-950 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#0046ad]">
         <span aria-hidden="true" className="material-symbols-outlined shrink-0 text-[20px] text-slate-500">{expanded ? "expand_more" : "chevron_right"}</span>
-        <span id={headingId} role="heading" aria-level={2}>{group.label}</span>
+        <span id={headingId} role="heading" aria-level={2}>{group.label}<span className="ml-2 text-xs font-semibold text-slate-500">{copy[locale].filledCount(filledCount, fields.length)}</span></span>
       </button>
       <div id={contentId} aria-labelledby={headingId} className={expanded ? "mt-3" : "hidden"}>
         {beforeFields}
