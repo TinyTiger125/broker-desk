@@ -221,7 +221,6 @@ function PropertyBusinessSection({
   const yes = locale === "zh" ? "是" : locale === "ko" ? "예" : "有";
   const no = locale === "zh" ? "否" : locale === "ko" ? "아니오" : "無";
   const empty = locale === "zh" ? "未填写" : locale === "ko" ? "미입력" : "未入力";
-  const isLawRestrictionsGroup = group.id === "法令関連情報";
   const filledCount = fields.filter((field) => isFilledValue(propertyBusinessFieldValue(field, values, legacy)) || isFilledValue(propertyBusinessFieldDetailValue(field, values))).length;
   const renderField = (field: PropertyBusinessField) => {
     const id = field.legacyKey ? `property-${field.legacyKey}` : `property-business-${field.key}-${field.sourceRow}`;
@@ -235,11 +234,11 @@ function PropertyBusinessSection({
     const fieldName = field.legacyKey ?? `businessFields.${field.key}`;
     const detailValue = propertyBusinessFieldDetailValue(field, values);
     const updateDetail = (next: string) => onBusinessChange(propertyBusinessFieldDetailKey(field), next);
-    const lawControlWidth = semantics.unit === "%" ? "w-full max-w-xs" : semantics.unit ? "w-full max-w-sm" : effectiveKind === "textarea" ? "w-full max-w-2xl" : "w-full max-w-lg";
-    const lawDetail = semantics.detailLabel ? <div className="mt-4 w-full max-w-lg space-y-2"><label htmlFor={`${id}-detail`} className="block text-xs font-medium text-slate-600">{semantics.detailLabel}</label><input id={`${id}-detail`} name={`businessFields.${propertyBusinessFieldDetailKey(field)}`} value={detailValue} onChange={(event) => updateDetail(event.target.value)} className={inputClass} /></div> : null;
-    if (isLawRestrictionsGroup) {
-      const fieldClassName = effectiveKind === "textarea" || effectiveKind === "multi" ? "min-w-0 space-y-0 md:col-span-2" : "min-w-0 space-y-0";
-      return (
+    const controlWidth = semantics.unit === "%" ? "w-full max-w-xs" : semantics.unit ? "w-full max-w-sm" : effectiveKind === "textarea" ? "w-full max-w-2xl" : "w-full max-w-lg";
+    const detail = semantics.detailLabel ? <div className="mt-4 w-full max-w-lg space-y-2"><label htmlFor={`${id}-detail`} className="block text-xs font-medium text-slate-600">{semantics.detailLabel}</label><input id={`${id}-detail`} name={`businessFields.${propertyBusinessFieldDetailKey(field)}`} value={detailValue} onChange={(event) => updateDetail(event.target.value)} className={inputClass} /></div> : null;
+    const detailOptionIndex = effectiveKind === "multi" && semantics.detailLabel ? (semantics.options ?? []).findIndex((option) => option.includes("その他")) : -1;
+    const fieldClassName = effectiveKind === "textarea" || effectiveKind === "multi" ? "min-w-0 space-y-0 md:col-span-2" : "min-w-0 space-y-0";
+    return (
         <div key={`${field.sourceRow}-${field.key}`} className={fieldClassName}>
           <label id={`${id}-label`} htmlFor={id} className="block text-sm font-semibold text-slate-700">{label}</label>
           {effectiveKind === "multi" ? (
@@ -247,63 +246,31 @@ function PropertyBusinessSection({
               <legend id={`${id}-legend`} className="sr-only" style={{ display: "block", width: "1px", height: "1px", overflow: "hidden", position: "absolute" }}>{label}</legend>
               {(semantics.options ?? []).map((option, optionIndex) => {
                 const checked = parseMultiValue(value).includes(option);
-                if (semantics.detailLabel && option.includes("その他")) {
-                  return <div key={option} className={`self-start space-y-0 ${optionIndex % 2 === 0 ? "sm:col-start-1" : "sm:col-start-2"}`}><label className="flex min-h-9 items-center gap-2 text-sm text-slate-800"><input type="checkbox" name={`${fieldName}[]`} value={option} checked={checked} onChange={(event) => { const current = new Set(parseMultiValue(value)); if (event.target.checked) current.add(option); else current.delete(option); onChange(JSON.stringify([...current])); }} className="h-4 w-4 accent-[#0046ad]" />{option}</label>{lawDetail}</div>;
-                }
-                return <label key={option} className="flex min-h-9 items-center gap-2 text-sm text-slate-800"><input type="checkbox" name={`${fieldName}[]`} value={option} checked={checked} onChange={(event) => { const current = new Set(parseMultiValue(value)); if (event.target.checked) current.add(option); else current.delete(option); onChange(JSON.stringify([...current])); }} className="h-4 w-4 accent-[#0046ad]" />{option}</label>;
+                const optionControl = <label className="flex min-h-9 items-center gap-2 text-sm text-slate-800"><input type="checkbox" name={`${fieldName}[]`} value={option} checked={checked} onChange={(event) => { const current = new Set(parseMultiValue(value)); if (event.target.checked) current.add(option); else current.delete(option); onChange(JSON.stringify([...current])); }} className="h-4 w-4 accent-[#0046ad]" />{option}</label>;
+                if (optionIndex === detailOptionIndex) return <div key={option} className={`self-start space-y-0 ${optionIndex % 2 === 0 ? "sm:col-start-1" : "sm:col-start-2"}`}>{optionControl}{detail}</div>;
+                return <div key={option} className="self-start">{optionControl}</div>;
               })}
             </fieldset>
           ) : effectiveKind === "select" ? (
-            <div className={`mt-2 ${lawControlWidth}`}>
+            <div className={`mt-2 ${controlWidth}`}>
               <select id={id} name={fieldName} value={value} onChange={(event) => onChange(event.target.value)} className={`${inputClass} block w-full`}>
                 <option value="">{empty}</option>
                 {(semantics.options ?? []).map((option) => <option key={option} value={option}>{option === "有" ? yes : option === "無" ? no : option}</option>)}
               </select>
             </div>
           ) : effectiveKind === "textarea" ? (
-            <div className={`mt-2 ${lawControlWidth}`}>
+            <div className={`mt-2 ${controlWidth}`}>
               <textarea id={id} name={fieldName} value={value} onChange={(event) => onChange(event.target.value)} rows={2} className={`${inputClass} block w-full resize-y`} />
             </div>
           ) : (
-            <div className={`mt-2 flex items-center rounded-lg border border-slate-300 bg-white focus-within:border-[#0046ad] focus-within:ring-2 focus-within:ring-blue-100 ${lawControlWidth}`}>
+            <div className={`mt-2 flex items-center rounded-lg border border-slate-300 bg-white focus-within:border-[#0046ad] focus-within:ring-2 focus-within:ring-blue-100 ${controlWidth}`}>
               <input id={id} name={fieldName} type={effectiveKind === "number" ? "number" : "text"} inputMode={effectiveKind === "number" ? "decimal" : undefined} step={effectiveKind === "number" ? "any" : undefined} value={value} onChange={(event) => onChange(event.target.value)} required={field.legacyKey === "name"} aria-required={field.legacyKey === "name" || undefined} className="min-h-11 min-w-0 flex-1 rounded-lg border-0 bg-transparent px-3 py-2.5 text-base text-slate-900 outline-none sm:text-sm" />
               {semantics.unit ? <span className="pr-3 text-xs font-semibold text-slate-500">{semantics.unit}</span> : null}
             </div>
           )}
-          {effectiveKind !== "multi" ? lawDetail : null}
+          {effectiveKind !== "multi" || detailOptionIndex < 0 ? detail : null}
           {field.legacyKey && legacyErrors?.[field.legacyKey] ? <p id={`${id}-error`} className="text-xs font-semibold text-rose-700">{legacyErrors[field.legacyKey]}</p> : null}
         </div>
-      );
-    }
-    const fieldClassName = effectiveKind === "textarea" || effectiveKind === "multi" ? "space-y-1 md:col-span-2" : "space-y-1";
-    return (
-      <div key={`${field.sourceRow}-${field.key}`} className={fieldClassName}>
-        <label htmlFor={id} className="text-sm font-semibold text-slate-700">{label}</label>
-        {semantics.detailLabel ? <label htmlFor={`${id}-detail`} className="block text-xs font-medium text-slate-500">{semantics.detailLabel}</label> : null}
-        {effectiveKind === "multi" ? (
-          <fieldset className="grid gap-2 rounded-lg border border-slate-300 bg-white p-3 sm:grid-cols-2">
-            <legend className="sr-only">{label}</legend>
-            {(semantics.options ?? []).map((option) => {
-              const checked = parseMultiValue(value).includes(option);
-              return <label key={option} className="flex min-h-10 items-center gap-2 text-sm text-slate-800"><input type="checkbox" name={`${fieldName}[]`} value={option} checked={checked} onChange={(event) => { const current = new Set(parseMultiValue(value)); if (event.target.checked) current.add(option); else current.delete(option); onChange(JSON.stringify([...current])); }} className="h-4 w-4 accent-[#0046ad]" />{option}</label>;
-            })}
-          </fieldset>
-        ) : effectiveKind === "select" ? (
-          <select id={id} name={fieldName} value={value} onChange={(event) => onChange(event.target.value)} className={inputClass}>
-            <option value="">{empty}</option>
-            {(semantics.options ?? []).map((option) => <option key={option} value={option}>{option === "有" ? yes : option === "無" ? no : option}</option>)}
-          </select>
-        ) : effectiveKind === "textarea" ? (
-          <textarea id={id} name={fieldName} value={value} onChange={(event) => onChange(event.target.value)} rows={2} className={`${inputClass} resize-y`} />
-        ) : (
-          <div className="flex items-center rounded-lg border border-slate-300 bg-white focus-within:border-[#0046ad] focus-within:ring-2 focus-within:ring-blue-100">
-            <input id={id} name={fieldName} type={effectiveKind === "number" ? "number" : "text"} inputMode={effectiveKind === "number" ? "decimal" : undefined} step={effectiveKind === "number" ? "any" : undefined} value={value} onChange={(event) => onChange(event.target.value)} required={field.legacyKey === "name"} aria-required={field.legacyKey === "name" || undefined} className="min-h-11 min-w-0 flex-1 rounded-lg border-0 bg-transparent px-3 py-2.5 text-base text-slate-900 outline-none sm:text-sm" />
-            {semantics.unit ? <span className="pr-3 text-xs font-semibold text-slate-500">{semantics.unit}</span> : null}
-          </div>
-        )}
-        {semantics.detailLabel ? <input id={`${id}-detail`} name={`businessFields.${propertyBusinessFieldDetailKey(field)}`} value={detailValue} onChange={(event) => updateDetail(event.target.value)} className={`${inputClass} mt-1`} /> : null}
-        {field.legacyKey && legacyErrors?.[field.legacyKey] ? <p id={`${id}-error`} className="text-xs font-semibold text-rose-700">{legacyErrors[field.legacyKey]}</p> : null}
-      </div>
     );
   };
   return (
@@ -314,7 +281,7 @@ function PropertyBusinessSection({
       </button>
       <div id={contentId} aria-labelledby={headingId} className={expanded ? "mt-3" : "hidden"}>
         {beforeFields}
-        <div className={isLawRestrictionsGroup ? "grid max-w-5xl gap-x-6 gap-y-6 md:grid-cols-2" : "grid gap-3 md:grid-cols-2"}>{fields.map(renderField)}</div>
+        <div className="grid max-w-5xl gap-x-6 gap-y-6 md:grid-cols-2">{fields.map(renderField)}</div>
       </div>
     </section>
   );
@@ -553,19 +520,19 @@ export function PropertyResponsiveForm({ action, locale, initialValues, initialB
           const fields = PROPERTY_BUSINESS_FIELDS.filter((field) => field.groupId === group.id && !field.duplicateOf);
           const hasValue = fields.some((field) => propertyBusinessFieldValue(field, businessFields, { name: values.name, roomNumber: values.roomNumber, address: values.address, sizeSqm: values.sizeSqm }).trim());
           const basicCompatibility = index === 0 ? (
-            <div className="mb-3 grid gap-3 rounded-lg border border-blue-100 bg-blue-50/50 p-3 md:grid-cols-2">
-              <div className="space-y-1 md:col-span-2"><p className="text-xs font-bold uppercase tracking-wide text-slate-500">{locale === "zh" ? "物件基本信息" : locale === "ko" ? "매물 기본 정보" : "物件の基本情報"}</p></div>
-              <div className="space-y-1">
-                <label htmlFor="property-postalCode" className="text-sm font-semibold text-slate-700">{text.postalCode}</label>
-                <div className="grid grid-cols-[minmax(0,1fr)_auto] gap-2">
+            <div className="mb-6 grid max-w-5xl gap-x-6 gap-y-6 rounded-lg border border-blue-100 bg-blue-50/50 px-0 py-3 md:grid-cols-2">
+              <div className="min-w-0 md:col-span-2"><p className="text-xs font-bold uppercase tracking-wide text-slate-500">{locale === "zh" ? "物件基本信息" : locale === "ko" ? "매물 기본 정보" : "物件の基本情報"}</p></div>
+              <div className="min-w-0 space-y-0">
+                <label htmlFor="property-postalCode" className="block text-sm font-semibold text-slate-700">{text.postalCode}</label>
+                <div className="mt-2 grid grid-cols-[minmax(0,1fr)_auto] gap-2">
                   <input {...fieldProps("postalCode", "property-postalCode")} onChange={(event) => { updateValue("postalCode", event.target.value); setPostalLookupStatus("idle"); }} onBlur={() => { if (values.postalCode && !isValidJapanesePostalCode(values.postalCode)) setPostalLookupStatus("invalid"); }} inputMode="numeric" autoComplete="postal-code" className={inputClass} />
                   <button type="button" onClick={() => void lookupPostalCode(values.postalCode)} disabled={postalLookupStatus === "loading"} className="min-h-11 rounded-lg border border-slate-300 bg-white px-3 text-sm font-bold text-slate-700 hover:bg-slate-50 disabled:opacity-60">{text.postalSearch}</button>
                 </div>
                 {postalLookupStatus === "loading" ? <p role="status" className="text-xs font-semibold text-slate-600">{text.postalLookupLoading}</p> : postalLookupStatus === "found" ? <p role="status" className="text-xs font-semibold text-emerald-700">{text.postalLookup}</p> : postalLookupStatus === "not_found" ? <p role="status" className="text-xs font-semibold text-amber-700">{text.postalLookupNotFound}</p> : (postalLookupStatus === "unavailable" || postalLookupStatus === "error") ? <p role="alert" className="text-xs font-semibold text-amber-700">{text.postalLookupUnavailable}</p> : postalLookupStatus === "invalid" ? <p role="alert" className="text-xs font-semibold text-rose-700">{text.postalLookupInvalid}</p> : null}
               </div>
-              <div className="space-y-1"><label htmlFor="property-area" className="text-sm font-semibold text-slate-700">{text.area}</label><input {...fieldProps("area", "property-area")} className={inputClass} /></div>
-              <div className="space-y-1"><label htmlFor="property-furigana" className="text-sm font-semibold text-slate-700">{text.furigana}</label><input {...fieldProps("furigana", "property-furigana")} className={inputClass} /></div>
-              <div className="space-y-1"><label htmlFor="property-usage" className="text-sm font-semibold text-slate-700">{text.usage}</label><input {...fieldProps("usage", "property-usage")} className={inputClass} /></div>
+              <div className="min-w-0 space-y-0"><label htmlFor="property-area" className="block text-sm font-semibold text-slate-700">{text.area}</label><div className="mt-2"><input {...fieldProps("area", "property-area")} className={inputClass} /></div></div>
+              <div className="min-w-0 space-y-0"><label htmlFor="property-furigana" className="block text-sm font-semibold text-slate-700">{text.furigana}</label><div className="mt-2"><input {...fieldProps("furigana", "property-furigana")} className={inputClass} /></div></div>
+              <div className="min-w-0 space-y-0"><label htmlFor="property-usage" className="block text-sm font-semibold text-slate-700">{text.usage}</label><div className="mt-2"><input {...fieldProps("usage", "property-usage")} className={inputClass} /></div></div>
             </div>
           ) : null;
           return <PropertyBusinessSection key={group.id} group={group} fields={fields} values={businessFields} legacy={{ name: values.name, roomNumber: values.roomNumber, address: values.address, sizeSqm: values.sizeSqm }} locale={locale} initialExpanded={index === 0 || hasValue} beforeFields={basicCompatibility} legacyErrors={{ name: fieldError("name"), roomNumber: fieldError("roomNumber"), address: fieldError("address"), sizeSqm: fieldError("sizeSqm") }} onBusinessChange={(key, value) => setBusinessFields((current) => ({ ...current, [key]: value }))} onLegacyChange={updateLegacyValue} />;
@@ -574,16 +541,16 @@ export function PropertyResponsiveForm({ action, locale, initialValues, initialB
 
       <details aria-labelledby="property-compatibility-heading" className="rounded-md border border-slate-200 bg-slate-50 p-3">
         <summary id="property-compatibility-heading" className="cursor-pointer text-sm font-black text-slate-900">{locale === "zh" ? "其他物件信息" : locale === "ko" ? "기타 매물 정보" : "その他の物件情報"}</summary>
-        <div className="mt-3 grid gap-3 md:grid-cols-3">
-          <div className="space-y-1"><label htmlFor="property-sizeSqm" className="text-sm font-semibold text-slate-700">{locale === "zh" ? "专有面积（测定方法未确认）" : locale === "ko" ? "전용 면적（측정 방법 미확인）" : "専有面積（測定方法未確認）"}</label><div className="flex items-center rounded-lg border border-slate-300 bg-white"><input {...fieldProps("sizeSqm", "property-sizeSqm")} type="number" inputMode="decimal" step="any" className="min-h-11 min-w-0 flex-1 rounded-lg border-0 bg-transparent px-3 py-2.5 text-base text-slate-900 outline-none sm:text-sm" /><span className="pr-3 text-xs font-semibold text-slate-500">㎡</span></div>{fieldError("sizeSqm") ? <p id="property-sizeSqm-error" className="text-xs font-semibold text-rose-700">{fieldError("sizeSqm")}</p> : null}</div>
+        <div className="mt-3 grid max-w-5xl gap-x-6 gap-y-6 md:grid-cols-2">
+          <div className="min-w-0 space-y-0"><label htmlFor="property-sizeSqm" className="block text-sm font-semibold text-slate-700">{locale === "zh" ? "专有面积（测定方法未确认）" : locale === "ko" ? "전용 면적（측정 방법 미확인）" : "専有面積（測定方法未確認）"}</label><div className="mt-2 flex w-full max-w-sm items-center rounded-lg border border-slate-300 bg-white"><input {...fieldProps("sizeSqm", "property-sizeSqm")} type="number" inputMode="decimal" step="any" className="min-h-11 min-w-0 flex-1 rounded-lg border-0 bg-transparent px-3 py-2.5 text-base text-slate-900 outline-none sm:text-sm" /><span className="pr-3 text-xs font-semibold text-slate-500">㎡</span></div>{fieldError("sizeSqm") ? <p id="property-sizeSqm-error" className="text-xs font-semibold text-rose-700">{fieldError("sizeSqm")}</p> : null}</div>
           {([
             ["listingPrice", text.listingPrice, text.yen], ["listingRent", text.listingRent, text.yen], ["listingCommonFee", text.listingCommonFee, text.yen],
             ["managementFee", text.managementFee, text.yen], ["repairFee", text.repairFee, text.yen],
           ] as const).map(([field, label, unit]) => {
             const id = `property-${field}`;
-            return <div key={field} className="space-y-1"><label htmlFor={id} className="text-sm font-semibold text-slate-700">{label}</label><div className="flex items-center rounded-lg border border-slate-300 bg-white"><input {...fieldProps(field, id)} type="number" inputMode="decimal" step="any" className="min-h-11 min-w-0 flex-1 rounded-lg border-0 bg-transparent px-3 py-2.5 text-base text-slate-900 outline-none sm:text-sm" /><span className="pr-3 text-xs font-semibold text-slate-500">{unit}</span></div>{fieldError(field) ? <p id={`${id}-error`} className="text-xs font-semibold text-rose-700">{fieldError(field)}</p> : null}</div>;
+            return <div key={field} className="min-w-0 space-y-0"><label htmlFor={id} className="block text-sm font-semibold text-slate-700">{label}</label><div className="mt-2 flex w-full max-w-sm items-center rounded-lg border border-slate-300 bg-white"><input {...fieldProps(field, id)} type="number" inputMode="decimal" step="any" className="min-h-11 min-w-0 flex-1 rounded-lg border-0 bg-transparent px-3 py-2.5 text-base text-slate-900 outline-none sm:text-sm" /><span className="pr-3 text-xs font-semibold text-slate-500">{unit}</span></div>{fieldError(field) ? <p id={`${id}-error`} className="text-xs font-semibold text-rose-700">{fieldError(field)}</p> : null}</div>;
           })}
-          <div className="space-y-1 md:col-span-3"><label htmlFor="property-notes" className="text-sm font-semibold text-slate-700">{text.notes}</label><textarea {...fieldProps("notes", "property-notes")} rows={3} className={`${inputClass} resize-y`} />{fieldError("notes") ? <p id="property-notes-error" className="text-xs font-semibold text-rose-700">{fieldError("notes")}</p> : null}</div>
+          <div className="min-w-0 space-y-0 md:col-span-2"><label htmlFor="property-notes" className="block text-sm font-semibold text-slate-700">{text.notes}</label><div className="mt-2 w-full max-w-2xl"><textarea {...fieldProps("notes", "property-notes")} rows={3} className={`${inputClass} block resize-y`} /></div>{fieldError("notes") ? <p id="property-notes-error" className="text-xs font-semibold text-rose-700">{fieldError("notes")}</p> : null}</div>
         </div>
       </details>
 
