@@ -221,7 +221,60 @@ function PropertyBusinessSection({
   const yes = locale === "zh" ? "是" : locale === "ko" ? "예" : "有";
   const no = locale === "zh" ? "否" : locale === "ko" ? "아니오" : "無";
   const empty = locale === "zh" ? "未填写" : locale === "ko" ? "미입력" : "未入力";
+  const isLawRestrictionsGroup = group.id === "法令関連情報";
   const filledCount = fields.filter((field) => isFilledValue(propertyBusinessFieldValue(field, values, legacy)) || isFilledValue(propertyBusinessFieldDetailValue(field, values))).length;
+  const isLawRestrictionsPilotField = (field: PropertyBusinessField) => isLawRestrictionsGroup && field.sourceRow >= 64 && field.sourceRow <= 79;
+  const renderField = (field: PropertyBusinessField) => {
+    const id = field.legacyKey ? `property-${field.legacyKey}` : `property-business-${field.key}-${field.sourceRow}`;
+    const value = propertyBusinessFieldValue(field, values, legacy);
+    const onChange = (next: string) => field.legacyKey ? onLegacyChange(field.legacyKey, next) : onBusinessChange(field.key, next);
+    const semantics = getPropertyFieldSemantics(field.sourceRow);
+    const label = semantics.displayLabel ?? (semantics.context ? `${semantics.context}｜${field.label}` : field.label);
+    const isMultiple = semantics.multiple === true;
+    const hasOptions = Boolean(semantics.options?.length);
+    const effectiveKind = isMultiple ? "multi" : hasOptions ? "select" : field.kind === "boolean" ? "text" : field.kind;
+    const fieldName = field.legacyKey ?? `businessFields.${field.key}`;
+    const detailValue = propertyBusinessFieldDetailValue(field, values);
+    const updateDetail = (next: string) => onBusinessChange(propertyBusinessFieldDetailKey(field), next);
+    const isPilotField = isLawRestrictionsPilotField(field);
+    const fieldClassName = isPilotField
+      ? effectiveKind === "multi"
+        ? "max-w-4xl space-y-2 md:col-span-2"
+        : "space-y-2"
+      : effectiveKind === "textarea" || effectiveKind === "multi" ? "space-y-1 md:col-span-2" : "space-y-1";
+    return (
+      <div key={`${field.sourceRow}-${field.key}`} className={fieldClassName}>
+        <label htmlFor={id} className="text-sm font-semibold text-slate-700">{label}</label>
+        {semantics.detailLabel && !isPilotField ? <label htmlFor={`${id}-detail`} className="block text-xs font-medium text-slate-500">{semantics.detailLabel}</label> : null}
+        {effectiveKind === "multi" ? (
+          <fieldset className={isPilotField ? "grid w-full max-w-3xl gap-x-3 gap-y-1 overflow-x-hidden rounded-lg border border-slate-300 bg-white p-2 sm:grid-cols-2" : "grid gap-2 rounded-lg border border-slate-300 bg-white p-3 sm:grid-cols-2"}>
+            <legend className="sr-only" style={isLawRestrictionsGroup ? { display: "block", width: "1px", height: "1px", overflow: "hidden", position: "absolute" } : undefined}>{label}</legend>
+            {(semantics.options ?? []).map((option) => {
+              const checked = parseMultiValue(value).includes(option);
+              return <label key={option} className={`flex ${isPilotField ? "min-h-9" : "min-h-10"} items-center gap-2 text-sm text-slate-800`}><input type="checkbox" name={`${fieldName}[]`} value={option} checked={checked} onChange={(event) => { const current = new Set(parseMultiValue(value)); if (event.target.checked) current.add(option); else current.delete(option); onChange(JSON.stringify([...current])); }} className="h-4 w-4 accent-[#0046ad]" />{option}</label>;
+            })}
+            {isPilotField && semantics.detailLabel ? <div className="col-span-full mt-2 w-full max-w-xl space-y-1"><label htmlFor={`${id}-detail`} className="block text-xs font-medium text-slate-600">{semantics.detailLabel}</label><input id={`${id}-detail`} name={`businessFields.${propertyBusinessFieldDetailKey(field)}`} value={detailValue} onChange={(event) => updateDetail(event.target.value)} className={inputClass} /></div> : null}
+          </fieldset>
+        ) : effectiveKind === "select" ? (
+          <select id={id} name={fieldName} value={value} onChange={(event) => onChange(event.target.value)} className={inputClass}>
+            <option value="">{empty}</option>
+            {(semantics.options ?? []).map((option) => <option key={option} value={option}>{option === "有" ? yes : option === "無" ? no : option}</option>)}
+          </select>
+        ) : effectiveKind === "textarea" ? (
+          <textarea id={id} name={fieldName} value={value} onChange={(event) => onChange(event.target.value)} rows={2} className={`${inputClass} resize-y`} />
+        ) : (
+          <div className="flex items-center rounded-lg border border-slate-300 bg-white focus-within:border-[#0046ad] focus-within:ring-2 focus-within:ring-blue-100">
+            <input id={id} name={fieldName} type={effectiveKind === "number" ? "number" : "text"} inputMode={effectiveKind === "number" ? "decimal" : undefined} step={effectiveKind === "number" ? "any" : undefined} value={value} onChange={(event) => onChange(event.target.value)} required={field.legacyKey === "name"} aria-required={field.legacyKey === "name" || undefined} className="min-h-11 min-w-0 flex-1 rounded-lg border-0 bg-transparent px-3 py-2.5 text-base text-slate-900 outline-none sm:text-sm" />
+            {semantics.unit ? <span className="pr-3 text-xs font-semibold text-slate-500">{semantics.unit}</span> : null}
+          </div>
+        )}
+        {isPilotField && semantics.detailLabel && effectiveKind !== "multi" ? <div className="mt-2 w-full max-w-xl space-y-1"><label htmlFor={`${id}-detail`} className="block text-xs font-medium text-slate-600">{semantics.detailLabel}</label><input id={`${id}-detail`} name={`businessFields.${propertyBusinessFieldDetailKey(field)}`} value={detailValue} onChange={(event) => updateDetail(event.target.value)} className={inputClass} /></div> : !isPilotField && semantics.detailLabel ? <input id={`${id}-detail`} name={`businessFields.${propertyBusinessFieldDetailKey(field)}`} value={detailValue} onChange={(event) => updateDetail(event.target.value)} className={`${inputClass} mt-1`} /> : null}
+        {field.legacyKey && legacyErrors?.[field.legacyKey] ? <p id={`${id}-error`} className="text-xs font-semibold text-rose-700">{legacyErrors[field.legacyKey]}</p> : null}
+      </div>
+    );
+  };
+  const nonPilotFields = fields.filter((field) => !isLawRestrictionsPilotField(field));
+  const pilotFields = fields.filter(isLawRestrictionsPilotField);
   return (
     <section aria-labelledby={headingId} className={`rounded-md ${expanded ? "border border-slate-300 bg-white p-3" : "bg-slate-100 px-3 py-2"}`}>
       <button type="button" aria-expanded={expanded} aria-controls={contentId} onClick={() => setExpanded((current) => !current)} className="group inline-flex min-h-7 min-w-0 cursor-pointer items-center justify-start gap-2 rounded-md text-left text-sm font-bold text-slate-950 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#0046ad]">
@@ -230,50 +283,8 @@ function PropertyBusinessSection({
       </button>
       <div id={contentId} aria-labelledby={headingId} className={expanded ? "mt-3" : "hidden"}>
         {beforeFields}
-        <div className="grid gap-3 md:grid-cols-2">
-          {fields.map((field) => {
-            const id = field.legacyKey ? `property-${field.legacyKey}` : `property-business-${field.key}-${field.sourceRow}`;
-            const value = propertyBusinessFieldValue(field, values, legacy);
-            const onChange = (next: string) => field.legacyKey ? onLegacyChange(field.legacyKey, next) : onBusinessChange(field.key, next);
-            const semantics = getPropertyFieldSemantics(field.sourceRow);
-            const label = semantics.displayLabel ?? (semantics.context ? `${semantics.context}｜${field.label}` : field.label);
-            const isMultiple = semantics.multiple === true;
-            const hasOptions = Boolean(semantics.options?.length);
-            const effectiveKind = isMultiple ? "multi" : hasOptions ? "select" : field.kind === "boolean" ? "text" : field.kind;
-            const fieldName = field.legacyKey ?? `businessFields.${field.key}`;
-            const detailValue = propertyBusinessFieldDetailValue(field, values);
-            const updateDetail = (next: string) => onBusinessChange(propertyBusinessFieldDetailKey(field), next);
-            return (
-              <div key={`${field.sourceRow}-${field.key}`} className={effectiveKind === "textarea" || effectiveKind === "multi" ? "space-y-1 md:col-span-2" : "space-y-1"}>
-                <label htmlFor={id} className="text-sm font-semibold text-slate-700">{label}</label>
-                {semantics.detailLabel ? <label htmlFor={`${id}-detail`} className="block text-xs font-medium text-slate-500">{semantics.detailLabel}</label> : null}
-                {effectiveKind === "multi" ? (
-                  <fieldset className="grid gap-2 rounded-lg border border-slate-300 bg-white p-3 sm:grid-cols-2">
-                    <legend className="sr-only">{label}</legend>
-                    {(semantics.options ?? []).map((option) => {
-                      const checked = parseMultiValue(value).includes(option);
-                      return <label key={option} className="flex min-h-10 items-center gap-2 text-sm text-slate-800"><input type="checkbox" name={`${fieldName}[]`} value={option} checked={checked} onChange={(event) => { const current = new Set(parseMultiValue(value)); if (event.target.checked) current.add(option); else current.delete(option); onChange(JSON.stringify([...current])); }} className="h-4 w-4 accent-[#0046ad]" />{option}</label>;
-                    })}
-                  </fieldset>
-                ) : effectiveKind === "select" ? (
-                  <select id={id} name={fieldName} value={value} onChange={(event) => onChange(event.target.value)} className={inputClass}>
-                    <option value="">{empty}</option>
-                    {(semantics.options ?? []).map((option) => <option key={option} value={option}>{option === "有" ? yes : option === "無" ? no : option}</option>)}
-                  </select>
-                ) : effectiveKind === "textarea" ? (
-                  <textarea id={id} name={fieldName} value={value} onChange={(event) => onChange(event.target.value)} rows={2} className={`${inputClass} resize-y`} />
-                ) : (
-                  <div className="flex items-center rounded-lg border border-slate-300 bg-white focus-within:border-[#0046ad] focus-within:ring-2 focus-within:ring-blue-100">
-                    <input id={id} name={fieldName} type={effectiveKind === "number" ? "number" : "text"} inputMode={effectiveKind === "number" ? "decimal" : undefined} step={effectiveKind === "number" ? "any" : undefined} value={value} onChange={(event) => onChange(event.target.value)} required={field.legacyKey === "name"} aria-required={field.legacyKey === "name" || undefined} className="min-h-11 min-w-0 flex-1 rounded-lg border-0 bg-transparent px-3 py-2.5 text-base text-slate-900 outline-none sm:text-sm" />
-                    {semantics.unit ? <span className="pr-3 text-xs font-semibold text-slate-500">{semantics.unit}</span> : null}
-                  </div>
-                )}
-                {semantics.detailLabel ? <input id={`${id}-detail`} name={`businessFields.${propertyBusinessFieldDetailKey(field)}`} value={detailValue} onChange={(event) => updateDetail(event.target.value)} className={`${inputClass} mt-1`} /> : null}
-                {field.legacyKey && legacyErrors?.[field.legacyKey] ? <p id={`${id}-error`} className="text-xs font-semibold text-rose-700">{legacyErrors[field.legacyKey]}</p> : null}
-              </div>
-            );
-          })}
-        </div>
+        <div className="grid gap-3 md:grid-cols-2">{(isLawRestrictionsGroup ? nonPilotFields : fields).map(renderField)}</div>
+        {isLawRestrictionsGroup ? <div className="mt-4 grid max-w-5xl gap-3 md:grid-cols-2">{pilotFields.map(renderField)}</div> : null}
       </div>
     </section>
   );
