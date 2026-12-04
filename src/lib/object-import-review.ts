@@ -1,6 +1,7 @@
 import type { RequestContext } from "@/lib/visibility-resolver";
 import type { ObjectImportCandidateRecord, ObjectImportTargetRecord } from "@/lib/object-import-repository";
 import { buildObjectVersionFingerprint, normalizeObjectImportFieldKey } from "@/lib/object-import-contract";
+import { isPropertyBusinessNumberFieldKey, type PropertyBusinessFieldKey } from "@/lib/object-reader-contract";
 import { getCaseContactValidationError } from "@/lib/case-contact-validation";
 import { getCaseFieldDefinition } from "@/lib/case-field-catalog";
 import { customerIdentityFieldKey, hasExactPrintedIdentityEvidence, isCorporateCustomerRecord, isCustomerNameFieldKey, isCustomerNameRepresentationValue, isStandaloneCustomerTarget, isValidCustomerBirthDate } from "@/lib/customer-identity-field-catalog";
@@ -64,7 +65,7 @@ export function isObjectImportCaseFieldManuallyCleared(confirmedDataJson: Record
 
 type ObjectReviewKey =
   | "name" | "nameLatin" | "nameKanji" | "nameKatakana" | "phone" | "email" | "lineId" | "furigana" | "birthDate" | "gender" | "currentPostalCode" | "currentAddress" | "area" | "address" | "roomNumber" | "postalCode" | "usage"
-  | "sizeSqm" | "listingPrice" | "listingRent" | "listingCommonFee" | "managementFee" | "repairFee" | "notes";
+  | "sizeSqm" | "listingPrice" | "listingRent" | "listingCommonFee" | "managementFee" | "repairFee" | "notes" | PropertyBusinessFieldKey;
 type ReviewValue =
   | { ok: true; scope: "object"; key: ObjectReviewKey; value: string; recordValue: string | number }
   | { ok: true; scope: "case"; key: string; value: string; recordValue: string };
@@ -96,7 +97,10 @@ export function validateObjectImportReview(input: Omit<ObjectImportReviewInput, 
   } catch { return { ok: false, reason: "invalid_value" }; }
   const value = (input.value ?? field.candidateValue ?? "").trim();
   const key = (fieldKey === "listing_price" ? "listingPrice" : fieldKey) as ObjectReviewKey;
-  const numericKey = target.targetType === "property" && new Set(["sizeSqm", "listingPrice", "listingRent", "listingCommonFee", "managementFee", "repairFee"]).has(key);
+  const numericKey = target.targetType === "property" && (
+    new Set(["sizeSqm", "listingPrice", "listingRent", "listingCommonFee", "managementFee", "repairFee"]).has(key)
+    || isPropertyBusinessNumberFieldKey(key)
+  );
   const numericValue = Number(value);
   const recordValue = numericKey ? numericValue : value;
   if (input.decision === "confirm") {
@@ -137,8 +141,10 @@ export function validateObjectImportReview(input: Omit<ObjectImportReviewInput, 
       return { ok: false, reason: "invalid_value" };
     }
     if (numericKey) {
-      const validSize = key === "sizeSqm" && /^\d+(?:\.\d+)?$/.test(value) && Number.isFinite(numericValue) && numericValue > 0 && numericValue <= 1_000_000;
-      const validMoney = key !== "sizeSqm" && /^\d+$/.test(value) && Number.isSafeInteger(numericValue) && (key === "listingPrice" ? numericValue > 0 : numericValue >= 0) && numericValue <= 2_147_483_647;
+      const isBusinessArea = key === "sizeSqm" || key === "c3_016";
+      const validNumber = /^\d+(?:\.\d+)?$/.test(value) && Number.isFinite(numericValue) && numericValue >= 0 && numericValue <= 2_147_483_647;
+      const validSize = isBusinessArea && validNumber && numericValue > 0 && numericValue <= 1_000_000;
+      const validMoney = !isBusinessArea && validNumber && (key === "listingPrice" ? numericValue > 0 : true);
       if (!(validSize || validMoney)) return { ok: false, reason: "invalid_value" };
     }
   }

@@ -128,6 +128,56 @@ assert.equal(chosenArea.ok, true);
 assert.equal((await data.getPropertyById(conflictProperty.id, tenant.id)).sizeSqm, 19.45, "explicit review may choose one existing sizeSqm value");
 assert.equal((await data.listObjectImportCandidates({ ...scope, targetId: conflictTarget.id })).find((item) => item.id === sizeConflict.id).status, "confirmed");
 
+// C3 business fields must remain candidates until an explicit review, then
+// write both area bases to the same property and survive a fresh read. The
+// Wall-core and registry areas remain independently stored in businessFields;
+// the unqualified legacy sizeSqm field is not assigned either C3 basis.
+const c3Property = await data.addProperty({ tenantId: tenant.id, createdByUserId: user.id, currentOwnerUserId: user.id, name: "C3 durable property", listingPrice: 150000 });
+const c3Case = await data.saveBrokerageCaseExtractionReview({ tenantId: tenant.id, userId: user.id, caseType: "rental", caseTitle: "C3 business-field review", confirmedDataJson: writeCaseAssociationData({}, { parties: [], primaryPropertyId: c3Property.id }, { propertyName: c3Property.name }), sourceImportJobIds: [], reviewItems: [] });
+readerResponse = { documentType: "important_matters", pages: [{ pageNumber: 4, lines: ["物件名 C3 durable reviewed", "床面積（壁芯）42.10㎡", "床面積（登記簿）39.80㎡"] }], candidates: [
+  { fieldKey: "c3_001", value: "C3 durable reviewed", pageNumber: 4, sourceText: "物件名 C3 durable reviewed", uncertainty: "unclear", subjectKey: "property-1", subjectLabel: "物件" },
+  { fieldKey: "c3_016", value: "42.10", pageNumber: 4, sourceText: "床面積（壁芯）42.10㎡", uncertainty: "unclear", subjectKey: "property-1", subjectLabel: "物件" },
+  { fieldKey: "c3_017", value: "39.80", pageNumber: 4, sourceText: "床面積（登記簿）39.80㎡", uncertainty: "unclear", subjectKey: "property-1", subjectLabel: "物件" },
+] };
+const c3Form = new FormData(); c3Form.set("caseId", c3Case.id); c3Form.set("targetType", "property"); c3Form.set("targetId", c3Property.id); c3Form.set("uploadFile", new File(["%PDF-c3-business-fields"], "重要事項説明書.pdf", { type: "application/pdf" }));
+await assert.rejects(uploadObjectImportAction(c3Form), /REDIRECT:/);
+const [c3Target] = await data.listObjectImportTargets({ ...scope, caseId: c3Case.id });
+assert.equal((await processIdentityImportJob({ ...scope, jobId: c3Target.importJobId })).ok, true);
+const c3Fields = await data.listObjectImportCandidates({ ...scope, targetId: c3Target.id });
+const c3Name = c3Fields.find((item) => item.fieldKey === "c3_001");
+const c3WallArea = c3Fields.find((item) => item.fieldKey === "c3_016");
+const c3RegistryArea = c3Fields.find((item) => item.fieldKey === "c3_017");
+assert(c3Name && c3WallArea && c3RegistryArea);
+assert.equal(c3WallArea.status, "low_confidence");
+assert.equal(c3RegistryArea.status, "low_confidence");
+const c3BeforeReview = await data.getPropertyById(c3Property.id, tenant.id);
+assert(c3BeforeReview);
+assert.equal(c3BeforeReview.name, "C3 durable property");
+assert.equal(c3BeforeReview.sizeSqm, undefined);
+assert.equal(c3BeforeReview.businessFields?.c3_016, undefined, "unconfirmed C3 wall-core area must not enter formal business fields");
+assert.equal(c3BeforeReview.businessFields?.c3_017, undefined, "unconfirmed C3 registry area must not enter formal business fields");
+for (const field of [c3Name, c3WallArea, c3RegistryArea]) {
+  const currentTarget = await data.getObjectImportTarget({ ...scope, id: c3Target.id });
+  const review = await data.reviewObjectImportCandidate({
+    context: createRequestContext(session),
+    targetId: c3Target.id,
+    fieldId: field.id,
+    expectedVersion: currentTarget.targetVersion,
+    expectedCandidateValue: field.candidateValue,
+    decision: "confirm",
+    value: field.candidateValue,
+  });
+  assert.equal(review.ok, true, `explicit C3 review must confirm ${field.fieldKey}`);
+}
+const c3AfterReview = await data.getPropertyById(c3Property.id, tenant.id);
+assert(c3AfterReview);
+assert.equal(c3AfterReview.name, "C3 durable reviewed");
+assert.equal(c3AfterReview.sizeSqm, undefined, "C3 area bases must not overwrite unqualified legacy sizeSqm");
+assert.equal(c3AfterReview.businessFields?.c3_001, "C3 durable reviewed");
+assert.equal(c3AfterReview.businessFields?.c3_016, "42.1");
+assert.equal(c3AfterReview.businessFields?.c3_017, "39.8");
+assert.equal((await data.getObjectImportTarget({ ...scope, id: c3Target.id })).status, "completed");
+
 const secondProperty = await data.addProperty({ tenantId: tenant.id, createdByUserId: user.id, currentOwnerUserId: user.id, name: "Second property", listingPrice: 200000 });
 const secondCase = await data.saveBrokerageCaseExtractionReview({ tenantId: tenant.id, userId: user.id, caseType: "rental", caseTitle: "Ambiguous object reader", confirmedDataJson: writeCaseAssociationData({}, { parties: [], primaryPropertyId: secondProperty.id }, { propertyName: secondProperty.name }), sourceImportJobIds: [], reviewItems: [] });
 readerResponse = { documentType: "property_lease_document", pages: [{ pageNumber: 1, lines: ["物件A 賃料 100", "物件B 賃料 200"] }], candidates: [

@@ -1,5 +1,6 @@
 import { createHash } from "node:crypto";
-import type { PropertyDocumentType } from "@/lib/object-reader-contract";
+import { PROPERTY_BUSINESS_FIELDS, normalizePropertyBusinessFields, type PropertyBusinessField } from "@/lib/property-business-field-catalog";
+import { PROPERTY_BUSINESS_FIELD_KEYS, type PropertyBusinessFieldKey, type PropertyDocumentType } from "@/lib/object-reader-contract";
 
 export const OBJECT_IMPORT_TARGET_TYPES = ["party", "property"] as const;
 export type ObjectImportTargetType = (typeof OBJECT_IMPORT_TARGET_TYPES)[number];
@@ -50,6 +51,7 @@ export const OBJECT_IMPORT_WRITABLE_FIELDS = {
   property: new Set([
     "name", "furigana", "area", "address", "roomNumber", "postalCode", "usage", "sizeSqm",
     "listing_price", "listingRent", "listingCommonFee", "managementFee", "repairFee", "notes",
+    ...PROPERTY_BUSINESS_FIELD_KEYS,
   ]),
 } as const;
 export function normalizeObjectImportFieldKey(targetType: ObjectImportTargetType, fieldKey: string): string {
@@ -63,6 +65,29 @@ export function normalizeObjectImportFieldKey(targetType: ObjectImportTargetType
 export function toObjectRecordFieldKey(targetType: ObjectImportTargetType, fieldKey: string): string {
   const key = normalizeObjectImportFieldKey(targetType, fieldKey);
   return targetType === "property" && key === "listing_price" ? "listingPrice" : key;
+}
+
+/** C3 fields are stored in the JSON business-field map, with legacy aliases
+ * mirrored to their existing columns for old readers and forms. */
+export function getObjectImportPropertyBusinessField(fieldKey: string): PropertyBusinessField | undefined {
+  return PROPERTY_BUSINESS_FIELDS.find((field) => field.key === fieldKey);
+}
+
+export function getObjectImportPropertyRecordValue(record: Record<string, unknown>, fieldKey: string): unknown {
+  const field = getObjectImportPropertyBusinessField(fieldKey);
+  if (!field) return record[fieldKey];
+  const values = normalizePropertyBusinessFields(record.businessFields);
+  return values[field.key] ?? (field.legacyKey ? record[field.legacyKey] : undefined);
+}
+
+export function writeObjectImportPropertyBusinessField(record: Record<string, unknown>, fieldKey: PropertyBusinessFieldKey, value: string | number): void {
+  const field = getObjectImportPropertyBusinessField(fieldKey);
+  if (!field) throw new Error("object_import_property_business_field_invalid");
+  record.businessFields = normalizePropertyBusinessFields({
+    ...normalizePropertyBusinessFields(record.businessFields),
+    [field.key]: String(value),
+  });
+  if (field.legacyKey) record[field.legacyKey] = field.kind === "number" ? Number(value) : String(value);
 }
 
 export function assertObjectImportMetadata(value: Partial<ObjectImportMetadata>): ObjectImportMetadata {

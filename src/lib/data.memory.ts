@@ -1,7 +1,12 @@
 import { getGuaranteeCompanyTemplate } from "@/lib/guarantee-application";
 import { isEmptyModelDestination, isObjectImportCaseFieldManuallyCleared, isSafeModelAutoSave, recordObjectImportManualCaseClears, validateObjectImportReview, type ObjectImportReviewInput, type ObjectImportReviewResult } from "@/lib/object-import-review";
 import { isCorporateCustomerRecord } from "@/lib/customer-identity-field-catalog";
-import { buildObjectVersionFingerprint, type ObjectImportFeatureReadiness } from "@/lib/object-import-contract";
+import {
+  buildObjectVersionFingerprint,
+  getObjectImportPropertyRecordValue,
+  writeObjectImportPropertyBusinessField,
+  type ObjectImportFeatureReadiness,
+} from "@/lib/object-import-contract";
 import { readCaseAssociationDraft } from "@/lib/case-associations";
 import { MemoryObjectImportRepository } from "@/lib/object-import-repository.memory";
 import type { ObjectImportTargetRecord, ObjectImportCandidateRecord, ObjectImportRetryResult } from "@/lib/object-import-repository";
@@ -7704,10 +7709,16 @@ export async function reviewObjectImportCandidate(input: ObjectImportReviewInput
   const validated = validateObjectImportReview(input, target, field, person as unknown as Record<string, unknown>);
   if (!validated.ok) return validated;
   const mutableRecord = person as unknown as Record<string, unknown>;
-  const before = mutableRecord[validated.key];
+  const before = validated.scope === "object"
+    ? getObjectImportPropertyRecordValue(mutableRecord, validated.key)
+    : undefined;
   const date = new Date();
   if (input.decision === "confirm") {
-    mutableRecord[validated.key] = validated.key === "birthDate" ? new Date(validated.value) : validated.recordValue;
+    if (validated.scope === "object" && target.targetType === "property" && validated.key.startsWith("c3_")) {
+      writeObjectImportPropertyBusinessField(mutableRecord, validated.key, validated.recordValue);
+    } else {
+      mutableRecord[validated.key] = validated.key === "birthDate" ? new Date(validated.value) : validated.recordValue;
+    }
     if ("updatedAt" in person) person.updatedAt = date;
   }
   field.finalValue = input.decision === "confirm" ? validated.value : undefined;
@@ -7771,11 +7782,16 @@ export async function autoSaveObjectImportCandidates(input: { tenantId: string; 
       brokerageCase.confirmedDataJson = { ...brokerageCase.confirmedDataJson, [validated.key]: validated.recordValue };
       brokerageCase.updatedAt = date;
     } else {
-      if (!isEmptyModelDestination(validated.key, mutable[validated.key])) {
-        if (field.finalSource === "model_draft" && modelDestinationMatches(mutable[validated.key], validated.recordValue)) reconciled += 1;
+      const currentValue = validated.key.startsWith("c3_") ? getObjectImportPropertyRecordValue(mutable, validated.key) : mutable[validated.key];
+      if (!isEmptyModelDestination(validated.key, currentValue)) {
+        if (field.finalSource === "model_draft" && modelDestinationMatches(currentValue, validated.recordValue)) reconciled += 1;
         continue;
       }
-      mutable[validated.key] = validated.key === "birthDate" ? new Date(validated.value) : validated.recordValue;
+      if (target.targetType === "property" && validated.key.startsWith("c3_")) {
+        writeObjectImportPropertyBusinessField(mutable, validated.key, validated.recordValue);
+      } else {
+        mutable[validated.key] = validated.key === "birthDate" ? new Date(validated.value) : validated.recordValue;
+      }
       if ("updatedAt" in record) record.updatedAt = date;
       target.targetVersion = buildObjectVersionFingerprint(mutable);
     }
@@ -7874,7 +7890,11 @@ export async function saveCaseWorkbenchWithObjectReview(
       const { target, field, person, validated } = reviewData;
       const mutableRecord = person as unknown as Record<string, unknown>;
       if (input.objectReview?.decision === "confirm" && validated.scope === "object") {
-        mutableRecord[validated.key] = validated.recordValue;
+        if (target.targetType === "property" && validated.key.startsWith("c3_")) {
+          writeObjectImportPropertyBusinessField(mutableRecord, validated.key, validated.recordValue);
+        } else {
+          mutableRecord[validated.key] = validated.recordValue;
+        }
         if ("updatedAt" in person) person.updatedAt = new Date();
       }
       field.finalValue = input.objectReview?.decision === "confirm" ? validated.value : undefined;

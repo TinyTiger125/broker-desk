@@ -1,6 +1,13 @@
 import { isEmptyModelDestination, isObjectImportCaseFieldManuallyCleared, isSafeModelAutoSave, recordObjectImportManualCaseClears, validateObjectImportReview, type ObjectImportReviewInput, type ObjectImportReviewResult } from "@/lib/object-import-review";
 import { isCorporateCustomerRecord } from "@/lib/customer-identity-field-catalog";
-import { buildObjectVersionFingerprint, resolveObjectImportFeatureReadiness, type ObjectImportFeatureReadiness } from "@/lib/object-import-contract";
+import {
+  buildObjectVersionFingerprint,
+  getObjectImportPropertyBusinessField,
+  getObjectImportPropertyRecordValue,
+  resolveObjectImportFeatureReadiness,
+  writeObjectImportPropertyBusinessField,
+  type ObjectImportFeatureReadiness,
+} from "@/lib/object-import-contract";
 import { readCaseAssociationDraft } from "@/lib/case-associations";
 import { PostgresObjectImportRepository, mapObjectImportTarget, mapObjectImportCandidate } from "@/lib/object-import-repository.postgres";
 import type { ObjectImportRetryResult } from "@/lib/object-import-repository";
@@ -4618,12 +4625,29 @@ export async function saveCaseWorkbenchWithObjectReview(
         const existingCaseValue = typeof caseItem.confirmedDataJson[validated.key] === "string" ? String(caseItem.confirmedDataJson[validated.key]).trim() : "";
         if (review.decision === "confirm" && existingCaseValue && existingCaseValue !== validated.value) return { ok: false, reason: "conflict" };
       }
-      const column = validated.scope === "object" ? objectImportColumn(target.targetType, validated.key) : undefined;
-      if (validated.scope === "object" && !column) return { ok: false, reason: "invalid_value" };
       const mutableRecord = person as unknown as Record<string, unknown>;
-      const before = validated.scope === "case" ? caseItem.confirmedDataJson[validated.key] : mutableRecord[validated.key];
+      const businessUpdate = validated.scope === "object" && target.targetType === "property"
+        ? prepareObjectImportPropertyBusinessUpdate(mutableRecord, validated.key, validated.recordValue)
+        : undefined;
+      const column = validated.scope === "object" ? objectImportColumn(target.targetType, validated.key) : undefined;
+      if (validated.scope === "object" && !businessUpdate && !column) return { ok: false, reason: "invalid_value" };
+      const before = validated.scope === "case"
+        ? caseItem.confirmedDataJson[validated.key]
+        : target.targetType === "property"
+          ? getObjectImportPropertyRecordValue(mutableRecord, validated.key)
+          : mutableRecord[validated.key];
       if (review.decision === "confirm" && validated.scope === "object") {
-        const updatedPerson = await client.query(`UPDATE ${table} SET ${column}=$1${target.targetType === "party" ? ",updated_at=NOW()" : ""} WHERE id=$2 AND tenant_id=$3 RETURNING *`, [validated.recordValue, person.id, context.tenantId]);
+        const updatedPerson = businessUpdate
+          ? businessUpdate.legacyColumn
+            ? await client.query(
+              `UPDATE ${table} SET ${businessUpdate.legacyColumn}=$1,business_fields=$2::jsonb WHERE id=$3 AND tenant_id=$4 RETURNING *`,
+              [validated.recordValue, JSON.stringify(businessUpdate.businessFields), person.id, context.tenantId],
+            )
+            : await client.query(
+              `UPDATE ${table} SET business_fields=$1::jsonb WHERE id=$2 AND tenant_id=$3 RETURNING *`,
+              [JSON.stringify(businessUpdate.businessFields), person.id, context.tenantId],
+            )
+          : await client.query(`UPDATE ${table} SET ${column}=$1${target.targetType === "party" ? ",updated_at=NOW()" : ""} WHERE id=$2 AND tenant_id=$3 RETURNING *`, [validated.recordValue, person.id, context.tenantId]);
         if (!updatedPerson.rows[0]) throw new Error("object_import_record_not_updated");
         // Fingerprint the same mapped row that the next request will read.
         // This is essential for SQL DATE values: constructing a UTC Date here
@@ -8499,6 +8523,17 @@ function objectImportColumn(targetType: "party" | "property", key: string): stri
   return (targetType === "property" ? OBJECT_IMPORT_PROPERTY_COLUMNS : OBJECT_IMPORT_PARTY_COLUMNS)[key];
 }
 
+function prepareObjectImportPropertyBusinessUpdate(record: Record<string, unknown>, key: string, value: string | number) {
+  const field = getObjectImportPropertyBusinessField(key);
+  if (!field) return undefined;
+  const nextRecord = { ...record };
+  writeObjectImportPropertyBusinessField(nextRecord, field.key, value);
+  return {
+    legacyColumn: field.legacyKey ? objectImportColumn("property", field.legacyKey) : undefined,
+    businessFields: nextRecord.businessFields,
+  };
+}
+
 function objectImportTargetStatusSql(): string {
   return `CASE WHEN EXISTS (
     SELECT 1 FROM object_import_fields
@@ -8564,12 +8599,27 @@ export async function reviewObjectImportCandidate(input: ObjectImportReviewInput
     const validated = validateObjectImportReview(input, target, field, person as unknown as Record<string, unknown>);
     if (!validated.ok) return validated;
     const mutableRecord = person as unknown as Record<string, unknown>;
-    const before = mutableRecord[validated.key];
+    const before = target.targetType === "property"
+      ? getObjectImportPropertyRecordValue(mutableRecord, validated.key)
+      : mutableRecord[validated.key];
     if (input.decision === "confirm") {
       // Table and column names come only from the fixed allowlist, never form input.
+      const businessUpdate = target.targetType === "property"
+        ? prepareObjectImportPropertyBusinessUpdate(mutableRecord, validated.key, validated.recordValue)
+        : undefined;
       const column = objectImportColumn(target.targetType, validated.key);
-      if (!column) return { ok: false, reason: "invalid_value" };
-      const updatedPerson = await client.query(`UPDATE ${table} SET ${column}=$1${target.targetType === "party" ? ",updated_at=NOW()" : ""} WHERE id=$2 AND tenant_id=$3 RETURNING *`, [validated.recordValue, person.id, context.tenantId]);
+      if (!businessUpdate && !column) return { ok: false, reason: "invalid_value" };
+      const updatedPerson = businessUpdate
+        ? businessUpdate.legacyColumn
+          ? await client.query(
+            `UPDATE ${table} SET ${businessUpdate.legacyColumn}=$1,business_fields=$2::jsonb WHERE id=$3 AND tenant_id=$4 RETURNING *`,
+            [validated.recordValue, JSON.stringify(businessUpdate.businessFields), person.id, context.tenantId],
+          )
+          : await client.query(
+            `UPDATE ${table} SET business_fields=$1::jsonb WHERE id=$2 AND tenant_id=$3 RETURNING *`,
+            [JSON.stringify(businessUpdate.businessFields), person.id, context.tenantId],
+          )
+        : await client.query(`UPDATE ${table} SET ${column}${target.targetType === "party" ? "=$1,updated_at=NOW()" : "=$1"} WHERE id=$2 AND tenant_id=$3 RETURNING *`, [validated.recordValue, person.id, context.tenantId]);
       if (!updatedPerson.rows[0]) throw new Error("object_import_record_not_updated");
       // Re-map the actual RETURNING row before calculating targetVersion so a
       // calendar date cannot drift across the SQL driver/timezone boundary.
@@ -8663,13 +8713,27 @@ export async function autoSaveObjectImportCandidates(input: { tenantId: string; 
         if (!updatedCase.rows[0]) throw new Error("object_import_auto_save_case_missing");
         brokerageCase = mapBrokerageCase(updatedCase.rows[0]);
       } else {
-        if (!isEmptyModelDestination(validated.key, mutable[validated.key])) {
-          if (field.finalSource === "model_draft" && modelDestinationMatches(mutable[validated.key], validated.recordValue)) reconciled += 1;
+        const currentValue = validated.key.startsWith("c3_") ? getObjectImportPropertyRecordValue(mutable, validated.key) : mutable[validated.key];
+        if (!isEmptyModelDestination(validated.key, currentValue)) {
+          if (field.finalSource === "model_draft" && modelDestinationMatches(currentValue, validated.recordValue)) reconciled += 1;
           continue;
         }
+        const businessUpdate = target.targetType === "property"
+          ? prepareObjectImportPropertyBusinessUpdate(mutable, validated.key, validated.recordValue)
+          : undefined;
         const column = objectImportColumn(target.targetType, validated.key);
-        if (!column) continue;
-        const updated = await client.query(`UPDATE ${table} SET ${column}=$1${target.targetType === "party" ? ",updated_at=NOW()" : ""} WHERE id=$2 AND tenant_id=$3 RETURNING *`, [validated.recordValue, record.id, input.tenantId]);
+        if (!businessUpdate && !column) continue;
+        const updated = businessUpdate
+          ? businessUpdate.legacyColumn
+            ? await client.query(
+              `UPDATE ${table} SET ${businessUpdate.legacyColumn}=$1,business_fields=$2::jsonb WHERE id=$3 AND tenant_id=$4 RETURNING *`,
+              [validated.recordValue, JSON.stringify(businessUpdate.businessFields), record.id, input.tenantId],
+            )
+            : await client.query(
+              `UPDATE ${table} SET business_fields=$1::jsonb WHERE id=$2 AND tenant_id=$3 RETURNING *`,
+              [JSON.stringify(businessUpdate.businessFields), record.id, input.tenantId],
+            )
+          : await client.query(`UPDATE ${table} SET ${column}=$1${target.targetType === "party" ? ",updated_at=NOW()" : ""} WHERE id=$2 AND tenant_id=$3 RETURNING *`, [validated.recordValue, record.id, input.tenantId]);
         if (!updated.rows[0]) throw new Error("object_import_auto_save_record_missing");
         Object.assign(mutable, target.targetType === "party" ? mapClient(updated.rows[0]) : mapProperty(updated.rows[0]));
         target.targetVersion = buildObjectVersionFingerprint(mutable);
