@@ -5,6 +5,7 @@ import { HelpHint } from "@/components/help-hint";
 import { normalizeImportCenterObjectReturnTo } from "@/lib/import-center-return";
 import { getLocale } from "@/lib/locale";
 import { requireTenantSession } from "@/lib/tenant-session";
+import { emptyPropertyBusinessFields } from "@/lib/property-business-field-catalog";
 
 export const dynamic = "force-dynamic";
 
@@ -105,7 +106,7 @@ export default async function NewPropertyPage({ searchParams }: NewPropertyPageP
         </div>
         <div className="flex flex-wrap items-center gap-2"><button type="submit" form="property-new-form" className="rounded-lg bg-slate-950 px-3 py-2 text-sm font-bold text-white hover:bg-slate-800">{text.save}</button></div>
       </header>
-      <PropertyResponsiveForm action={createPropertyEntryAction} locale={locale} initialValues={emptyValues} returnTo={returnTo} formId="property-new-form" entryUpload />
+      <PropertyResponsiveForm action={createPropertyEntryAction} locale={locale} initialValues={emptyValues} initialBusinessFields={emptyPropertyBusinessFields()} returnTo={returnTo} formId="property-new-form" entryUpload />
     </div>
   );
 }

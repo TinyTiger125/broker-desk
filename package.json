@@ -54,6 +54,7 @@
     "test:local-ui-flow": "node scripts/test-local-ui-flow.mjs",
     "test:guarantee-application-recovery": "node scripts/test-guarantee-application-recovery.mjs",
     "test:case-field-catalog": "node scripts/check-case-field-catalog.mjs",
+    "test:property-business-field-catalog": "node scripts/check-property-business-field-catalog.mjs",
     "test:case-field-switch": "node scripts/check-case-field-switch-contract.mjs",
     "test:case-contact-validation": "node scripts/check-case-contact-validation-contract.mjs",
     "test:case-property-address-presentation": "node scripts/test-case-property-address-presentation.mjs",

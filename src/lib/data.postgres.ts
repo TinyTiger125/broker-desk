@@ -138,6 +138,7 @@ import {
   type VisibilityScope,
 } from "@/lib/visibility-foundation";
 import { assertNoForbiddenRecordInput } from "@/lib/record-input-guard";
+import { normalizePropertyBusinessFields } from "@/lib/property-business-field-catalog";
 import {
   resolveRecordVisibility,
   type RequestContext,
@@ -822,6 +823,7 @@ function mapProperty(row: Record<string, unknown>): Property {
     managementFee: row.management_fee != null ? Number(row.management_fee) : undefined,
     repairFee: row.repair_fee != null ? Number(row.repair_fee) : undefined,
     notes: row.notes ? String(row.notes) : undefined,
+    businessFields: normalizePropertyBusinessFields(row.business_fields),
     createdByUserId: row.created_by_user_id ? String(row.created_by_user_id) : undefined,
     currentOwnerUserId: row.current_owner_user_id ? String(row.current_owner_user_id) : undefined,
     visibilityScope: normalizeVisibilityScope(row.visibility_scope),
@@ -6824,6 +6826,7 @@ export async function addProperty(input: {
   managementFee?: number;
   repairFee?: number;
   notes?: string;
+  businessFields?: Record<string, string>;
   entryRequest?: { requestKey: string; claimToken: string };
 }) {
   await ensureSchema();
@@ -6845,9 +6848,9 @@ export async function addProperty(input: {
     }
     const result = await client.query(
     `INSERT INTO properties (
-      id, tenant_id, name, area, address, furigana, room_number, postal_code, usage, listing_price, listing_rent, listing_common_fee, size_sqm, management_fee, repair_fee, notes,
+      id, tenant_id, name, area, address, furigana, room_number, postal_code, usage, listing_price, listing_rent, listing_common_fee, size_sqm, management_fee, repair_fee, notes, business_fields,
       created_by_user_id, current_owner_user_id, visibility_scope, owner_resolution_status
-    ) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,$18,$19,$20)
+    ) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17::jsonb,$18,$19,$20,$21)
     RETURNING *`,
     [
       input.id?.trim() || genId("prop"),
@@ -6866,6 +6869,7 @@ export async function addProperty(input: {
       input.managementFee ?? null,
       input.repairFee ?? null,
       input.notes ?? null,
+      JSON.stringify(normalizePropertyBusinessFields(input.businessFields)),
       input.createdByUserId?.trim() || null,
       ownerUserId,
       visibilityScope,
@@ -6904,12 +6908,13 @@ export async function updateProperty(
     managementFee?: number;
     repairFee?: number;
     notes?: string;
+    businessFields?: Record<string, string>;
   },
 ) {
   assertNoForbiddenRecordInput(input, { allowTenantId: true });
   await ensureSchema();
   const scopeTenantId = resolveTenantId(input.tenantId);
-  const existing = await getPool().query("SELECT furigana, room_number, postal_code, usage, listing_rent, listing_common_fee FROM properties WHERE id = $1 AND tenant_id = $2 LIMIT 1", [propertyId, scopeTenantId]);
+  const existing = await getPool().query("SELECT furigana, room_number, postal_code, usage, listing_rent, listing_common_fee, business_fields FROM properties WHERE id = $1 AND tenant_id = $2 LIMIT 1", [propertyId, scopeTenantId]);
   if (!existing.rows[0]) return null;
   const existingProperty = existing.rows[0] as Record<string, unknown>;
   const hasInput = (key: string) => Object.prototype.hasOwnProperty.call(input, key);
@@ -6920,6 +6925,7 @@ export async function updateProperty(
     usage: hasInput("usage") ? input.usage ?? null : existingProperty.usage ?? null,
     listingRent: hasInput("listingRent") ? input.listingRent ?? null : existingProperty.listing_rent ?? null,
     listingCommonFee: hasInput("listingCommonFee") ? input.listingCommonFee ?? null : existingProperty.listing_common_fee ?? null,
+    businessFields: hasInput("businessFields") ? normalizePropertyBusinessFields(input.businessFields) : normalizePropertyBusinessFields(existingProperty.business_fields),
   };
   const result = await getPool().query(
     `UPDATE properties
@@ -6936,7 +6942,8 @@ export async function updateProperty(
             size_sqm = $13,
             management_fee = $14,
             repair_fee = $15,
-            notes = $16
+            notes = $16,
+            business_fields = $17::jsonb
       WHERE id = $1 AND tenant_id = $2
       RETURNING *`,
     [
@@ -6956,6 +6963,7 @@ export async function updateProperty(
       input.managementFee ?? null,
       input.repairFee ?? null,
       input.notes ?? null,
+      JSON.stringify(profileValues.businessFields),
     ],
   );
   return result.rows[0] ? mapProperty(result.rows[0]) : null;

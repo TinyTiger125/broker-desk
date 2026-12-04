@@ -6,12 +6,21 @@ import type { Locale } from "@/lib/locale";
 import type { PropertyFormActionState, PropertyFormValues } from "@/app/actions";
 import { endSubmission, handleFormSubmit, type SubmissionLock } from "@/components/form-submission-lock";
 import { Button } from "@/components/ui-foundation";
-import { HelpHint } from "@/components/help-hint";
 import { EntryFilePicker, replaceEntryFiles } from "@/components/entry-file-picker";
 import { createEntryIntentId, EntryPreview } from "@/components/entry-preview";
 import { useEntryDraft } from "@/components/use-entry-draft";
 import { formatJapanesePostalCode, isValidJapanesePostalCode, normalizeJapanesePostalCode } from "@/lib/japanese-postal-code-validation";
 import { validatePropertyReviewValue } from "@/lib/property-entry-review";
+import {
+  PROPERTY_BUSINESS_FIELDS,
+  PROPERTY_BUSINESS_GROUPS,
+  propertyBusinessFieldDetailKey,
+  propertyBusinessFieldDetailValue,
+  propertyBusinessFieldValue,
+  type PropertyBusinessField,
+  type PropertyBusinessGroup,
+} from "@/lib/property-business-field-catalog";
+import { getPropertyFieldSemantics } from "@/lib/property-business-semantics";
 
 type PropertyFormAction = (
   previousState: PropertyFormActionState,
@@ -22,6 +31,7 @@ type PropertyResponsiveFormProps = {
   action: PropertyFormAction;
   locale: Locale;
   initialValues: PropertyFormValues;
+  initialBusinessFields?: Record<string, string>;
   returnTo: string;
   propertyId?: string;
   onCreated?: (record: { id: string; name: string }) => void;
@@ -63,7 +73,7 @@ const copy = {
     optional: "任意",
     save: "保存",
     basicHint: "物件の識別情報です。所在地や部屋番号は分かる範囲で入力します。",
-    moneyHint: "価格・費用・面積は未確認なら空欄のまま保存できます。",
+    moneyHint: "価格・費用は未確認なら空欄のまま保存できます。",
     detailHint: "補足事項を残します。",
     saveAndRead: "保存して読み取る",
     cancel: "キャンセル",
@@ -99,7 +109,7 @@ const copy = {
     optional: "选填",
     save: "保存",
     basicHint: "物件识别信息；所在地和房号只填写已确认的内容。",
-    moneyHint: "价格、费用和面积未确认时可以留空保存。",
+    moneyHint: "价格、费用未确认时可以留空保存。",
     detailHint: "记录补充说明。",
     saveAndRead: "保存后读取",
     cancel: "取消",
@@ -135,7 +145,7 @@ const copy = {
     optional: "선택",
     save: "저장",
     basicHint: "매물 식별 정보입니다. 확인된 소재지와 호수만 입력합니다.",
-    moneyHint: "가격·비용·면적은 확인 전에는 비워 두고 저장할 수 있습니다.",
+    moneyHint: "가격·비용은 확인 전에는 비워 두고 저장할 수 있습니다.",
     detailHint: "추가 확인 사항을 기록합니다.",
     saveAndRead: "저장 후 읽기",
     cancel: "취소",
@@ -153,57 +163,101 @@ const copy = {
 const inputClass =
   "w-full rounded-lg border border-slate-300 bg-white px-3 py-2.5 text-base text-slate-900 outline-none transition focus:border-[#0046ad] focus:ring-2 focus:ring-blue-100 sm:text-sm";
 
-type PropertyFormSectionKey = "basic" | "money" | "detail";
+function parseMultiValue(value: string): string[] {
+  try {
+    const parsed = JSON.parse(value) as unknown;
+    return Array.isArray(parsed) && parsed.every((item) => typeof item === "string") ? parsed : [];
+  } catch {
+    return [];
+  }
+}
 
-const propertyFormSectionForField: Record<keyof PropertyFormValues, PropertyFormSectionKey> = {
-  name: "basic",
-  area: "basic",
-  address: "basic",
-  furigana: "basic",
-  roomNumber: "basic",
-  postalCode: "basic",
-  usage: "basic",
-  listingPrice: "money",
-  listingRent: "money",
-  listingCommonFee: "money",
-  managementFee: "money",
-  repairFee: "money",
-  sizeSqm: "money",
-  notes: "detail",
-};
+const propertyEntryFieldKeys = new Set<keyof PropertyFormValues>([
+  "name", "area", "address", "furigana", "roomNumber", "postalCode", "usage",
+  "listingPrice", "listingRent", "listingCommonFee", "managementFee", "repairFee", "sizeSqm", "notes",
+]);
 
-function PropertyFormSection({
-  section,
-  title,
-  hint,
-  expanded,
-  onToggle,
-  filled,
-  total,
-  children,
+function PropertyBusinessSection({
+  group,
+  fields,
+  values,
+  legacy,
+  locale,
+  initialExpanded,
+  onBusinessChange,
+  onLegacyChange,
+  beforeFields,
+  legacyErrors,
 }: {
-  section: PropertyFormSectionKey;
-  title: string;
-  hint?: string;
-  expanded: boolean;
-  onToggle: () => void;
-  filled: number;
-  total: number;
-  children: ReactNode;
+  group: PropertyBusinessGroup;
+  fields: readonly PropertyBusinessField[];
+  values: Record<string, string>;
+  legacy: { name: string; roomNumber: string; address: string; sizeSqm: string };
+  locale: Locale;
+  initialExpanded: boolean;
+  onBusinessChange: (key: string, value: string) => void;
+  onLegacyChange: (key: "name" | "roomNumber" | "address" | "sizeSqm", value: string) => void;
+  beforeFields?: ReactNode;
+  legacyErrors?: Partial<Record<"name" | "roomNumber" | "address" | "sizeSqm", string>>;
 }) {
-  const headingId = `property-${section}-heading`;
-  const contentId = `property-${section}-content`;
+  const [expanded, setExpanded] = useState(initialExpanded);
+  const headingId = `property-business-${group.id}-heading`;
+  const contentId = `property-business-${group.id}-content`;
+  const yes = locale === "zh" ? "是" : locale === "ko" ? "예" : "有";
+  const no = locale === "zh" ? "否" : locale === "ko" ? "아니오" : "無";
+  const empty = locale === "zh" ? "未填写" : locale === "ko" ? "미입력" : "未入力";
   return (
     <section aria-labelledby={headingId} className={`rounded-md ${expanded ? "border border-slate-300 bg-white p-3" : "bg-slate-100 px-3 py-2"}`}>
-      <div className="flex min-w-0 items-center gap-2">
-      <button type="button" aria-expanded={expanded} aria-controls={contentId} onClick={onToggle} className="group inline-flex min-h-7 min-w-0 cursor-pointer items-center justify-start gap-2 rounded-md text-left text-sm font-bold text-slate-950 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#0046ad]">
+      <button type="button" aria-expanded={expanded} aria-controls={contentId} onClick={() => setExpanded((current) => !current)} className="group inline-flex min-h-7 min-w-0 cursor-pointer items-center justify-start gap-2 rounded-md text-left text-sm font-bold text-slate-950 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#0046ad]">
         <span aria-hidden="true" className="material-symbols-outlined shrink-0 text-[20px] text-slate-500">{expanded ? "expand_more" : "chevron_right"}</span>
-        <span id={headingId} role="heading" aria-level={2}>{title} ({filled}/{total})</span>
+        <span id={headingId} role="heading" aria-level={2}>{group.label}</span>
       </button>
-      {hint ? <HelpHint id={`${headingId}-hint`} label={title}>{hint}</HelpHint> : null}
-      </div>
       <div id={contentId} aria-labelledby={headingId} className={expanded ? "mt-3" : "hidden"}>
-        {children}
+        {beforeFields}
+        <div className="grid gap-3 md:grid-cols-2">
+          {fields.map((field) => {
+            const id = field.legacyKey ? `property-${field.legacyKey}` : `property-business-${field.key}-${field.sourceRow}`;
+            const value = propertyBusinessFieldValue(field, values, legacy);
+            const onChange = (next: string) => field.legacyKey ? onLegacyChange(field.legacyKey, next) : onBusinessChange(field.key, next);
+            const semantics = getPropertyFieldSemantics(field.sourceRow);
+            const label = semantics.displayLabel ?? (semantics.context ? `${semantics.context}｜${field.label}` : field.label);
+            const isMultiple = semantics.multiple === true;
+            const hasOptions = Boolean(semantics.options?.length);
+            const effectiveKind = isMultiple ? "multi" : hasOptions ? "select" : field.kind === "boolean" ? "text" : field.kind;
+            const fieldName = field.legacyKey ?? `businessFields.${field.key}`;
+            const detailValue = propertyBusinessFieldDetailValue(field, values);
+            const updateDetail = (next: string) => onBusinessChange(propertyBusinessFieldDetailKey(field), next);
+            return (
+              <div key={`${field.sourceRow}-${field.key}`} className={effectiveKind === "textarea" || effectiveKind === "multi" ? "space-y-1 md:col-span-2" : "space-y-1"}>
+                <label htmlFor={id} className="text-sm font-semibold text-slate-700">{label}{field.duplicateOf ? <span className="ml-1 text-xs font-normal text-slate-500">（同一データ）</span> : null}</label>
+                {semantics.detailLabel ? <label htmlFor={`${id}-detail`} className="block text-xs font-medium text-slate-500">{semantics.detailLabel}</label> : null}
+                {effectiveKind === "multi" ? (
+                  <fieldset className="grid gap-2 rounded-lg border border-slate-300 bg-white p-3 sm:grid-cols-2">
+                    <legend className="sr-only">{label}</legend>
+                    {(semantics.options ?? []).map((option) => {
+                      const checked = parseMultiValue(value).includes(option);
+                      return <label key={option} className="flex min-h-10 items-center gap-2 text-sm text-slate-800"><input type="checkbox" name={`${fieldName}[]`} value={option} checked={checked} onChange={(event) => { const current = new Set(parseMultiValue(value)); if (event.target.checked) current.add(option); else current.delete(option); onChange(JSON.stringify([...current])); }} className="h-4 w-4 accent-[#0046ad]" />{option}</label>;
+                    })}
+                  </fieldset>
+                ) : effectiveKind === "select" ? (
+                  <select id={id} name={fieldName} value={value} onChange={(event) => onChange(event.target.value)} className={inputClass}>
+                    <option value="">{empty}</option>
+                    {(semantics.options ?? []).map((option) => <option key={option} value={option}>{option === "有" ? yes : option === "無" ? no : option}</option>)}
+                  </select>
+                ) : effectiveKind === "textarea" ? (
+                  <textarea id={id} name={fieldName} value={value} onChange={(event) => onChange(event.target.value)} rows={2} className={`${inputClass} resize-y`} />
+                ) : (
+                  <div className="flex items-center rounded-lg border border-slate-300 bg-white focus-within:border-[#0046ad] focus-within:ring-2 focus-within:ring-blue-100">
+                    <input id={id} name={fieldName} type={effectiveKind === "number" ? "number" : "text"} inputMode={effectiveKind === "number" ? "decimal" : undefined} step={effectiveKind === "number" ? "any" : undefined} value={value} onChange={(event) => onChange(event.target.value)} required={field.legacyKey === "name"} aria-required={field.legacyKey === "name" || undefined} className="min-h-11 min-w-0 flex-1 rounded-lg border-0 bg-transparent px-3 py-2.5 text-base text-slate-900 outline-none sm:text-sm" />
+                    {semantics.unit ? <span className="pr-3 text-xs font-semibold text-slate-500">{semantics.unit}</span> : null}
+                  </div>
+                )}
+                {semantics.detailLabel ? <input id={`${id}-detail`} name={`businessFields.${propertyBusinessFieldDetailKey(field)}`} value={detailValue} onChange={(event) => updateDetail(event.target.value)} className={`${inputClass} mt-1`} /> : null}
+                {field.legacyKey && legacyErrors?.[field.legacyKey] ? <p id={`${id}-error`} className="text-xs font-semibold text-rose-700">{legacyErrors[field.legacyKey]}</p> : null}
+              </div>
+            );
+          })}
+        </div>
       </div>
     </section>
   );
@@ -226,9 +280,11 @@ const initialState: PropertyFormActionState = { status: "idle", fieldErrors: {},
   notes: "",
 } };
 
-export function PropertyResponsiveForm({ action, locale, initialValues, returnTo, propertyId, onCreated, onSaved, onCancel, formId, hideActions = false, onPendingChange, onSubmitStart, entryUpload = false, entryDraftKey, entryAppliedFields = [] }: PropertyResponsiveFormProps) {
+export function PropertyResponsiveForm({ action, locale, initialValues, initialBusinessFields = {}, returnTo, propertyId, onCreated, onSaved, onCancel, formId, hideActions = false, onPendingChange, onSubmitStart, entryUpload = false, entryDraftKey, entryAppliedFields = [] }: PropertyResponsiveFormProps) {
   const text = copy[locale];
   const { values, setValues, hydrated } = useEntryDraft({ storageKey: entryDraftKey, serverValues: initialValues, appliedFields: entryAppliedFields });
+  const embeddedBusinessFields = (initialValues as PropertyFormValues & { businessFields?: Record<string, string> }).businessFields ?? {};
+  const [businessFields, setBusinessFields] = useState<Record<string, string>>({ ...embeddedBusinessFields, ...initialBusinessFields });
   const [entryFiles, setEntryFiles] = useState<File[]>([]);
   const [entryIntentId] = useState(() => createEntryIntentId());
   const [entryReadFileKeys, setEntryReadFileKeys] = useState<string[]>([]);
@@ -246,19 +302,30 @@ export function PropertyResponsiveForm({ action, locale, initialValues, returnTo
     setEntryReadFileKeys([]);
   }, []);
   const applyPropertyReviewValue = useCallback((key: string, value: string) => {
-    if (!Object.prototype.hasOwnProperty.call(propertyFormSectionForField, key) || !validatePropertyReviewValue(key, value)) return false;
-    const field = key as keyof PropertyFormValues;
-    setValues((current) => ({ ...current, [field]: field === "postalCode" ? formatJapanesePostalCode(value) : value }));
+    const legacyAliases: Record<string, keyof PropertyFormValues> = {
+      "property.name": "name", "property.roomNumber": "roomNumber", "property.address": "address", "property.sizeSqm": "sizeSqm",
+    };
+    const legacyKey = legacyAliases[key] ?? (propertyEntryFieldKeys.has(key as keyof PropertyFormValues) ? key as keyof PropertyFormValues : undefined);
+    if (legacyKey) {
+      if (!validatePropertyReviewValue(legacyKey, value)) return false;
+      setValues((current) => ({ ...current, [legacyKey]: legacyKey === "postalCode" ? formatJapanesePostalCode(value) : value }));
+      const mappedField = PROPERTY_BUSINESS_FIELDS.find((field) => field.legacyKey === legacyKey);
+      if (mappedField) setBusinessFields((current) => ({ ...current, [mappedField.key]: value }));
+      return true;
+    }
+    const businessField = PROPERTY_BUSINESS_FIELDS.find((field) => field.key === key);
+    if (!businessField || !value.trim() || (businessField.kind === "number" && !/^\d+(?:\.\d+)?$/.test(value.trim()))) return false;
+    if (businessField.legacyKey) {
+      setValues((current) => ({ ...current, [businessField.legacyKey!]: value }));
+    } else {
+      setBusinessFields((current) => ({ ...current, [businessField.key]: value }));
+    }
     return true;
-  }, [setValues]);
-  const [expandedSections, setExpandedSections] = useState<Record<PropertyFormSectionKey, boolean>>({ basic: Boolean(initialValues.name || initialValues.area || initialValues.address || initialValues.furigana || initialValues.roomNumber || initialValues.postalCode || initialValues.usage), money: Boolean(initialValues.listingPrice || initialValues.listingRent || initialValues.listingCommonFee || initialValues.managementFee || initialValues.repairFee || initialValues.sizeSqm), detail: Boolean(initialValues.notes) });
-  const openSectionForField = useCallback((field: keyof PropertyFormValues) => {
-    const section = propertyFormSectionForField[field];
-    setExpandedSections((current) => current[section] ? current : { ...current, [section]: true });
-  }, []);
+  }, [setBusinessFields, setValues]);
+  const openSectionForField = useCallback((_field: keyof PropertyFormValues) => { void _field; }, []);
   const appliedFieldKey = entryAppliedFields.at(-1) ?? "";
   useEffect(() => {
-    if (!hydrated || !appliedFieldKey || !(appliedFieldKey in propertyFormSectionForField)) return;
+    if (!hydrated || !appliedFieldKey || !propertyEntryFieldKeys.has(appliedFieldKey as keyof PropertyFormValues)) return;
     const field = appliedFieldKey as keyof PropertyFormValues;
     const frame = window.requestAnimationFrame(() => {
       openSectionForField(field);
@@ -268,9 +335,6 @@ export function PropertyResponsiveForm({ action, locale, initialValues, returnTo
     });
     return () => window.cancelAnimationFrame(frame);
   }, [appliedFieldKey, hydrated, openSectionForField]);
-  const toggleSection = (section: PropertyFormSectionKey) => {
-    setExpandedSections((current) => ({ ...current, [section]: !current[section] }));
-  };
   const entryAction = useCallback(async (previousState: PropertyFormActionState, formData: FormData) => {
     if (entryUpload) {
       replaceEntryFiles(formData, entryFilesRef.current);
@@ -288,11 +352,12 @@ export function PropertyResponsiveForm({ action, locale, initialValues, returnTo
     if (state.status !== "error") return;
     setValues(state.values);
     const frame = window.requestAnimationFrame(() => {
+      if (state.businessFields) setBusinessFields(state.businessFields);
       for (const field of Object.keys(state.fieldErrors) as Array<keyof PropertyFormValues>) openSectionForField(field);
       summaryRef.current?.focus();
     });
     return () => window.cancelAnimationFrame(frame);
-  }, [openSectionForField, setValues, state.fieldErrors, state.status, state.values]);
+  }, [openSectionForField, setValues, state.businessFields, state.fieldErrors, state.status, state.values]);
   useEffect(() => {
     const record = state.createdRecord;
     if (!record || notifiedCreatedId.current === record.id) return;
@@ -310,6 +375,11 @@ export function PropertyResponsiveForm({ action, locale, initialValues, returnTo
   const errorEntries = Object.entries(state.fieldErrors) as Array<[keyof PropertyFormValues, string]>;
   const updateValue = (field: keyof PropertyFormValues, value: string) => {
     setValues((current) => ({ ...current, [field]: field === "postalCode" ? formatJapanesePostalCode(value) : value }));
+  };
+  const updateLegacyValue = (field: "name" | "roomNumber" | "address" | "sizeSqm", value: string) => {
+    updateValue(field, value);
+    const mappedField = PROPERTY_BUSINESS_FIELDS.find((candidate) => candidate.legacyKey === field);
+    if (mappedField) setBusinessFields((current) => ({ ...current, [mappedField.key]: value }));
   };
   const [postalLookupStatus, setPostalLookupStatus] = useState<"idle" | "loading" | "found" | "not_found" | "unavailable" | "invalid" | "error">("idle");
   const lookupPostalCode = useCallback(async (postalInput: string) => {
@@ -348,11 +418,6 @@ export function PropertyResponsiveForm({ action, locale, initialValues, returnTo
       setPostalLookupStatus("error");
     }
   }, [setValues]);
-  const sectionCounts = {
-    basic: { filled: ["name", "area", "address", "furigana", "roomNumber", "postalCode", "usage"].filter((field) => String(values[field as keyof PropertyFormValues] ?? "").trim()).length, total: 7 },
-    money: { filled: ["listingPrice", "listingRent", "listingCommonFee", "managementFee", "repairFee", "sizeSqm"].filter((field) => String(values[field as keyof PropertyFormValues] ?? "").trim()).length, total: 6 },
-    detail: { filled: values.notes.trim() ? 1 : 0, total: 1 },
-  };
   const onKeyDown = (event: KeyboardEvent<HTMLInputElement | HTMLTextAreaElement>) => {
     if (event.key === "Enter" && (composingRef.current || event.nativeEvent.isComposing || event.nativeEvent.keyCode === 229)) {
       event.preventDefault();
@@ -386,12 +451,13 @@ export function PropertyResponsiveForm({ action, locale, initialValues, returnTo
   };
   const handleInvalid = (event: FormEvent<HTMLFormElement>) => {
     const field = String((event.target as HTMLInputElement).name) as keyof PropertyFormValues;
-    if (field in propertyFormSectionForField) openSectionForField(field);
+    if (propertyEntryFieldKeys.has(field)) openSectionForField(field);
   };
 
   return (
     <form ref={formRef} id={formId} action={formAction} onSubmit={handleSubmit} onInvalidCapture={handleInvalid} noValidate className="space-y-3">
       <input type="hidden" name="returnTo" value={returnTo} />
+      <input type="hidden" name="businessFields" value={JSON.stringify(businessFields)} />
       {onCreated ? <input type="hidden" name="caseDraftReturn" value="1" /> : null}
       {propertyId ? <input type="hidden" name="propertyId" value={propertyId} /> : null}
       {entryUpload ? <>
@@ -422,81 +488,47 @@ export function PropertyResponsiveForm({ action, locale, initialValues, returnTo
         </div>
       ) : null}
 
-      <PropertyFormSection section="basic" title={text.basic} hint={text.basicHint} expanded={expandedSections.basic} onToggle={() => toggleSection("basic")} {...sectionCounts.basic}>
-        <div className="grid gap-3 md:grid-cols-2">
-          <div className="space-y-1 md:col-span-2">
-            <label htmlFor="property-name" className="text-sm font-semibold text-slate-700">{text.name}</label>
-            <input {...fieldProps("name", "property-name")} required aria-required="true" className={inputClass} />
-            {fieldError("name") ? <p id="property-name-error" className="text-xs font-semibold text-rose-700">{fieldError("name")}</p> : null}
-          </div>
-          <div className="space-y-1">
-            <label htmlFor="property-furigana" className="text-sm font-semibold text-slate-700">{text.furigana}</label>
-            <input {...fieldProps("furigana", "property-furigana")} className={inputClass} />
-            {fieldError("furigana") ? <p id="property-furigana-error" className="text-xs font-semibold text-rose-700">{fieldError("furigana")}</p> : null}
-          </div>
-          <div className="space-y-1">
-            <label htmlFor="property-area" className="text-sm font-semibold text-slate-700">{text.area}</label>
-            <input {...fieldProps("area", "property-area")} className={inputClass} />
-            {fieldError("area") ? <p id="property-area-error" className="text-xs font-semibold text-rose-700">{fieldError("area")}</p> : null}
-          </div>
-          <div className="space-y-1">
-            <label htmlFor="property-postalCode" className="text-sm font-semibold text-slate-700">{text.postalCode}</label>
-            <div className="grid grid-cols-[minmax(0,1fr)_auto] gap-2">
-              <input {...fieldProps("postalCode", "property-postalCode")} onChange={(event) => { updateValue("postalCode", event.target.value); setPostalLookupStatus("idle"); }} onBlur={() => { if (values.postalCode && !isValidJapanesePostalCode(values.postalCode)) setPostalLookupStatus("invalid"); }} inputMode="numeric" autoComplete="postal-code" className={inputClass} />
-              <button type="button" onClick={() => void lookupPostalCode(values.postalCode)} disabled={postalLookupStatus === "loading"} className="min-h-11 rounded-lg border border-slate-300 bg-white px-3 text-sm font-bold text-slate-700 hover:bg-slate-50 disabled:opacity-60">{text.postalSearch}</button>
-            </div>
-            {postalLookupStatus === "loading" ? <p role="status" className="text-xs font-semibold text-slate-600">{text.postalLookupLoading}</p> : postalLookupStatus === "found" ? <p role="status" className="text-xs font-semibold text-emerald-700">{text.postalLookup}</p> : postalLookupStatus === "not_found" ? <p role="status" className="text-xs font-semibold text-amber-700">{text.postalLookupNotFound}</p> : (postalLookupStatus === "unavailable" || postalLookupStatus === "error") ? <p role="alert" className="text-xs font-semibold text-amber-700">{text.postalLookupUnavailable}</p> : postalLookupStatus === "invalid" ? <p role="alert" className="text-xs font-semibold text-rose-700">{text.postalLookupInvalid}</p> : null}
-          </div>
-          <div className="space-y-1">
-            <label htmlFor="property-usage" className="text-sm font-semibold text-slate-700">{text.usage}</label>
-            <input {...fieldProps("usage", "property-usage")} className={inputClass} />
-          </div>
-          <div className="space-y-1">
-            <label htmlFor="property-address" className="text-sm font-semibold text-slate-700">{text.address}</label>
-            <input {...fieldProps("address", "property-address")} className={inputClass} />
-            {fieldError("address") ? <p id="property-address-error" className="text-xs font-semibold text-rose-700">{fieldError("address")}</p> : null}
-          </div>
-          <div className="space-y-1">
-            <label htmlFor="property-roomNumber" className="text-sm font-semibold text-slate-700">{text.roomNumber}</label>
-            <input {...fieldProps("roomNumber", "property-roomNumber")} className={inputClass} />
-          </div>
+      <section aria-labelledby="property-business-fields-heading" className="space-y-3 border-t border-slate-200 pt-3">
+        <div>
+          <h2 id="property-business-fields-heading" className="text-base font-black text-slate-950">重要事項説明書の物件項目</h2>
         </div>
-      </PropertyFormSection>
-
-      <PropertyFormSection section="money" title={text.money} hint={text.moneyHint} expanded={expandedSections.money} onToggle={() => toggleSection("money")} {...sectionCounts.money}>
-        <div className="grid gap-3 md:grid-cols-3">
-          {([
-            ["listingPrice", text.listingPrice],
-            ["listingRent", text.listingRent],
-            ["listingCommonFee", text.listingCommonFee],
-            ["managementFee", text.managementFee],
-            ["repairFee", text.repairFee],
-            ["sizeSqm", text.sizeSqm],
-          ] as const).map(([field, label]) => {
-            const id = `property-${field}`;
-            return (
-              <div key={field} className="space-y-1">
-                <label htmlFor={id} className="text-sm font-semibold text-slate-700">{label}{field === "sizeSqm" ? <span className="text-xs font-normal text-slate-500"> ({text.optional})</span> : null}</label>
-                <div className="flex items-center rounded-lg border border-slate-300 bg-white focus-within:border-[#0046ad] focus-within:ring-2 focus-within:ring-blue-100">
-                  <input {...fieldProps(field, id)} type="number" inputMode="decimal" step={field === "sizeSqm" ? "0.01" : "any"} className="min-h-11 min-w-0 flex-1 rounded-lg border-0 bg-transparent px-3 py-2.5 text-base text-slate-900 outline-none sm:text-sm" />
-                  <span className="pr-3 text-xs font-semibold text-slate-500">{field === "sizeSqm" ? text.sqm : text.yen}</span>
+        {PROPERTY_BUSINESS_GROUPS.map((group, index) => {
+          const fields = PROPERTY_BUSINESS_FIELDS.filter((field) => field.groupId === group.id);
+          const hasValue = fields.some((field) => propertyBusinessFieldValue(field, businessFields, { name: values.name, roomNumber: values.roomNumber, address: values.address, sizeSqm: values.sizeSqm }).trim());
+          const basicCompatibility = index === 0 ? (
+            <div className="mb-3 grid gap-3 rounded-lg border border-blue-100 bg-blue-50/50 p-3 md:grid-cols-2">
+              <div className="space-y-1 md:col-span-2"><p className="text-xs font-bold uppercase tracking-wide text-slate-500">{locale === "zh" ? "物件基本信息" : locale === "ko" ? "매물 기본 정보" : "物件の基本情報"}</p></div>
+              <div className="space-y-1">
+                <label htmlFor="property-postalCode" className="text-sm font-semibold text-slate-700">{text.postalCode}</label>
+                <div className="grid grid-cols-[minmax(0,1fr)_auto] gap-2">
+                  <input {...fieldProps("postalCode", "property-postalCode")} onChange={(event) => { updateValue("postalCode", event.target.value); setPostalLookupStatus("idle"); }} onBlur={() => { if (values.postalCode && !isValidJapanesePostalCode(values.postalCode)) setPostalLookupStatus("invalid"); }} inputMode="numeric" autoComplete="postal-code" className={inputClass} />
+                  <button type="button" onClick={() => void lookupPostalCode(values.postalCode)} disabled={postalLookupStatus === "loading"} className="min-h-11 rounded-lg border border-slate-300 bg-white px-3 text-sm font-bold text-slate-700 hover:bg-slate-50 disabled:opacity-60">{text.postalSearch}</button>
                 </div>
-                {fieldError(field) ? <p id={`${id}-error`} className="text-xs font-semibold text-rose-700">{fieldError(field)}</p> : null}
+                {postalLookupStatus === "loading" ? <p role="status" className="text-xs font-semibold text-slate-600">{text.postalLookupLoading}</p> : postalLookupStatus === "found" ? <p role="status" className="text-xs font-semibold text-emerald-700">{text.postalLookup}</p> : postalLookupStatus === "not_found" ? <p role="status" className="text-xs font-semibold text-amber-700">{text.postalLookupNotFound}</p> : (postalLookupStatus === "unavailable" || postalLookupStatus === "error") ? <p role="alert" className="text-xs font-semibold text-amber-700">{text.postalLookupUnavailable}</p> : postalLookupStatus === "invalid" ? <p role="alert" className="text-xs font-semibold text-rose-700">{text.postalLookupInvalid}</p> : null}
               </div>
-            );
-          })}
-        </div>
-      </PropertyFormSection>
+              <div className="space-y-1"><label htmlFor="property-area" className="text-sm font-semibold text-slate-700">{text.area}</label><input {...fieldProps("area", "property-area")} className={inputClass} /></div>
+              <div className="space-y-1"><label htmlFor="property-furigana" className="text-sm font-semibold text-slate-700">{text.furigana}</label><input {...fieldProps("furigana", "property-furigana")} className={inputClass} /></div>
+              <div className="space-y-1"><label htmlFor="property-usage" className="text-sm font-semibold text-slate-700">{text.usage}</label><input {...fieldProps("usage", "property-usage")} className={inputClass} /></div>
+            </div>
+          ) : null;
+          return <PropertyBusinessSection key={group.id} group={group} fields={fields} values={businessFields} legacy={{ name: values.name, roomNumber: values.roomNumber, address: values.address, sizeSqm: values.sizeSqm }} locale={locale} initialExpanded={index === 0 || hasValue} beforeFields={basicCompatibility} legacyErrors={{ name: fieldError("name"), roomNumber: fieldError("roomNumber"), address: fieldError("address"), sizeSqm: fieldError("sizeSqm") }} onBusinessChange={(key, value) => setBusinessFields((current) => ({ ...current, [key]: value }))} onLegacyChange={updateLegacyValue} />;
+        })}
+      </section>
 
-      <PropertyFormSection section="detail" title={text.detail} hint={text.detailHint} expanded={expandedSections.detail} onToggle={() => toggleSection("detail")} {...sectionCounts.detail}>
-        <div className="grid gap-4 md:grid-cols-2">
-          <div className="space-y-1 md:col-span-2">
-            <label htmlFor="property-notes" className="text-sm font-semibold text-slate-700">{text.notes} <span className="text-xs font-normal text-slate-500">({text.optional})</span></label>
-            <textarea {...fieldProps("notes", "property-notes")} rows={4} className={`${inputClass} resize-y`} />
-            {fieldError("notes") ? <p id="property-notes-error" className="text-xs font-semibold text-rose-700">{fieldError("notes")}</p> : null}
-          </div>
+      <details aria-labelledby="property-compatibility-heading" className="rounded-md border border-slate-200 bg-slate-50 p-3">
+        <summary id="property-compatibility-heading" className="cursor-pointer text-sm font-black text-slate-900">{locale === "zh" ? "其他物件信息" : locale === "ko" ? "기타 매물 정보" : "その他の物件情報"}</summary>
+        <div className="mt-3 grid gap-3 md:grid-cols-3">
+          <div className="space-y-1"><label htmlFor="property-sizeSqm" className="text-sm font-semibold text-slate-700">{locale === "zh" ? "专有面积（测定方法未确认）" : locale === "ko" ? "전용 면적（측정 방법 미확인）" : "専有面積（測定方法未確認）"}</label><div className="flex items-center rounded-lg border border-slate-300 bg-white"><input {...fieldProps("sizeSqm", "property-sizeSqm")} type="number" inputMode="decimal" step="any" className="min-h-11 min-w-0 flex-1 rounded-lg border-0 bg-transparent px-3 py-2.5 text-base text-slate-900 outline-none sm:text-sm" /><span className="pr-3 text-xs font-semibold text-slate-500">㎡</span></div>{fieldError("sizeSqm") ? <p id="property-sizeSqm-error" className="text-xs font-semibold text-rose-700">{fieldError("sizeSqm")}</p> : null}</div>
+          {([
+            ["listingPrice", text.listingPrice, text.yen], ["listingRent", text.listingRent, text.yen], ["listingCommonFee", text.listingCommonFee, text.yen],
+            ["managementFee", text.managementFee, text.yen], ["repairFee", text.repairFee, text.yen],
+          ] as const).map(([field, label, unit]) => {
+            const id = `property-${field}`;
+            return <div key={field} className="space-y-1"><label htmlFor={id} className="text-sm font-semibold text-slate-700">{label}</label><div className="flex items-center rounded-lg border border-slate-300 bg-white"><input {...fieldProps(field, id)} type="number" inputMode="decimal" step="any" className="min-h-11 min-w-0 flex-1 rounded-lg border-0 bg-transparent px-3 py-2.5 text-base text-slate-900 outline-none sm:text-sm" /><span className="pr-3 text-xs font-semibold text-slate-500">{unit}</span></div>{fieldError(field) ? <p id={`${id}-error`} className="text-xs font-semibold text-rose-700">{fieldError(field)}</p> : null}</div>;
+          })}
+          <div className="space-y-1 md:col-span-3"><label htmlFor="property-notes" className="text-sm font-semibold text-slate-700">{text.notes}</label><textarea {...fieldProps("notes", "property-notes")} rows={3} className={`${inputClass} resize-y`} />{fieldError("notes") ? <p id="property-notes-error" className="text-xs font-semibold text-rose-700">{fieldError("notes")}</p> : null}</div>
         </div>
-      </PropertyFormSection>
+      </details>
 
       {hideActions ? null : <div className="flex flex-wrap items-center justify-end gap-3 border-t border-slate-200 pt-5">
         {onCancel ? <button type="button" onClick={onCancel} className="inline-flex min-h-11 items-center rounded-lg border border-slate-300 px-4 py-2.5 text-sm font-semibold text-slate-700 hover:bg-slate-50">{text.cancel}</button> : <Link href={returnTo} className="inline-flex min-h-11 items-center rounded-lg border border-slate-300 px-4 py-2.5 text-sm font-semibold text-slate-700 hover:bg-slate-50 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#0046ad]">{text.cancel}</Link>}

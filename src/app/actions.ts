@@ -124,6 +124,7 @@ import {
   ProductionReadinessError,
 } from "@/lib/production-readiness";
 import { type ComplianceAlertType } from "@/lib/compliance-alerts";
+import { normalizePropertyBusinessFields, PROPERTY_BUSINESS_FIELDS } from "@/lib/property-business-field-catalog";
 import { isCaseWorkflowType } from "@/lib/options";
 import { normalizeImportCenterObjectReturnTo } from "@/lib/import-center-return";
 import {
@@ -461,9 +462,10 @@ export type PropertyFormActionState = {
   message?: string;
   fieldErrors: Partial<Record<keyof PropertyFormValues, string>>;
   values: PropertyFormValues;
+  businessFields?: Record<string, string>;
   createdRecord?: { id: string; name: string };
   auditWarning?: boolean;
-  updatedRecord?: { id: string; name: string; values: PropertyFormValues };
+  updatedRecord?: { id: string; name: string; values: PropertyFormValues; businessFields?: Record<string, string> };
 };
 
 export type CaseCreationActionState = {
@@ -562,6 +564,27 @@ function propertyFormValues(formData: FormData): PropertyFormValues {
   };
 }
 
+function propertyBusinessFields(formData: FormData, values?: PropertyFormValues): Record<string, string> {
+  const raw = String(formData.get("businessFields") ?? "").trim();
+  let normalized: Record<string, string> = {};
+  try {
+    normalized = raw ? normalizePropertyBusinessFields(JSON.parse(raw)) : {};
+  } catch {
+    normalized = {};
+  }
+  // Keep the three historical profile columns and their C3 controls as one
+  // logical value.  This makes old reader aliases and the new catalog key
+  // converge on the same persisted record without guessing legacy size
+  // measurement semantics.
+  for (const field of PROPERTY_BUSINESS_FIELDS) {
+    if (!field.legacyKey || !values) continue;
+    const value = values[field.legacyKey].trim();
+    if (value) normalized[field.key] = value;
+    else delete normalized[field.key];
+  }
+  return normalized;
+}
+
 function propertyValidationMessage(locale: Locale, field: keyof PropertyFormValues): string {
   const messages: Record<Locale, Partial<Record<keyof PropertyFormValues, string>>> = {
     ja: {
@@ -594,6 +617,7 @@ function propertyValidationMessage(locale: Locale, field: keyof PropertyFormValu
 
 function parsePropertyForm(formData: FormData, locale: Locale) {
   const values = propertyFormValues(formData);
+  const businessFields = propertyBusinessFields(formData, values);
   const fieldErrors: PropertyFormActionState["fieldErrors"] = {};
   const name = values.name.trim();
   if (!name) fieldErrors.name = propertyValidationMessage(locale, "name");
@@ -641,7 +665,9 @@ function parsePropertyForm(formData: FormData, locale: Locale) {
       managementFee,
       repairFee,
       notes: values.notes.trim() || undefined,
+      businessFields,
     },
+    businessFields,
   };
 }
 
@@ -650,9 +676,10 @@ function propertyValidationState(
   fieldErrors: PropertyFormActionState["fieldErrors"],
   locale: Locale,
   message?: string,
+  businessFields?: Record<string, string>,
 ): PropertyFormActionState {
   const summary = message ?? (locale === "zh" ? "请修正以下字段后再保存。" : locale === "ko" ? "다음 항목을 확인한 후 저장해 주세요." : "入力内容を確認してから保存してください。");
-  return { status: "error", message: summary, fieldErrors, values };
+  return { status: "error", message: summary, fieldErrors, values, ...(businessFields ? { businessFields } : {}) };
 }
 
 function safePropertyReturnTo(value: FormDataEntryValue | null): string {
@@ -2474,7 +2501,7 @@ export async function createPropertyQuickAction(
 
   const parsed = parsePropertyForm(formData, locale);
   if (Object.keys(parsed.fieldErrors).length > 0) {
-    return propertyValidationState(parsed.values, parsed.fieldErrors, locale);
+    return propertyValidationState(parsed.values, parsed.fieldErrors, locale, undefined, parsed.businessFields);
   }
   const returnTo = safePropertyReturnTo(formData.get("returnTo"));
 
@@ -2514,6 +2541,7 @@ export async function createPropertyQuickAction(
       status: "idle",
       fieldErrors: {},
       values: parsed.values,
+      businessFields: parsed.businessFields,
       createdRecord: { id: property.id, name: property.name },
       auditWarning: creationAuditWarning,
     } satisfies PropertyFormActionState;
@@ -2556,14 +2584,14 @@ async function updatePropertyProfile(
       ja: "物件IDは必須です。",
       zh: "物件ID是必填项。",
       ko: "매물 ID는 필수입니다.",
-    }));
+    }), propertyBusinessFields(formData));
   }
 
   await ensurePropertyOwnership(propertyId, session);
 
   const parsed = parsePropertyForm(formData, locale);
   if (Object.keys(parsed.fieldErrors).length > 0) {
-    return propertyValidationState(parsed.values, parsed.fieldErrors, locale);
+    return propertyValidationState(parsed.values, parsed.fieldErrors, locale, undefined, parsed.businessFields);
   }
   const returnTo = safePropertyReturnTo(formData.get("returnTo"));
 
@@ -2576,7 +2604,7 @@ async function updatePropertyProfile(
       ja: "物件が見つからないか、更新権限がありません。",
       zh: "未找到物件，或没有更新权限。",
       ko: "매물을 찾을 수 없거나 업데이트 권한이 없습니다.",
-    }));
+    }), parsed.businessFields);
   }
 
   await addAuditLog({
@@ -2606,7 +2634,8 @@ async function updatePropertyProfile(
       status: "idle",
       fieldErrors: {},
       values: parsed.values,
-      updatedRecord: { id: updated.id, name: updated.name, values: parsed.values },
+      businessFields: parsed.businessFields,
+      updatedRecord: { id: updated.id, name: updated.name, values: { ...parsed.values, businessFields: parsed.businessFields } as PropertyFormValues, businessFields: parsed.businessFields },
     } satisfies PropertyFormActionState;
   }
   redirect(withFlash(`/properties/${propertyId}/edit?returnTo=${encodeURIComponent(returnTo)}`, "property_updated"));

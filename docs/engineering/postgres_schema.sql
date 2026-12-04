@@ -80,6 +80,7 @@ CREATE TABLE IF NOT EXISTS properties (
   size_sqm DOUBLE PRECISION,
   management_fee INTEGER,
   repair_fee INTEGER,
+  business_fields JSONB NOT NULL DEFAULT '{}'::jsonb,
   notes TEXT,
   created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
 );

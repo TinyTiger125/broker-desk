@@ -63,6 +63,7 @@ import {
   type VisibilityScope,
 } from "@/lib/visibility-foundation";
 import { assertNoForbiddenRecordInput } from "@/lib/record-input-guard";
+import { normalizePropertyBusinessFields } from "@/lib/property-business-field-catalog";
 import { mayDeletePreimportUpload, mayStartPropertyImport } from "@/lib/preimport-upload-lifecycle";
 import { matchesClientNameSearch } from "@/lib/client-name-search";
 import {
@@ -288,6 +289,8 @@ export type Property = {
   managementFee?: number;
   repairFee?: number;
   notes?: string;
+  /** C3 business fields; legacy columns above remain the compatibility surface. */
+  businessFields?: Record<string, string>;
   createdAt: Date;
   createdByUserId?: string;
   currentOwnerUserId?: string;
@@ -6684,6 +6687,7 @@ export async function addProperty(input: {
   managementFee?: number;
   repairFee?: number;
   notes?: string;
+  businessFields?: Record<string, string>;
   entryRequest?: { requestKey: string; claimToken: string };
 }) {
   const scopeTenantId = resolveTenantId(input.tenantId);
@@ -6712,6 +6716,7 @@ export async function addProperty(input: {
     managementFee: input.managementFee,
     repairFee: input.repairFee,
     notes: input.notes,
+    businessFields: normalizePropertyBusinessFields(input.businessFields),
     createdByUserId: input.createdByUserId,
     currentOwnerUserId: input.currentOwnerUserId,
     visibilityScope: input.currentOwnerUserId
@@ -6747,6 +6752,7 @@ export async function updateProperty(
     managementFee?: number;
     repairFee?: number;
     notes?: string;
+    businessFields?: Record<string, string>;
   }
 ) {
   assertNoForbiddenRecordInput(input, { allowTenantId: true });
@@ -6768,6 +6774,7 @@ export async function updateProperty(
   property.managementFee = input.managementFee;
   property.repairFee = input.repairFee;
   property.notes = input.notes;
+  if (Object.prototype.hasOwnProperty.call(input, "businessFields")) property.businessFields = normalizePropertyBusinessFields(input.businessFields);
 
   return property;
 }

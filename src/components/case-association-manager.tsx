@@ -21,6 +21,7 @@ type Candidate = { id: string; name: string; address?: string; searchText?: stri
 type CreateAction<State> = (previousState: State, formData: FormData) => Promise<State>;
 type SaveAction = (formData: FormData) => Promise<void>;
 type ObjectImportView = { target: ObjectImportTargetRecord; fields: ObjectImportCandidateRecord[] };
+type EditablePropertyProfile = PropertyFormValues & { businessFields?: Record<string, string> };
 
 type CaseAssociationManagerProps = {
   locale: Locale;
@@ -38,7 +39,7 @@ type CaseAssociationManagerProps = {
   updatePersonAction?: CreateAction<ClientFormActionState>;
   updatePropertyAction?: CreateAction<PropertyFormActionState>;
   personProfiles?: Record<string, ClientFormDefaults>;
-  propertyProfiles?: Record<string, PropertyFormValues>;
+  propertyProfiles?: Record<string, EditablePropertyProfile>;
   objectImportViews?: ObjectImportView[];
   objectImportUploadAction?: (formData: FormData) => Promise<void>;
   objectImportReviewAction?: (formData: FormData) => Promise<void>;

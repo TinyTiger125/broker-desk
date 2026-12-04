@@ -709,6 +709,7 @@ export default async function CasePage({ params, searchParams }: CasePageProps) 
       managementFee: result.record.managementFee == null ? "" : String(result.record.managementFee),
       repairFee: result.record.repairFee == null ? "" : String(result.record.repairFee),
       notes: result.record.notes ?? "",
+      businessFields: result.record.businessFields ?? {},
     }]] : []),
   );
   const stableCaseId = brokerageCase.id;

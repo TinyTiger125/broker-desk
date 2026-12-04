@@ -1,5 +1,6 @@
 import assert from "node:assert/strict";
 import { createRequire } from "node:module";
+import Module from "node:module";
 import { readFileSync } from "node:fs";
 import { resolve } from "node:path";
 import ts from "typescript";
@@ -16,6 +17,12 @@ require.extensions[".ts"] = (module, filename) => {
     fileName: filename,
   });
   module._compile(result.outputText, filename);
+};
+
+const originalRequire = Module.prototype.require;
+Module.prototype.require = function patchedRequire(request) {
+  if (request.startsWith("@/lib/")) return require(resolve(root, "src/lib", `${request.slice("@/lib/".length)}.ts`));
+  return originalRequire.call(this, request);
 };
 
 const { buildHomeResumableWork } = require(helperPath);

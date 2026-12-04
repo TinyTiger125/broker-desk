@@ -292,7 +292,7 @@ export default async function EditPropertyPage({ params, searchParams }: EditPro
         unavailable={!objectImportReadiness.ready}
       />
       {canEdit ? (
-        <PropertyResponsiveForm action={updatePropertyProfileAction} locale={locale} initialValues={initialValues} returnTo={returnTo} propertyId={property.id} formId={`property-edit-form-${property.id}`} entryDraftKey={entryDraftKey} entryAppliedFields={entryAppliedFields} />
+        <PropertyResponsiveForm action={updatePropertyProfileAction} locale={locale} initialValues={initialValues} initialBusinessFields={property.businessFields ?? {}} returnTo={returnTo} propertyId={property.id} formId={`property-edit-form-${property.id}`} entryDraftKey={entryDraftKey} entryAppliedFields={entryAppliedFields} />
       ) : (
         <PropertyProfileReadOnly locale={locale} reason={readOnlyReason} property={{
           name: property.name,
@@ -309,6 +309,7 @@ export default async function EditPropertyPage({ params, searchParams }: EditPro
           managementFee: property.managementFee,
           repairFee: property.repairFee,
           notes: property.notes,
+          businessFields: property.businessFields,
         }} />
       )}
       <ObjectAttachmentSection locale={locale} targetType="property" targetId={property.id} items={attachments} canWrite={canEdit} />
