@@ -401,6 +401,12 @@ export function PropertyResponsiveForm({ action, locale, initialValues, initialB
   const text = copy[locale];
   const { values, setValues, hydrated } = useEntryDraft({ storageKey: entryDraftKey, serverValues: initialValues, appliedFields: entryAppliedFields });
   const embeddedBusinessFields = (initialValues as PropertyFormValues & { businessFields?: Record<string, string> }).businessFields ?? {};
+  const initialBusinessSeed = localSample
+    ? Object.entries({ ...embeddedBusinessFields, ...initialBusinessFields })
+      .sort(([left], [right]) => left.localeCompare(right))
+      .map(([key, value]) => `${key}=${value}`)
+      .join("\u001e")
+    : undefined;
   const businessReviewStorageKey = localSample?.storageKey
     ? `${localSample.storageKey}:state`
     : entryDraftKey
@@ -436,26 +442,30 @@ export function PropertyResponsiveForm({ action, locale, initialValues, initialB
     try {
       const raw = window.sessionStorage.getItem(businessReviewStorageKey);
       if (raw) {
-        const parsed = JSON.parse(raw) as { businessFields?: Record<string, string>; reviewed?: Record<string, boolean>; locked?: boolean; lockedByGroup?: Record<string, boolean> };
-        if (parsed.businessFields && typeof parsed.businessFields === "object") setBusinessFields((current) => ({ ...current, ...parsed.businessFields }));
-        if (parsed.reviewed && typeof parsed.reviewed === "object") setBusinessReviewState(Object.fromEntries(Object.entries(parsed.reviewed).filter((entry): entry is [string, boolean] => typeof entry[1] === "boolean")));
-        const nextLocks = parsed.lockedByGroup && typeof parsed.lockedByGroup === "object"
-          ? Object.fromEntries(Object.entries(parsed.lockedByGroup).filter((entry): entry is [string, boolean] => typeof entry[1] === "boolean"))
-          : {};
-        if (parsed.locked === true) nextLocks[localSampleBusinessGroupId] = true;
-        businessGroupLocksRef.current = nextLocks;
-        setBusinessGroupLocks(nextLocks);
+        const parsed = JSON.parse(raw) as { seed?: string; businessFields?: Record<string, string>; reviewed?: Record<string, boolean>; locked?: boolean; lockedByGroup?: Record<string, boolean> };
+        const matchesSampleSeed = !localSample || parsed.seed === initialBusinessSeed;
+        if (matchesSampleSeed) {
+          if (parsed.businessFields && typeof parsed.businessFields === "object") setBusinessFields((current) => ({ ...current, ...parsed.businessFields }));
+          if (parsed.reviewed && typeof parsed.reviewed === "object") setBusinessReviewState(Object.fromEntries(Object.entries(parsed.reviewed).filter((entry): entry is [string, boolean] => typeof entry[1] === "boolean")));
+          const nextLocks = parsed.lockedByGroup && typeof parsed.lockedByGroup === "object"
+            ? Object.fromEntries(Object.entries(parsed.lockedByGroup).filter((entry): entry is [string, boolean] => typeof entry[1] === "boolean"))
+            : {};
+          if (parsed.locked === true) nextLocks[localSampleBusinessGroupId] = true;
+          businessGroupLocksRef.current = nextLocks;
+          setBusinessGroupLocks(nextLocks);
+        }
       }
     } catch {
       // A local preview must remain usable when sessionStorage is unavailable.
     }
     setBusinessReviewStateHydrated(true);
-  }, [businessReviewStorageKey]);
+  }, [businessReviewStorageKey, initialBusinessSeed, localSample]);
   useEffect(() => {
     if (!businessReviewStorageKey || !businessReviewStateHydrated) return;
     try {
       window.sessionStorage.setItem(businessReviewStorageKey, JSON.stringify({
         version: 2,
+        ...(initialBusinessSeed ? { seed: initialBusinessSeed } : {}),
         businessFields,
         reviewed: businessReviewState,
         lockedByGroup: businessGroupLocks,
@@ -464,7 +474,7 @@ export function PropertyResponsiveForm({ action, locale, initialValues, initialB
     } catch {
       // A local preview must remain usable when sessionStorage is unavailable.
     }
-  }, [businessFields, businessGroupLocks, businessReviewState, businessReviewStateHydrated, businessReviewStorageKey, localSample]);
+  }, [businessFields, businessGroupLocks, businessReviewState, businessReviewStateHydrated, businessReviewStorageKey, initialBusinessSeed, localSample]);
   const applyPropertyReviewValue = useCallback((key: string, value: string) => {
     const legacyAliases: Record<string, keyof PropertyFormValues> = {
       "property.name": "name", "property.roomNumber": "roomNumber", "property.address": "address", "property.sizeSqm": "sizeSqm",

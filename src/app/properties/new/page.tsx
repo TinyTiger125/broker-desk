@@ -100,7 +100,8 @@ export default async function NewPropertyPage({ searchParams }: NewPropertyPageP
     requireTenantSession({ permission: "record.update" }),
   ]);
   const params = (await searchParams) ?? {};
-  const localSampleEnabled = isDemoAuthEnabled() && params.sample === "c3-1205";
+  const localSampleVariant = params.sample === "c3-1205-v2" ? "v2" : "v7";
+  const localSampleEnabled = isDemoAuthEnabled() && (params.sample === "c3-1205" || params.sample === "c3-1205-v2");
   const legacyReturnTo = params.from === "entry" ? "/import-center" : undefined;
   const returnTo = normalizeReturnTo(params.returnTo ?? legacyReturnTo);
   const text = copy[locale];
@@ -165,7 +166,7 @@ export default async function NewPropertyPage({ searchParams }: NewPropertyPageP
           <div className="flex items-center gap-2"><h1 className="text-3xl font-bold tracking-tight text-slate-950">{text.title}</h1><HelpHint id="property-new-help" label={text.title} size="md">{text.desc}</HelpHint></div>
         </div>
         <div className="flex flex-wrap items-center gap-2">
-          {isDemoAuthEnabled() ? <Link href="/properties/new?sample=c3-1205" className="rounded-lg border border-amber-300 bg-amber-50 px-3 py-2 text-sm font-bold text-amber-950 hover:bg-amber-100">{text.localSample}</Link> : null}
+          {isDemoAuthEnabled() ? <Link href="/properties/new?sample=c3-1205-v2" className="rounded-lg border border-amber-300 bg-amber-50 px-3 py-2 text-sm font-bold text-amber-950 hover:bg-amber-100">{text.localSample}</Link> : null}
           <button type="submit" form="property-new-form" className="rounded-lg bg-slate-950 px-3 py-2 text-sm font-bold text-white hover:bg-slate-800">{text.save}</button>
         </div>
       </header>
@@ -177,9 +178,9 @@ export default async function NewPropertyPage({ searchParams }: NewPropertyPageP
         returnTo={returnTo}
         formId="property-new-form"
         entryUpload
-        entryDraftKey={localSampleEnabled ? "broker-desk:local-sample:c3-1205:v7:values" : undefined}
+        entryDraftKey={localSampleEnabled ? `broker-desk:local-sample:c3-1205:${localSampleVariant}:values` : undefined}
         localSample={localSampleEnabled ? {
-          storageKey: "broker-desk:local-sample:c3-1205:v7",
+          storageKey: `broker-desk:local-sample:c3-1205:${localSampleVariant}`,
           reviews: localSampleReviewKeys,
         } : undefined}
       />
