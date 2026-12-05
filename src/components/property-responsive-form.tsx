@@ -774,7 +774,7 @@ export function PropertyResponsiveForm({ action, locale, initialValues, initialB
       ) : null}
 
       <section aria-labelledby="property-business-fields-heading" className="space-y-3 border-t border-slate-200 pt-3">
-        <div className="pointer-events-none sticky top-2 z-30 flex justify-end">
+        <div className="pointer-events-none fixed right-20 top-4 z-50 hidden lg:flex">
           <button type="button" data-testid="property-collapse-all" onClick={collapseAllPropertyGroups} className="pointer-events-auto inline-flex min-h-8 items-center rounded-md border border-slate-300 bg-white/95 px-2.5 py-1 text-xs font-bold text-slate-700 shadow-sm backdrop-blur hover:bg-slate-50 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#0046ad]" aria-label={text.collapseAll} title={text.collapseAll}>{text.collapseAll}</button>
         </div>
         <div>
