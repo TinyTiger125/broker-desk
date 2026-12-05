@@ -151,9 +151,9 @@ export default async function NewPropertyPage({ searchParams }: NewPropertyPageP
         returnTo={returnTo}
         formId="property-new-form"
         entryUpload
-        entryDraftKey={localSampleEnabled ? "broker-desk:local-sample:c3-1205:v4:values" : undefined}
+        entryDraftKey={localSampleEnabled ? "broker-desk:local-sample:c3-1205:v5:values" : undefined}
         localSample={localSampleEnabled ? {
-          storageKey: "broker-desk:local-sample:c3-1205:v4",
+          storageKey: "broker-desk:local-sample:c3-1205:v5",
           reviews: ["postalCode", "area", "furigana", "usage", "name", "c3_002", "c3_003", "address"],
         } : undefined}
       />

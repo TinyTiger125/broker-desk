@@ -98,6 +98,8 @@ const copy = {
     filledCount: (filled: number, total: number) => `入力済み ${filled}/${total} 項目`,
     localSampleConfirm: "この値を確認済みにする",
     localSampleConfirmGroup: (remaining: number) => `残り${remaining}件を確認`,
+    localSampleLock: "基本情報をロック",
+    localSampleUnlock: "基本情報のロックを解除",
     localSampleSummary: (filled: number, filledTotal: number, reviewed: number, reviewTotal: number, remaining: number) => `入力済み ${filled}/${filledTotal}・確認済み ${reviewed}/${reviewTotal}（残り${remaining}）`,
   },
   zh: {
@@ -138,6 +140,8 @@ const copy = {
     filledCount: (filled: number, total: number) => `已填 ${filled}/${total} 项`,
     localSampleConfirm: "确认此值",
     localSampleConfirmGroup: (remaining: number) => `确认剩余${remaining}项`,
+    localSampleLock: "锁定基本信息",
+    localSampleUnlock: "解除基本信息锁定",
     localSampleSummary: (filled: number, filledTotal: number, reviewed: number, reviewTotal: number, remaining: number) => `已填 ${filled}/${filledTotal}・已核对 ${reviewed}/${reviewTotal}（剩余${remaining}）`,
   },
   ko: {
@@ -178,12 +182,17 @@ const copy = {
     filledCount: (filled: number, total: number) => `입력 ${filled}/${total}개`,
     localSampleConfirm: "이 값 확인",
     localSampleConfirmGroup: (remaining: number) => `남은 ${remaining}개 확인`,
+    localSampleLock: "기본 정보 잠금",
+    localSampleUnlock: "기본 정보 잠금 해제",
     localSampleSummary: (filled: number, filledTotal: number, reviewed: number, reviewTotal: number, remaining: number) => `입력 ${filled}/${filledTotal}·확인 ${reviewed}/${reviewTotal}（남은 항목 ${remaining}）`,
   },
 } as const;
 
 const inputClass =
   "w-full rounded-lg border border-slate-300 bg-white px-3 py-2.5 text-base text-slate-900 outline-none transition focus:border-[#0046ad] focus:ring-2 focus:ring-blue-100 sm:text-sm";
+
+const localSampleLegacyKeys = new Set<keyof PropertyFormValues>(["name", "area", "address", "furigana", "roomNumber", "postalCode", "usage"]);
+const localSampleBusinessGroupId = PROPERTY_BUSINESS_GROUPS[0]?.id;
 
 function parseMultiValue(value: string): string[] {
   try {
@@ -206,13 +215,13 @@ function isFilledValue(value: string): boolean {
   return true;
 }
 
-function LocalSampleReviewControl({ locale, reviewed, onConfirm, children }: LocalSampleReview & { locale: Locale; children: ReactNode }) {
+function LocalSampleReviewControl({ locale, reviewed, locked, onConfirm, children }: LocalSampleReview & { locale: Locale; locked: boolean; children: ReactNode }) {
   const text = copy[locale];
   return (
     <div className="mt-2 grid min-w-0 grid-cols-[minmax(0,1fr)_auto] items-start gap-x-2 gap-y-1 text-xs" data-testid="local-sample-field-review">
       <div className="min-w-0">{children}</div>
       <div className="flex shrink-0 items-start gap-1">
-        {reviewed ? <span className="inline-block min-h-8 min-w-8" aria-hidden="true" /> : <button type="button" aria-label={text.localSampleConfirm} title={text.localSampleConfirm} className="inline-flex min-h-8 min-w-8 items-center justify-center rounded-md border border-emerald-300 bg-emerald-50 px-1 font-black text-emerald-800 hover:bg-emerald-100" onClick={onConfirm}>✓</button>}
+        {reviewed ? <span className="inline-block min-h-8 min-w-8" aria-hidden="true" /> : <button type="button" disabled={locked} aria-disabled={locked || undefined} aria-label={text.localSampleConfirm} title={text.localSampleConfirm} className="inline-flex min-h-8 min-w-8 items-center justify-center rounded-md border border-emerald-300 bg-emerald-50 px-1 font-black text-emerald-800 hover:bg-emerald-100 disabled:cursor-not-allowed disabled:opacity-50" onClick={onConfirm}>✓</button>}
       </div>
     </div>
   );
@@ -236,6 +245,8 @@ function PropertyBusinessSection({
   localSampleReviews,
   localSampleSummary,
   onConfirmLocalSampleGroup,
+  localSampleLocked,
+  onToggleLocalSampleLock,
   legacyErrors,
 }: {
   group: PropertyBusinessGroup;
@@ -250,6 +261,8 @@ function PropertyBusinessSection({
   localSampleReviews?: Record<string, LocalSampleReview>;
   localSampleSummary?: { filled: number; filledTotal: number; reviewed: number; reviewTotal: number; remaining: number };
   onConfirmLocalSampleGroup?: () => void;
+  localSampleLocked?: boolean;
+  onToggleLocalSampleLock?: () => void;
   legacyErrors?: Partial<Record<"name" | "roomNumber" | "address" | "sizeSqm", string>>;
 }) {
   const [expanded, setExpanded] = useState(initialExpanded);
@@ -258,11 +271,16 @@ function PropertyBusinessSection({
   const yes = locale === "zh" ? "是" : locale === "ko" ? "예" : "有";
   const no = locale === "zh" ? "否" : locale === "ko" ? "아니오" : "無";
   const empty = locale === "zh" ? "未填写" : locale === "ko" ? "미입력" : "未入力";
+  const locked = localSampleLocked === true;
   const filledCount = fields.filter((field) => isFilledValue(propertyBusinessFieldValue(field, values, legacy)) || isFilledValue(propertyBusinessFieldDetailValue(field, values))).length;
   const renderField = (field: PropertyBusinessField) => {
     const id = field.legacyKey ? `property-${field.legacyKey}` : `property-business-${field.key}-${field.sourceRow}`;
     const value = propertyBusinessFieldValue(field, values, legacy);
-    const onChange = (next: string) => field.legacyKey ? onLegacyChange(field.legacyKey, next) : onBusinessChange(field.key, next);
+    const onChange = (next: string) => {
+      if (locked) return;
+      if (field.legacyKey) onLegacyChange(field.legacyKey, next);
+      else onBusinessChange(field.key, next);
+    };
     const semantics = getPropertyFieldSemantics(field.sourceRow);
     const label = semantics.displayLabel ?? (semantics.context ? `${semantics.context}｜${field.label}` : field.label);
     const isMultiple = semantics.multiple === true;
@@ -270,45 +288,47 @@ function PropertyBusinessSection({
     const effectiveKind = isMultiple ? "multi" : hasOptions ? "select" : field.kind === "boolean" ? "text" : field.kind;
     const fieldName = field.legacyKey ?? `businessFields.${field.key}`;
     const detailValue = propertyBusinessFieldDetailValue(field, values);
-    const updateDetail = (next: string) => onBusinessChange(propertyBusinessFieldDetailKey(field), next);
+    const updateDetail = (next: string) => {
+      if (!locked) onBusinessChange(propertyBusinessFieldDetailKey(field), next);
+    };
     const controlWidth = semantics.unit === "%" ? "w-full max-w-xs" : semantics.unit ? "w-full max-w-sm" : effectiveKind === "textarea" ? "w-full max-w-2xl" : "w-full max-w-lg";
-    const detail = semantics.detailLabel ? <div className="mt-4 w-full max-w-lg space-y-2"><label htmlFor={`${id}-detail`} className="block text-xs font-medium text-slate-600">{semantics.detailLabel}</label><input id={`${id}-detail`} name={`businessFields.${propertyBusinessFieldDetailKey(field)}`} value={detailValue} onChange={(event) => updateDetail(event.target.value)} className={inputClass} /></div> : null;
+    const detail = semantics.detailLabel ? <div className="mt-4 w-full max-w-lg space-y-2"><label htmlFor={`${id}-detail`} className="block text-xs font-medium text-slate-600">{semantics.detailLabel}</label><input id={`${id}-detail`} name={`businessFields.${propertyBusinessFieldDetailKey(field)}`} value={detailValue} readOnly={locked || undefined} aria-readonly={locked || undefined} onChange={(event) => updateDetail(event.target.value)} className={`${inputClass} ${locked ? "bg-slate-100" : ""}`} /></div> : null;
     const sampleReviewKey = field.legacyKey ?? field.key;
     const fieldReview = localSampleReviews?.[sampleReviewKey];
     const detailOptionIndex = effectiveKind === "multi" && semantics.detailLabel ? (semantics.options ?? []).findIndex((option) => option.includes("その他")) : -1;
     const fieldClassName = effectiveKind === "textarea" || effectiveKind === "multi" ? "min-w-0 space-y-0 md:col-span-2" : "min-w-0 space-y-0";
     const controlMargin = fieldReview ? "" : "mt-2";
     const control = effectiveKind === "multi" ? (
-      <fieldset id={id} aria-labelledby={`${id}-label`} className={`${controlMargin} grid w-full max-w-4xl items-start gap-x-4 gap-y-1 overflow-x-hidden rounded-lg border border-slate-300 bg-white p-2 sm:grid-cols-2`}>
+      <fieldset id={id} aria-labelledby={`${id}-label`} aria-disabled={locked || undefined} onClick={(event) => { if (locked) event.preventDefault(); }} onKeyDown={(event) => { if (locked) event.preventDefault(); }} className={`${controlMargin} grid w-full max-w-4xl items-start gap-x-4 gap-y-1 overflow-x-hidden rounded-lg border border-slate-300 bg-white p-2 sm:grid-cols-2 ${locked ? "bg-slate-100 opacity-70" : ""}`}>
         <legend id={`${id}-legend`} className="sr-only" style={{ display: "block", width: "1px", height: "1px", overflow: "hidden", position: "absolute" }}>{label}</legend>
         {(semantics.options ?? []).map((option, optionIndex) => {
           const checked = parseMultiValue(value).includes(option);
-          const optionControl = <label className="flex min-h-9 items-center gap-2 text-sm text-slate-800"><input type="checkbox" name={`${fieldName}[]`} value={option} checked={checked} onChange={(event) => { const current = new Set(parseMultiValue(value)); if (event.target.checked) current.add(option); else current.delete(option); onChange(JSON.stringify([...current])); }} className="h-4 w-4 accent-[#0046ad]" />{option}</label>;
+          const optionControl = <label className="flex min-h-9 items-center gap-2 text-sm text-slate-800"><input type="checkbox" name={`${fieldName}[]`} value={option} checked={checked} aria-disabled={locked || undefined} tabIndex={locked ? -1 : undefined} onChange={(event) => { if (locked) return; const current = new Set(parseMultiValue(value)); if (event.target.checked) current.add(option); else current.delete(option); onChange(JSON.stringify([...current])); }} className="h-4 w-4 accent-[#0046ad]" />{option}</label>;
           if (optionIndex === detailOptionIndex) return <div key={option} className={`self-start space-y-0 ${optionIndex % 2 === 0 ? "sm:col-start-1" : "sm:col-start-2"}`}>{optionControl}{detail}</div>;
           return <div key={option} className="self-start">{optionControl}</div>;
         })}
       </fieldset>
     ) : effectiveKind === "select" ? (
       <div className={`${controlMargin} ${controlWidth}`}>
-        <select id={id} name={fieldName} value={value} onChange={(event) => onChange(event.target.value)} className={`${inputClass} block w-full`}>
+        <select id={id} name={fieldName} value={value} aria-disabled={locked || undefined} tabIndex={locked ? -1 : undefined} onMouseDown={(event) => { if (locked) event.preventDefault(); }} onKeyDown={(event) => { if (locked) event.preventDefault(); }} onChange={(event) => { if (!locked) onChange(event.target.value); }} className={`${inputClass} block w-full ${locked ? "bg-slate-100 opacity-70" : ""}`}>
           <option value="">{empty}</option>
           {(semantics.options ?? []).map((option) => <option key={option} value={option}>{option === "有" ? yes : option === "無" ? no : option}</option>)}
         </select>
       </div>
     ) : effectiveKind === "textarea" ? (
       <div className={`${controlMargin} ${controlWidth}`}>
-        <textarea id={id} name={fieldName} value={value} onChange={(event) => onChange(event.target.value)} rows={2} className={`${inputClass} block w-full resize-y`} />
+        <textarea id={id} name={fieldName} value={value} readOnly={locked || undefined} aria-readonly={locked || undefined} onChange={(event) => onChange(event.target.value)} rows={2} className={`${inputClass} block w-full resize-y ${locked ? "bg-slate-100" : ""}`} />
       </div>
     ) : (
-      <div className={`${controlMargin} flex items-center rounded-lg border border-slate-300 bg-white focus-within:border-[#0046ad] focus-within:ring-2 focus-within:ring-blue-100 ${controlWidth}`}>
-        <input id={id} name={fieldName} type={effectiveKind === "number" ? "number" : "text"} inputMode={effectiveKind === "number" ? "decimal" : undefined} step={effectiveKind === "number" ? "any" : undefined} value={value} onChange={(event) => onChange(event.target.value)} required={field.legacyKey === "name"} aria-required={field.legacyKey === "name" || undefined} className="min-h-11 min-w-0 flex-1 rounded-lg border-0 bg-transparent px-3 py-2.5 text-base text-slate-900 outline-none sm:text-sm" />
+      <div className={`${controlMargin} flex items-center rounded-lg border border-slate-300 bg-white focus-within:border-[#0046ad] focus-within:ring-2 focus-within:ring-blue-100 ${controlWidth} ${locked ? "bg-slate-100" : ""}`}>
+        <input id={id} name={fieldName} type={effectiveKind === "number" ? "number" : "text"} inputMode={effectiveKind === "number" ? "decimal" : undefined} step={effectiveKind === "number" ? "any" : undefined} value={value} readOnly={locked || undefined} aria-readonly={locked || undefined} onChange={(event) => onChange(event.target.value)} required={field.legacyKey === "name"} aria-required={field.legacyKey === "name" || undefined} className="min-h-11 min-w-0 flex-1 rounded-lg border-0 bg-transparent px-3 py-2.5 text-base text-slate-900 outline-none sm:text-sm" />
         {semantics.unit ? <span className="pr-3 text-xs font-semibold text-slate-500">{semantics.unit}</span> : null}
       </div>
     );
     return (
         <div key={`${field.sourceRow}-${field.key}`} className={fieldClassName}>
           <label id={`${id}-label`} htmlFor={id} className="block text-sm font-semibold text-slate-700">{label}</label>
-          {fieldReview ? <LocalSampleReviewControl locale={locale} {...fieldReview}>{control}</LocalSampleReviewControl> : control}
+          {fieldReview ? <LocalSampleReviewControl locale={locale} locked={locked} {...fieldReview}>{control}</LocalSampleReviewControl> : control}
           {effectiveKind !== "multi" || detailOptionIndex < 0 ? detail : null}
           {field.legacyKey && legacyErrors?.[field.legacyKey] ? <p id={`${id}-error`} className="text-xs font-semibold text-rose-700">{legacyErrors[field.legacyKey]}</p> : null}
         </div>
@@ -321,7 +341,10 @@ function PropertyBusinessSection({
           <span aria-hidden="true" className="material-symbols-outlined shrink-0 text-[20px] text-slate-500">{expanded ? "expand_more" : "chevron_right"}</span>
           <span id={headingId} role="heading" aria-level={2}>{group.label}<span className="ml-2 text-xs font-semibold text-slate-500">{localSampleSummary ? copy[locale].localSampleSummary(localSampleSummary.filled, localSampleSummary.filledTotal, localSampleSummary.reviewed, localSampleSummary.reviewTotal, localSampleSummary.remaining) : copy[locale].filledCount(filledCount, fields.length)}</span></span>
         </button>
-        {localSampleSummary && localSampleSummary.remaining > 0 && onConfirmLocalSampleGroup ? <button type="button" data-testid="local-sample-confirm-group" onClick={onConfirmLocalSampleGroup} className="inline-flex min-h-8 shrink-0 items-center rounded-md border border-emerald-300 bg-emerald-50 px-2 py-1 text-xs font-bold text-emerald-800 hover:bg-emerald-100" aria-label={copy[locale].localSampleConfirmGroup(localSampleSummary.remaining)}>{copy[locale].localSampleConfirmGroup(localSampleSummary.remaining)}</button> : null}
+        <div className="flex shrink-0 items-center gap-1">
+          {localSampleSummary && localSampleSummary.remaining > 0 && onConfirmLocalSampleGroup ? <button type="button" disabled={locked} aria-disabled={locked || undefined} data-testid="local-sample-confirm-group" onClick={onConfirmLocalSampleGroup} className="inline-flex min-h-8 shrink-0 items-center rounded-md border border-emerald-300 bg-emerald-50 px-2 py-1 text-xs font-bold text-emerald-800 hover:bg-emerald-100 disabled:cursor-not-allowed disabled:opacity-50" aria-label={copy[locale].localSampleConfirmGroup(localSampleSummary.remaining)}>{copy[locale].localSampleConfirmGroup(localSampleSummary.remaining)}</button> : null}
+          {localSampleSummary && onToggleLocalSampleLock ? <button type="button" data-testid="local-sample-lock-toggle" aria-pressed={locked} aria-label={locked ? copy[locale].localSampleUnlock : copy[locale].localSampleLock} title={locked ? copy[locale].localSampleUnlock : copy[locale].localSampleLock} onClick={onToggleLocalSampleLock} className="inline-flex min-h-8 min-w-8 items-center justify-center rounded-md border border-slate-400 bg-white px-1 text-slate-800 hover:bg-slate-100 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#0046ad]"><span aria-hidden="true" className="material-symbols-outlined text-[18px]">{locked ? "lock" : "lock_open"}</span></button> : null}
+        </div>
       </div>
       <div id={contentId} aria-labelledby={headingId} className={expanded ? "mt-3" : "hidden"}>
         {beforeFields}
@@ -357,10 +380,13 @@ export function PropertyResponsiveForm({ action, locale, initialValues, initialB
   const [entryIntentId] = useState(() => createEntryIntentId());
   const [entryReadFileKeys, setEntryReadFileKeys] = useState<string[]>([]);
   const [localSampleReviewed, setLocalSampleReviewed] = useState<Record<string, boolean>>({});
+  const [localSampleLocked, setLocalSampleLocked] = useState(false);
   const [localSampleStateHydrated, setLocalSampleStateHydrated] = useState(!localSample);
   const formRef = useRef<HTMLFormElement>(null);
   const entryFilesRef = useRef<File[]>([]);
   const entryReadFileKeysRef = useRef<string[]>([]);
+  const localSampleLockedRef = useRef(false);
+  const localSampleLockVersionRef = useRef(0);
   const handleEntryReadFileKeys = useCallback((keys: string[]) => {
     entryReadFileKeysRef.current = keys;
     setEntryReadFileKeys(keys);
@@ -379,9 +405,13 @@ export function PropertyResponsiveForm({ action, locale, initialValues, initialB
     try {
       const raw = window.sessionStorage.getItem(`${localSample.storageKey}:state`);
       if (raw) {
-        const parsed = JSON.parse(raw) as { businessFields?: Record<string, string>; reviewed?: Record<string, boolean> };
+        const parsed = JSON.parse(raw) as { businessFields?: Record<string, string>; reviewed?: Record<string, boolean>; locked?: boolean };
         if (parsed.businessFields && typeof parsed.businessFields === "object") setBusinessFields((current) => ({ ...current, ...parsed.businessFields }));
         if (parsed.reviewed && typeof parsed.reviewed === "object") setLocalSampleReviewed(Object.fromEntries(Object.entries(parsed.reviewed).filter((entry): entry is [string, boolean] => typeof entry[1] === "boolean")));
+        if (parsed.locked === true) {
+          localSampleLockedRef.current = true;
+          setLocalSampleLocked(true);
+        }
       }
     } catch {
       // A local preview must remain usable when sessionStorage is unavailable.
@@ -391,11 +421,11 @@ export function PropertyResponsiveForm({ action, locale, initialValues, initialB
   useEffect(() => {
     if (!localSample || !localSampleStateHydrated) return;
     try {
-      window.sessionStorage.setItem(`${localSample.storageKey}:state`, JSON.stringify({ version: 1, businessFields, reviewed: localSampleReviewed }));
+      window.sessionStorage.setItem(`${localSample.storageKey}:state`, JSON.stringify({ version: 1, businessFields, reviewed: localSampleReviewed, locked: localSampleLocked }));
     } catch {
       // A local preview must remain usable when sessionStorage is unavailable.
     }
-  }, [businessFields, localSample, localSampleReviewed, localSampleStateHydrated]);
+  }, [businessFields, localSample, localSampleLocked, localSampleReviewed, localSampleStateHydrated]);
   const applyPropertyReviewValue = useCallback((key: string, value: string) => {
     const legacyAliases: Record<string, keyof PropertyFormValues> = {
       "property.name": "name", "property.roomNumber": "roomNumber", "property.address": "address", "property.sizeSqm": "sizeSqm",
@@ -403,13 +433,15 @@ export function PropertyResponsiveForm({ action, locale, initialValues, initialB
     const legacyKey = legacyAliases[key] ?? (propertyEntryFieldKeys.has(key as keyof PropertyFormValues) ? key as keyof PropertyFormValues : undefined);
     if (legacyKey) {
       if (!validatePropertyReviewValue(legacyKey, value)) return false;
-      setValues((current) => ({ ...current, [legacyKey]: legacyKey === "postalCode" ? formatJapanesePostalCode(value) : value }));
       const mappedField = PROPERTY_BUSINESS_FIELDS.find((field) => field.legacyKey === legacyKey);
+      if (localSample && localSampleLockedRef.current && (localSampleLegacyKeys.has(legacyKey) || mappedField?.groupId === localSampleBusinessGroupId)) return false;
+      setValues((current) => ({ ...current, [legacyKey]: legacyKey === "postalCode" ? formatJapanesePostalCode(value) : value }));
       if (mappedField) setBusinessFields((current) => ({ ...current, [mappedField.key]: value }));
       return true;
     }
     const businessField = PROPERTY_BUSINESS_FIELDS.find((field) => field.key === key);
     if (!businessField || !value.trim() || (businessField.kind === "number" && !/^\d+(?:\.\d+)?$/.test(value.trim()))) return false;
+    if (localSample && localSampleLockedRef.current && businessField.groupId === localSampleBusinessGroupId) return false;
     if (businessField.legacyKey) {
       setValues((current) => ({ ...current, [businessField.legacyKey!]: value }));
     } else {
@@ -481,6 +513,8 @@ export function PropertyResponsiveForm({ action, locale, initialValues, initialB
   };
   const [postalLookupStatus, setPostalLookupStatus] = useState<"idle" | "loading" | "found" | "not_found" | "unavailable" | "invalid" | "error">("idle");
   const lookupPostalCode = useCallback(async (postalInput: string) => {
+    if (localSampleLockedRef.current) return;
+    const lockVersionAtStart = localSampleLockVersionRef.current;
     const postalCode = normalizeJapanesePostalCode(postalInput);
     if (!isValidJapanesePostalCode(postalCode)) {
       setPostalLookupStatus("invalid");
@@ -490,6 +524,10 @@ export function PropertyResponsiveForm({ action, locale, initialValues, initialB
     try {
       const response = await fetch(`/api/postal-codes/lookup?postalCode=${encodeURIComponent(postalCode)}`, { method: "GET", cache: "no-store" });
       const payload = await response.json() as { ok?: boolean; error?: string; addressPrefix?: string; prefecture?: string; municipality?: string };
+      if (localSampleLockedRef.current || lockVersionAtStart !== localSampleLockVersionRef.current) {
+        setPostalLookupStatus("idle");
+        return;
+      }
       if (response.status === 503 || payload.error === "postal_code_index_unavailable") {
         setPostalLookupStatus("unavailable");
         return;
@@ -513,9 +551,20 @@ export function PropertyResponsiveForm({ action, locale, initialValues, initialB
       });
       setPostalLookupStatus("found");
     } catch {
+      if (localSampleLockedRef.current || lockVersionAtStart !== localSampleLockVersionRef.current) return;
       setPostalLookupStatus("error");
     }
   }, [setValues]);
+  const toggleLocalSampleLock = () => {
+    if (!localSample) return;
+    setLocalSampleLocked((current) => {
+      const next = !current;
+      localSampleLockedRef.current = next;
+      localSampleLockVersionRef.current += 1;
+      if (next) setPostalLookupStatus("idle");
+      return next;
+    });
+  };
   const onKeyDown = (event: KeyboardEvent<HTMLInputElement | HTMLTextAreaElement>) => {
     if (event.key === "Enter" && (composingRef.current || event.nativeEvent.isComposing || event.nativeEvent.keyCode === 229)) {
       event.preventDefault();
@@ -533,11 +582,13 @@ export function PropertyResponsiveForm({ action, locale, initialValues, initialB
     if (typeof window === "undefined") focus();
     else window.requestAnimationFrame(focus);
   };
-  const fieldProps = (field: keyof PropertyFormValues, id: string) => ({
+  const fieldProps = (field: keyof PropertyFormValues, id: string, locked = false) => ({
     id,
     name: field,
     value: field === "postalCode" ? formatJapanesePostalCode(values[field]) : values[field],
-    onChange: (event: React.ChangeEvent<HTMLInputElement | HTMLTextAreaElement>) => updateValue(field, event.target.value),
+    readOnly: locked || undefined,
+    "aria-readonly": locked || undefined,
+    onChange: (event: React.ChangeEvent<HTMLInputElement | HTMLTextAreaElement>) => { if (!locked) updateValue(field, event.target.value); },
     onKeyDown,
     onCompositionStart: () => { composingRef.current = true; },
     onCompositionEnd: () => { composingRef.current = false; },
@@ -574,7 +625,7 @@ export function PropertyResponsiveForm({ action, locale, initialValues, initialB
   })() : undefined;
   const renderLocalSampleReview = (fieldKey: string, children: ReactNode) => {
     const review = localSampleReviews?.[fieldKey];
-    return review ? <LocalSampleReviewControl locale={locale} {...review}>{children}</LocalSampleReviewControl> : <div className="mt-2">{children}</div>;
+    return review ? <LocalSampleReviewControl locale={locale} locked={localSampleLocked} {...review}>{children}</LocalSampleReviewControl> : <div className="mt-2">{children}</div>;
   };
 
   return (
@@ -625,18 +676,18 @@ export function PropertyResponsiveForm({ action, locale, initialValues, initialB
                 <label htmlFor="property-postalCode" className="block text-sm font-semibold text-slate-700">{text.postalCode}</label>
                 {renderLocalSampleReview("postalCode", <>
                   <div className="grid grid-cols-[minmax(0,1fr)_auto] gap-2">
-                    <input {...fieldProps("postalCode", "property-postalCode")} onChange={(event) => { updateValue("postalCode", event.target.value); setPostalLookupStatus("idle"); }} onBlur={() => { if (values.postalCode && !isValidJapanesePostalCode(values.postalCode)) setPostalLookupStatus("invalid"); }} inputMode="numeric" autoComplete="postal-code" className={inputClass} />
-                    <button type="button" onClick={() => void lookupPostalCode(values.postalCode)} disabled={postalLookupStatus === "loading"} className="min-h-11 rounded-lg border border-slate-300 bg-white px-3 text-sm font-bold text-slate-700 hover:bg-slate-50 disabled:opacity-60">{text.postalSearch}</button>
+                    <input {...fieldProps("postalCode", "property-postalCode", localSampleLocked)} onChange={(event) => { if (!localSampleLocked) { updateValue("postalCode", event.target.value); setPostalLookupStatus("idle"); } }} onBlur={() => { if (!localSampleLocked && values.postalCode && !isValidJapanesePostalCode(values.postalCode)) setPostalLookupStatus("invalid"); }} inputMode="numeric" autoComplete="postal-code" className={`${inputClass} ${localSampleLocked ? "bg-slate-100" : ""}`} />
+                    <button type="button" onClick={() => void lookupPostalCode(values.postalCode)} disabled={localSampleLocked || postalLookupStatus === "loading"} className="min-h-11 rounded-lg border border-slate-300 bg-white px-3 text-sm font-bold text-slate-700 hover:bg-slate-50 disabled:cursor-not-allowed disabled:opacity-60">{text.postalSearch}</button>
                   </div>
                   {postalLookupStatus === "loading" ? <p role="status" className="text-xs font-semibold text-slate-600">{text.postalLookupLoading}</p> : postalLookupStatus === "found" ? <p role="status" className="text-xs font-semibold text-emerald-700">{text.postalLookup}</p> : postalLookupStatus === "not_found" ? <p role="status" className="text-xs font-semibold text-amber-700">{text.postalLookupNotFound}</p> : (postalLookupStatus === "unavailable" || postalLookupStatus === "error") ? <p role="alert" className="text-xs font-semibold text-amber-700">{text.postalLookupUnavailable}</p> : postalLookupStatus === "invalid" ? <p role="alert" className="text-xs font-semibold text-rose-700">{text.postalLookupInvalid}</p> : null}
                 </>)}
               </div>
-              <div className="min-w-0 space-y-0"><label htmlFor="property-area" className="block text-sm font-semibold text-slate-700">{text.area}</label>{renderLocalSampleReview("area", <input {...fieldProps("area", "property-area")} className={inputClass} />)}</div>
-              <div className="min-w-0 space-y-0"><label htmlFor="property-furigana" className="block text-sm font-semibold text-slate-700">{text.furigana}</label>{renderLocalSampleReview("furigana", <input {...fieldProps("furigana", "property-furigana")} className={inputClass} />)}</div>
-              <div className="min-w-0 space-y-0"><label htmlFor="property-usage" className="block text-sm font-semibold text-slate-700">{text.usage}</label>{renderLocalSampleReview("usage", <input {...fieldProps("usage", "property-usage")} className={inputClass} />)}</div>
+              <div className="min-w-0 space-y-0"><label htmlFor="property-area" className="block text-sm font-semibold text-slate-700">{text.area}</label>{renderLocalSampleReview("area", <input {...fieldProps("area", "property-area", localSampleLocked)} className={`${inputClass} ${localSampleLocked ? "bg-slate-100" : ""}`} />)}</div>
+              <div className="min-w-0 space-y-0"><label htmlFor="property-furigana" className="block text-sm font-semibold text-slate-700">{text.furigana}</label>{renderLocalSampleReview("furigana", <input {...fieldProps("furigana", "property-furigana", localSampleLocked)} className={`${inputClass} ${localSampleLocked ? "bg-slate-100" : ""}`} />)}</div>
+              <div className="min-w-0 space-y-0"><label htmlFor="property-usage" className="block text-sm font-semibold text-slate-700">{text.usage}</label>{renderLocalSampleReview("usage", <input {...fieldProps("usage", "property-usage", localSampleLocked)} className={`${inputClass} ${localSampleLocked ? "bg-slate-100" : ""}`} />)}</div>
             </div>
           ) : null;
-          return <PropertyBusinessSection key={group.id} group={group} fields={fields} values={businessFields} legacy={{ name: values.name, roomNumber: values.roomNumber, address: values.address, sizeSqm: values.sizeSqm }} locale={locale} initialExpanded={index === 0 || hasValue} beforeFields={basicCompatibility} localSampleReviews={index === 0 ? localSampleReviews : undefined} localSampleSummary={index === 0 ? localSampleSummary : undefined} onConfirmLocalSampleGroup={index === 0 && localSampleSummary?.remaining ? confirmLocalSampleGroup : undefined} legacyErrors={{ name: fieldError("name"), roomNumber: fieldError("roomNumber"), address: fieldError("address"), sizeSqm: fieldError("sizeSqm") }} onBusinessChange={updateBusinessValue} onLegacyChange={updateLegacyValue} />;
+          return <PropertyBusinessSection key={group.id} group={group} fields={fields} values={businessFields} legacy={{ name: values.name, roomNumber: values.roomNumber, address: values.address, sizeSqm: values.sizeSqm }} locale={locale} initialExpanded={index === 0 || hasValue} beforeFields={basicCompatibility} localSampleReviews={index === 0 ? localSampleReviews : undefined} localSampleSummary={index === 0 ? localSampleSummary : undefined} onConfirmLocalSampleGroup={index === 0 && localSampleSummary?.remaining ? confirmLocalSampleGroup : undefined} localSampleLocked={index === 0 ? localSampleLocked : undefined} onToggleLocalSampleLock={index === 0 ? toggleLocalSampleLock : undefined} legacyErrors={{ name: fieldError("name"), roomNumber: fieldError("roomNumber"), address: fieldError("address"), sizeSqm: fieldError("sizeSqm") }} onBusinessChange={updateBusinessValue} onLegacyChange={updateLegacyValue} />;
         })}
       </section>
 
