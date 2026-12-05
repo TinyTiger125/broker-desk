@@ -363,7 +363,10 @@ export function ClientForm({ action, defaults, mode, locale = "ja", returnTo, su
       if (raw) {
         const parsed = JSON.parse(raw) as { seed?: string; sources?: Record<string, string>; reviewed?: Record<string, boolean>; lockedByGroup?: Record<string, boolean> };
         if (!localSample || parsed.seed === clientReviewSeed) {
-          const sources = Object.fromEntries(Object.entries(parsed.sources ?? {}).filter(([field, value]) => field in values && clientReviewableFields.has(field as keyof ClientFormValues) && typeof value === "string" && value.trim() && values[field as keyof ClientFormValues] === value)) as Partial<Record<keyof ClientFormValues, string>>;
+          // Source provenance is the identity of the candidate, not a copy of
+          // the current input text. Keep it when a user edits the value before
+          // the first check, and let reviewSourceKeys suppress only blanks.
+          const sources = Object.fromEntries(Object.entries(parsed.sources ?? {}).filter(([field, value]) => field in values && clientReviewableFields.has(field as keyof ClientFormValues) && typeof value === "string" && value.trim())) as Partial<Record<keyof ClientFormValues, string>>;
           setClientReviewSources((current) => ({ ...current, ...sources }));
           setClientReviewState(Object.fromEntries(Object.entries(parsed.reviewed ?? {}).filter((entry): entry is [string, boolean] => typeof entry[1] === "boolean")));
           const locks = Object.fromEntries(Object.entries(parsed.lockedByGroup ?? {}).filter((entry): entry is [ClientFormSectionKey, boolean] => entry[0] in clientFormSectionForField && typeof entry[1] === "boolean")) as Record<ClientFormSectionKey, boolean>;
@@ -511,11 +514,6 @@ export function ClientForm({ action, defaults, mode, locale = "ja", returnTo, su
     if (!clientReviewableFields.has(field) || !value.trim()) return;
     setClientReviewSources((current) => ({ ...current, [field]: value }));
   }, []);
-  const clearClientSourceIfChanged = useCallback((field: keyof ClientFormValues, value: string) => {
-    setClientReviewSources((current) => current[field] !== undefined && current[field] !== value
-      ? (() => { const next = { ...current }; delete next[field]; return next; })()
-      : current);
-  }, []);
   const confirmEntryCandidate = useCallback((candidate: EntryPreviewCandidate) => {
     const visibleField = !isCorporate ? visibleClientNameFieldFromEvidence(candidate.key, candidate.value) : null;
     const sourceField = (visibleField ?? candidate.key) as keyof ClientFormValues;
@@ -620,7 +618,7 @@ export function ClientForm({ action, defaults, mode, locale = "ja", returnTo, su
     const fields = sectionFieldKeys[section];
     return { filled: fields.filter((field) => isClientFormFieldCounted(field, values[field], mode, touchedFields)).length, total: fields.length };
   };
-  const reviewSourceKeys = [...new Set((Object.keys(clientReviewSources) as Array<keyof ClientFormValues>).filter((field) => clientReviewableFields.has(field) && isFilledClientReviewValue(values[field]) && values[field] === clientReviewSources[field]))];
+  const reviewSourceKeys = [...new Set((Object.keys(clientReviewSources) as Array<keyof ClientFormValues>).filter((field) => clientReviewableFields.has(field) && isFilledClientReviewValue(values[field]) && Boolean(clientReviewSources[field]?.trim())))];
   const reviewKeysBySection: Record<ClientFormSectionKey, Array<keyof ClientFormValues>> = {
     basic: reviewSourceKeys.filter((field) => clientFormSectionForField[field] === "basic"),
     profile: reviewSourceKeys.filter((field) => clientFormSectionForField[field] === "profile"),
@@ -774,7 +772,6 @@ export function ClientForm({ action, defaults, mode, locale = "ja", returnTo, su
       : ["phone", "employerPhone", "employerFax"].includes(field)
         ? formatJapanesePhone(event.target.value)
         : event.target.value;
-    clearClientSourceIfChanged(field, nextValue);
     setValues((current) => ({ ...current, [field]: nextValue }));
   };
   const onKeyDown = (event: KeyboardEvent<HTMLInputElement | HTMLSelectElement | HTMLTextAreaElement>) => {
