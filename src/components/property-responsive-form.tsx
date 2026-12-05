@@ -47,6 +47,19 @@ type PropertyResponsiveFormProps = {
   entryDraftKey?: string;
   /** Fields successfully confirmed by the document review redirect. */
   entryAppliedFields?: readonly string[];
+  /** Local-only sample review source. Never pass this for a normal or production entry. */
+  localSample?: {
+    sourceExcerpt: string;
+    roomNumber: string;
+  };
+};
+
+type LocalSampleRoomReview = {
+  sourceExcerpt: string;
+  roomNumber: string;
+  decision: "pending" | "filled" | "deferred";
+  applyRoomNumber: () => void;
+  deferRoomNumber: () => void;
 };
 
 const copy = {
@@ -86,6 +99,12 @@ const copy = {
     postalLookupUnavailable: "郵便番号データを利用できません。詳細住所を確認してください。",
     postalLookupInvalid: "郵便番号は7桁で入力してください。",
     filledCount: (filled: number, total: number) => `入力済み ${filled}/${total} 項目`,
+    localSampleSource: "原件摘録（ローカル合成）",
+    localSampleApply: (room: string) => `部屋番号 ${room} を反映`,
+    localSampleDefer: "部屋番号は空欄のまま確認",
+    localSamplePending: "原件摘録を確認してください。部屋番号は補填または未確認のまま進められます。",
+    localSampleFilled: "原件摘録を確認し、部屋番号を反映しました。入力欄は引き続き編集できます。",
+    localSampleDeferred: "部屋番号は未確認のまま、他の基本情報を確認しました。入力欄は引き続き編集できます。",
   },
   zh: {
     basic: "基本信息",
@@ -123,6 +142,12 @@ const copy = {
     postalLookupUnavailable: "邮编数据暂不可用，请确认详细地址。",
     postalLookupInvalid: "请输入7位邮编。",
     filledCount: (filled: number, total: number) => `已填 ${filled}/${total} 项`,
+    localSampleSource: "原件摘录（本地合成）",
+    localSampleApply: (room: string) => `填入房号 ${room}`,
+    localSampleDefer: "房号留空，确认其他信息",
+    localSamplePending: "请确认原件摘录。房号可以补填，也可以保持未确认并继续。",
+    localSampleFilled: "已确认原件摘录并填入房号。输入框仍可继续编辑。",
+    localSampleDeferred: "房号保持未确认，其他基本信息已确认。输入框仍可继续编辑。",
   },
   ko: {
     basic: "기본 정보",
@@ -160,6 +185,12 @@ const copy = {
     postalLookupUnavailable: "우편번호 데이터를 사용할 수 없습니다. 상세 주소를 확인해 주세요.",
     postalLookupInvalid: "우편번호 7자리를 입력해 주세요.",
     filledCount: (filled: number, total: number) => `입력 ${filled}/${total}개`,
+    localSampleSource: "원문 발췌（로컬 합성）",
+    localSampleApply: (room: string) => `호수 ${room} 반영`,
+    localSampleDefer: "호수를 비워 둔 채 확인",
+    localSamplePending: "원문 발췌를 확인해 주세요. 호수를 입력하거나 미확인으로 진행할 수 있습니다.",
+    localSampleFilled: "원문 발췌를 확인하고 호수를 반영했습니다. 입력란은 계속 수정할 수 있습니다.",
+    localSampleDeferred: "호수는 미확인으로 두고 다른 기본 정보를 확인했습니다. 입력란은 계속 수정할 수 있습니다.",
   },
 } as const;
 
@@ -202,6 +233,7 @@ function PropertyBusinessSection({
   onBusinessChange,
   onLegacyChange,
   beforeFields,
+  localSampleRoomReview,
   legacyErrors,
 }: {
   group: PropertyBusinessGroup;
@@ -213,6 +245,7 @@ function PropertyBusinessSection({
   onBusinessChange: (key: string, value: string) => void;
   onLegacyChange: (key: "name" | "roomNumber" | "address" | "sizeSqm", value: string) => void;
   beforeFields?: ReactNode;
+  localSampleRoomReview?: LocalSampleRoomReview;
   legacyErrors?: Partial<Record<"name" | "roomNumber" | "address" | "sizeSqm", string>>;
 }) {
   const [expanded, setExpanded] = useState(initialExpanded);
@@ -236,6 +269,19 @@ function PropertyBusinessSection({
     const updateDetail = (next: string) => onBusinessChange(propertyBusinessFieldDetailKey(field), next);
     const controlWidth = semantics.unit === "%" ? "w-full max-w-xs" : semantics.unit ? "w-full max-w-sm" : effectiveKind === "textarea" ? "w-full max-w-2xl" : "w-full max-w-lg";
     const detail = semantics.detailLabel ? <div className="mt-4 w-full max-w-lg space-y-2"><label htmlFor={`${id}-detail`} className="block text-xs font-medium text-slate-600">{semantics.detailLabel}</label><input id={`${id}-detail`} name={`businessFields.${propertyBusinessFieldDetailKey(field)}`} value={detailValue} onChange={(event) => updateDetail(event.target.value)} className={inputClass} /></div> : null;
+    const roomReview = field.legacyKey === "roomNumber" && localSampleRoomReview ? (
+      <div className="mt-3 w-full max-w-lg rounded-lg border border-amber-200 bg-amber-50 px-3 py-3" data-testid="local-sample-room-review">
+        <p className="text-xs font-bold uppercase tracking-wide text-amber-900">{copy[locale].localSampleSource}</p>
+        <p className="mt-1 text-sm font-semibold text-slate-900">{localSampleRoomReview.sourceExcerpt}</p>
+        <p className="mt-2 text-xs text-slate-700">
+          {localSampleRoomReview.decision === "filled" ? copy[locale].localSampleFilled : localSampleRoomReview.decision === "deferred" ? copy[locale].localSampleDeferred : copy[locale].localSamplePending}
+        </p>
+        <div className="mt-3 flex flex-wrap gap-2">
+          <button type="button" onClick={localSampleRoomReview.applyRoomNumber} className="min-h-10 rounded-md bg-slate-950 px-3 py-2 text-xs font-bold text-white hover:bg-slate-800" data-testid="local-sample-apply-room">{copy[locale].localSampleApply(localSampleRoomReview.roomNumber)}</button>
+          <button type="button" onClick={localSampleRoomReview.deferRoomNumber} className="min-h-10 rounded-md border border-slate-300 bg-white px-3 py-2 text-xs font-bold text-slate-800 hover:bg-slate-50" data-testid="local-sample-defer-room">{copy[locale].localSampleDefer}</button>
+        </div>
+      </div>
+    ) : null;
     const detailOptionIndex = effectiveKind === "multi" && semantics.detailLabel ? (semantics.options ?? []).findIndex((option) => option.includes("その他")) : -1;
     const fieldClassName = effectiveKind === "textarea" || effectiveKind === "multi" ? "min-w-0 space-y-0 md:col-span-2" : "min-w-0 space-y-0";
     return (
@@ -270,6 +316,7 @@ function PropertyBusinessSection({
           )}
           {effectiveKind !== "multi" || detailOptionIndex < 0 ? detail : null}
           {field.legacyKey && legacyErrors?.[field.legacyKey] ? <p id={`${id}-error`} className="text-xs font-semibold text-rose-700">{legacyErrors[field.legacyKey]}</p> : null}
+          {roomReview}
         </div>
     );
   };
@@ -304,7 +351,7 @@ const initialState: PropertyFormActionState = { status: "idle", fieldErrors: {},
   notes: "",
 } };
 
-export function PropertyResponsiveForm({ action, locale, initialValues, initialBusinessFields = {}, returnTo, propertyId, onCreated, onSaved, onCancel, formId, hideActions = false, onPendingChange, onSubmitStart, entryUpload = false, entryDraftKey, entryAppliedFields = [] }: PropertyResponsiveFormProps) {
+export function PropertyResponsiveForm({ action, locale, initialValues, initialBusinessFields = {}, returnTo, propertyId, onCreated, onSaved, onCancel, formId, hideActions = false, onPendingChange, onSubmitStart, entryUpload = false, entryDraftKey, entryAppliedFields = [], localSample }: PropertyResponsiveFormProps) {
   const text = copy[locale];
   const { values, setValues, hydrated } = useEntryDraft({ storageKey: entryDraftKey, serverValues: initialValues, appliedFields: entryAppliedFields });
   const embeddedBusinessFields = (initialValues as PropertyFormValues & { businessFields?: Record<string, string> }).businessFields ?? {};
@@ -312,6 +359,7 @@ export function PropertyResponsiveForm({ action, locale, initialValues, initialB
   const [entryFiles, setEntryFiles] = useState<File[]>([]);
   const [entryIntentId] = useState(() => createEntryIntentId());
   const [entryReadFileKeys, setEntryReadFileKeys] = useState<string[]>([]);
+  const [localSampleRoomDecision, setLocalSampleRoomDecision] = useState<LocalSampleRoomReview["decision"]>(localSample ? "pending" : "deferred");
   const formRef = useRef<HTMLFormElement>(null);
   const entryFilesRef = useRef<File[]>([]);
   const entryReadFileKeysRef = useRef<string[]>([]);
@@ -401,6 +449,7 @@ export function PropertyResponsiveForm({ action, locale, initialValues, initialB
     setValues((current) => ({ ...current, [field]: field === "postalCode" ? formatJapanesePostalCode(value) : value }));
   };
   const updateLegacyValue = (field: "name" | "roomNumber" | "address" | "sizeSqm", value: string) => {
+    if (field === "roomNumber" && localSample) setLocalSampleRoomDecision("pending");
     updateValue(field, value);
     const mappedField = PROPERTY_BUSINESS_FIELDS.find((candidate) => candidate.legacyKey === field);
     if (mappedField) setBusinessFields((current) => ({ ...current, [mappedField.key]: value }));
@@ -477,6 +526,19 @@ export function PropertyResponsiveForm({ action, locale, initialValues, initialB
     const field = String((event.target as HTMLInputElement).name) as keyof PropertyFormValues;
     if (propertyEntryFieldKeys.has(field)) openSectionForField(field);
   };
+  const localSampleRoomReview: LocalSampleRoomReview | undefined = localSample ? {
+    sourceExcerpt: localSample.sourceExcerpt,
+    roomNumber: localSample.roomNumber,
+    decision: localSampleRoomDecision,
+    applyRoomNumber: () => {
+      updateLegacyValue("roomNumber", localSample.roomNumber);
+      setLocalSampleRoomDecision("filled");
+    },
+    deferRoomNumber: () => {
+      updateLegacyValue("roomNumber", "");
+      setLocalSampleRoomDecision("deferred");
+    },
+  } : undefined;
 
   return (
     <form ref={formRef} id={formId} action={formAction} onSubmit={handleSubmit} onInvalidCapture={handleInvalid} noValidate className="space-y-3">
@@ -535,7 +597,7 @@ export function PropertyResponsiveForm({ action, locale, initialValues, initialB
               <div className="min-w-0 space-y-0"><label htmlFor="property-usage" className="block text-sm font-semibold text-slate-700">{text.usage}</label><div className="mt-2"><input {...fieldProps("usage", "property-usage")} className={inputClass} /></div></div>
             </div>
           ) : null;
-          return <PropertyBusinessSection key={group.id} group={group} fields={fields} values={businessFields} legacy={{ name: values.name, roomNumber: values.roomNumber, address: values.address, sizeSqm: values.sizeSqm }} locale={locale} initialExpanded={index === 0 || hasValue} beforeFields={basicCompatibility} legacyErrors={{ name: fieldError("name"), roomNumber: fieldError("roomNumber"), address: fieldError("address"), sizeSqm: fieldError("sizeSqm") }} onBusinessChange={(key, value) => setBusinessFields((current) => ({ ...current, [key]: value }))} onLegacyChange={updateLegacyValue} />;
+          return <PropertyBusinessSection key={group.id} group={group} fields={fields} values={businessFields} legacy={{ name: values.name, roomNumber: values.roomNumber, address: values.address, sizeSqm: values.sizeSqm }} locale={locale} initialExpanded={index === 0 || hasValue} beforeFields={basicCompatibility} localSampleRoomReview={localSampleRoomReview} legacyErrors={{ name: fieldError("name"), roomNumber: fieldError("roomNumber"), address: fieldError("address"), sizeSqm: fieldError("sizeSqm") }} onBusinessChange={(key, value) => setBusinessFields((current) => ({ ...current, [key]: value }))} onLegacyChange={updateLegacyValue} />;
         })}
       </section>
 

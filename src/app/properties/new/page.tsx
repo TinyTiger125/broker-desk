@@ -2,15 +2,17 @@ import { type PropertyFormValues } from "@/app/actions";
 import { createPropertyEntryAction } from "@/app/entry-actions";
 import { PropertyResponsiveForm } from "@/components/property-responsive-form";
 import { HelpHint } from "@/components/help-hint";
+import Link from "next/link";
 import { normalizeImportCenterObjectReturnTo } from "@/lib/import-center-return";
 import { getLocale } from "@/lib/locale";
+import { isDemoAuthEnabled } from "@/lib/auth-mode";
 import { requireTenantSession } from "@/lib/tenant-session";
 import { emptyPropertyBusinessFields } from "@/lib/property-business-field-catalog";
 
 export const dynamic = "force-dynamic";
 
 type NewPropertyPageProps = {
-  searchParams?: Promise<{ returnTo?: string; from?: string }>;
+  searchParams?: Promise<{ returnTo?: string; from?: string; sample?: string }>;
 };
 
 const copy = {
@@ -18,16 +20,19 @@ const copy = {
     title: "物件を追加",
     desc: "資料をアップロードすると、判読できて不一致のない既存項目は正式な物件記録へ自動保存されます。必須項目が不足する場合は補完後に保存でき、保存後も編集・再確認できます。",
     save: "保存",
+    localSample: "ローカルサンプルを開く（部屋番号305）",
   },
   zh: {
     title: "新增物件",
     desc: "上传资料后，清晰且无冲突的现有字段会自动写入正式物件记录；缺少必填项时请补充后保存，保存后仍可编辑和复核。",
     save: "保存",
+    localSample: "打开本地合成样例（房号305）",
   },
   ko: {
     title: "매물 추가",
     desc: "자료를 업로드하면 명확하고 불일치가 없는 기존 항목은 정식 매물 기록에 자동 저장됩니다. 필수 항목이 없으면 보완 후 저장할 수 있으며, 저장 후에도 수정하고 다시 확인할 수 있습니다.",
     save: "저장",
+    localSample: "로컬 합성 샘플 열기（호수 305）",
   },
 } as const;
 
@@ -94,9 +99,38 @@ export default async function NewPropertyPage({ searchParams }: NewPropertyPageP
     requireTenantSession({ permission: "record.update" }),
   ]);
   const params = (await searchParams) ?? {};
+  const localSampleEnabled = isDemoAuthEnabled() && params.sample === "c3-1205";
   const legacyReturnTo = params.from === "entry" ? "/import-center" : undefined;
   const returnTo = normalizeReturnTo(params.returnTo ?? legacyReturnTo);
   const text = copy[locale];
+  const sampleValues: PropertyFormValues = localSampleEnabled ? {
+    ...emptyValues,
+    name: "C3 LOCAL SAMPLE 1205",
+    area: "千代田区（ローカル合成）",
+    address: "東京都千代田区（ローカル合成）",
+    furigana: "C3ローカルサンプル",
+    postalCode: "100-0001",
+    usage: "居住用（ローカル合成）",
+  } : emptyValues;
+  const sampleBusinessFields = emptyPropertyBusinessFields();
+  if (localSampleEnabled) {
+    Object.assign(sampleBusinessFields, {
+      c3_002: "A棟（ローカル合成）",
+      c3_003: "3階",
+      c3_006: "地番（ローカル合成）",
+      c3_007: "鉄筋コンクリート造（ローカル合成）",
+      c3_008: "10",
+      c3_010: "1234.56",
+      c3_011: "2020年（ローカル合成）",
+      c3_012: "専有部分（ローカル合成）",
+      c3_013: "3階（ローカル合成）",
+      c3_014: "住戸（ローカル合成）",
+      c3_015: "南向き（ローカル合成）",
+      c3_016: "62.30",
+      c3_017: "61.80",
+      c3_018: "有",
+    });
+  }
 
   return (
     <div className="mx-auto max-w-5xl space-y-6 pb-12">
@@ -104,9 +138,12 @@ export default async function NewPropertyPage({ searchParams }: NewPropertyPageP
         <div>
           <div className="flex items-center gap-2"><h1 className="text-3xl font-bold tracking-tight text-slate-950">{text.title}</h1><HelpHint id="property-new-help" label={text.title} size="md">{text.desc}</HelpHint></div>
         </div>
-        <div className="flex flex-wrap items-center gap-2"><button type="submit" form="property-new-form" className="rounded-lg bg-slate-950 px-3 py-2 text-sm font-bold text-white hover:bg-slate-800">{text.save}</button></div>
+        <div className="flex flex-wrap items-center gap-2">
+          {isDemoAuthEnabled() ? <Link href="/properties/new?sample=c3-1205" className="rounded-lg border border-amber-300 bg-amber-50 px-3 py-2 text-sm font-bold text-amber-950 hover:bg-amber-100">{text.localSample}</Link> : null}
+          <button type="submit" form="property-new-form" className="rounded-lg bg-slate-950 px-3 py-2 text-sm font-bold text-white hover:bg-slate-800">{text.save}</button>
+        </div>
       </header>
-      <PropertyResponsiveForm action={createPropertyEntryAction} locale={locale} initialValues={emptyValues} initialBusinessFields={emptyPropertyBusinessFields()} returnTo={returnTo} formId="property-new-form" entryUpload />
+      <PropertyResponsiveForm action={createPropertyEntryAction} locale={locale} initialValues={sampleValues} initialBusinessFields={sampleBusinessFields} returnTo={returnTo} formId="property-new-form" entryUpload localSample={localSampleEnabled ? { sourceExcerpt: "原件摘录（ローカル合成）：部屋番号 305", roomNumber: "305" } : undefined} />
     </div>
   );
 }
