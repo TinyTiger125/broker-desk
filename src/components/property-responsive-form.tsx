@@ -49,17 +49,19 @@ type PropertyResponsiveFormProps = {
   entryAppliedFields?: readonly string[];
   /** Local-only sample review source. Never pass this for a normal or production entry. */
   localSample?: {
-    sourceExcerpt: string;
-    roomNumber: string;
+    storageKey: string;
+    reviews: Record<string, {
+      excerpt: string;
+      source: string;
+    }>;
   };
 };
 
-type LocalSampleRoomReview = {
-  sourceExcerpt: string;
-  roomNumber: string;
-  decision: "pending" | "filled" | "deferred";
-  applyRoomNumber: () => void;
-  deferRoomNumber: () => void;
+type LocalSampleReview = {
+  excerpt: string;
+  source: string;
+  reviewed: boolean;
+  onConfirm: () => void;
 };
 
 const copy = {
@@ -99,12 +101,10 @@ const copy = {
     postalLookupUnavailable: "郵便番号データを利用できません。詳細住所を確認してください。",
     postalLookupInvalid: "郵便番号は7桁で入力してください。",
     filledCount: (filled: number, total: number) => `入力済み ${filled}/${total} 項目`,
-    localSampleSource: "原件摘録（ローカル合成）",
-    localSampleApply: (room: string) => `部屋番号 ${room} を反映`,
-    localSampleDefer: "部屋番号は空欄のまま確認",
-    localSamplePending: "原件摘録を確認してください。部屋番号は補填または未確認のまま進められます。",
-    localSampleFilled: "原件摘録を確認し、部屋番号を反映しました。入力欄は引き続き編集できます。",
-    localSampleDeferred: "部屋番号は未確認のまま、他の基本情報を確認しました。入力欄は引き続き編集できます。",
+    localSampleViewSource: "原文を確認",
+    localSampleConfirm: "この値を確認済みにする",
+    localSampleReviewed: "確認済み",
+    localSampleSummary: (filled: number, total: number, reviewed: number) => `入力済み ${filled}/${total}・確認済み ${reviewed}/${total}（残り${Math.max(total - reviewed, 0)}）`,
   },
   zh: {
     basic: "基本信息",
@@ -142,12 +142,10 @@ const copy = {
     postalLookupUnavailable: "邮编数据暂不可用，请确认详细地址。",
     postalLookupInvalid: "请输入7位邮编。",
     filledCount: (filled: number, total: number) => `已填 ${filled}/${total} 项`,
-    localSampleSource: "原件摘录（本地合成）",
-    localSampleApply: (room: string) => `填入房号 ${room}`,
-    localSampleDefer: "房号留空，确认其他信息",
-    localSamplePending: "请确认原件摘录。房号可以补填，也可以保持未确认并继续。",
-    localSampleFilled: "已确认原件摘录并填入房号。输入框仍可继续编辑。",
-    localSampleDeferred: "房号保持未确认，其他基本信息已确认。输入框仍可继续编辑。",
+    localSampleViewSource: "查看原文",
+    localSampleConfirm: "确认此值",
+    localSampleReviewed: "已核对",
+    localSampleSummary: (filled: number, total: number, reviewed: number) => `已填 ${filled}/${total}・已核对 ${reviewed}/${total}（剩余${Math.max(total - reviewed, 0)}）`,
   },
   ko: {
     basic: "기본 정보",
@@ -185,12 +183,10 @@ const copy = {
     postalLookupUnavailable: "우편번호 데이터를 사용할 수 없습니다. 상세 주소를 확인해 주세요.",
     postalLookupInvalid: "우편번호 7자리를 입력해 주세요.",
     filledCount: (filled: number, total: number) => `입력 ${filled}/${total}개`,
-    localSampleSource: "원문 발췌（로컬 합성）",
-    localSampleApply: (room: string) => `호수 ${room} 반영`,
-    localSampleDefer: "호수를 비워 둔 채 확인",
-    localSamplePending: "원문 발췌를 확인해 주세요. 호수를 입력하거나 미확인으로 진행할 수 있습니다.",
-    localSampleFilled: "원문 발췌를 확인하고 호수를 반영했습니다. 입력란은 계속 수정할 수 있습니다.",
-    localSampleDeferred: "호수는 미확인으로 두고 다른 기본 정보를 확인했습니다. 입력란은 계속 수정할 수 있습니다.",
+    localSampleViewSource: "원문 확인",
+    localSampleConfirm: "이 값 확인",
+    localSampleReviewed: "확인됨",
+    localSampleSummary: (filled: number, total: number, reviewed: number) => `입력 ${filled}/${total}·확인 ${reviewed}/${total}（남은 항목 ${Math.max(total - reviewed, 0)}）`,
   },
 } as const;
 
@@ -218,6 +214,26 @@ function isFilledValue(value: string): boolean {
   return true;
 }
 
+function LocalSampleReviewControl({ locale, excerpt, source, reviewed, onConfirm, children }: LocalSampleReview & { locale: Locale; children: ReactNode }) {
+  const [sourceVisible, setSourceVisible] = useState(false);
+  const text = copy[locale];
+  return (
+    <div className="mt-2 grid min-w-0 grid-cols-[minmax(0,1fr)_auto] items-start gap-x-2 gap-y-1 text-xs" data-testid="local-sample-field-review">
+      <div className="min-w-0">{children}</div>
+      <div className="flex shrink-0 items-start gap-1">
+        {reviewed ? <span className="inline-block min-h-8 min-w-8" aria-hidden="true" /> : <button type="button" aria-label={text.localSampleConfirm} title={text.localSampleConfirm} className="inline-flex min-h-8 min-w-8 items-center justify-center rounded-md border border-emerald-300 bg-emerald-50 px-1 font-black text-emerald-800 hover:bg-emerald-100" onClick={onConfirm}>✓</button>}
+        <button type="button" className="min-h-8 rounded-md border border-slate-300 bg-white px-2 py-1 font-semibold text-slate-700 hover:bg-slate-50" aria-expanded={sourceVisible} onClick={() => setSourceVisible((current) => !current)}>{text.localSampleViewSource}</button>
+      </div>
+      {sourceVisible ? (
+        <div className="col-span-2 rounded-md border border-blue-200 bg-blue-50 px-2.5 py-2 text-slate-800">
+          <p className="font-semibold">{excerpt}</p>
+          <p className="mt-0.5 text-slate-600">{source}</p>
+        </div>
+      ) : null}
+    </div>
+  );
+}
+
 const propertyEntryFieldKeys = new Set<keyof PropertyFormValues>([
   "name", "area", "address", "furigana", "roomNumber", "postalCode", "usage",
   "listingPrice", "listingRent", "listingCommonFee", "managementFee", "repairFee", "sizeSqm", "notes",
@@ -233,7 +249,8 @@ function PropertyBusinessSection({
   onBusinessChange,
   onLegacyChange,
   beforeFields,
-  localSampleRoomReview,
+  localSampleReviews,
+  localSampleSummary,
   legacyErrors,
 }: {
   group: PropertyBusinessGroup;
@@ -245,7 +262,8 @@ function PropertyBusinessSection({
   onBusinessChange: (key: string, value: string) => void;
   onLegacyChange: (key: "name" | "roomNumber" | "address" | "sizeSqm", value: string) => void;
   beforeFields?: ReactNode;
-  localSampleRoomReview?: LocalSampleRoomReview;
+  localSampleReviews?: Record<string, LocalSampleReview>;
+  localSampleSummary?: { filled: number; total: number; reviewed: number };
   legacyErrors?: Partial<Record<"name" | "roomNumber" | "address" | "sizeSqm", string>>;
 }) {
   const [expanded, setExpanded] = useState(initialExpanded);
@@ -269,54 +287,44 @@ function PropertyBusinessSection({
     const updateDetail = (next: string) => onBusinessChange(propertyBusinessFieldDetailKey(field), next);
     const controlWidth = semantics.unit === "%" ? "w-full max-w-xs" : semantics.unit ? "w-full max-w-sm" : effectiveKind === "textarea" ? "w-full max-w-2xl" : "w-full max-w-lg";
     const detail = semantics.detailLabel ? <div className="mt-4 w-full max-w-lg space-y-2"><label htmlFor={`${id}-detail`} className="block text-xs font-medium text-slate-600">{semantics.detailLabel}</label><input id={`${id}-detail`} name={`businessFields.${propertyBusinessFieldDetailKey(field)}`} value={detailValue} onChange={(event) => updateDetail(event.target.value)} className={inputClass} /></div> : null;
-    const roomReview = field.legacyKey === "roomNumber" && localSampleRoomReview ? (
-      <div className="mt-3 w-full max-w-lg rounded-lg border border-amber-200 bg-amber-50 px-3 py-3" data-testid="local-sample-room-review">
-        <p className="text-xs font-bold uppercase tracking-wide text-amber-900">{copy[locale].localSampleSource}</p>
-        <p className="mt-1 text-sm font-semibold text-slate-900">{localSampleRoomReview.sourceExcerpt}</p>
-        <p className="mt-2 text-xs text-slate-700">
-          {localSampleRoomReview.decision === "filled" ? copy[locale].localSampleFilled : localSampleRoomReview.decision === "deferred" ? copy[locale].localSampleDeferred : copy[locale].localSamplePending}
-        </p>
-        <div className="mt-3 flex flex-wrap gap-2">
-          <button type="button" onClick={localSampleRoomReview.applyRoomNumber} className="min-h-10 rounded-md bg-slate-950 px-3 py-2 text-xs font-bold text-white hover:bg-slate-800" data-testid="local-sample-apply-room">{copy[locale].localSampleApply(localSampleRoomReview.roomNumber)}</button>
-          <button type="button" onClick={localSampleRoomReview.deferRoomNumber} className="min-h-10 rounded-md border border-slate-300 bg-white px-3 py-2 text-xs font-bold text-slate-800 hover:bg-slate-50" data-testid="local-sample-defer-room">{copy[locale].localSampleDefer}</button>
-        </div>
-      </div>
-    ) : null;
+    const sampleReviewKey = field.legacyKey ?? field.key;
+    const fieldReview = localSampleReviews?.[sampleReviewKey];
     const detailOptionIndex = effectiveKind === "multi" && semantics.detailLabel ? (semantics.options ?? []).findIndex((option) => option.includes("その他")) : -1;
     const fieldClassName = effectiveKind === "textarea" || effectiveKind === "multi" ? "min-w-0 space-y-0 md:col-span-2" : "min-w-0 space-y-0";
+    const controlMargin = fieldReview ? "" : "mt-2";
+    const control = effectiveKind === "multi" ? (
+      <fieldset id={id} aria-labelledby={`${id}-label`} className={`${controlMargin} grid w-full max-w-4xl items-start gap-x-4 gap-y-1 overflow-x-hidden rounded-lg border border-slate-300 bg-white p-2 sm:grid-cols-2`}>
+        <legend id={`${id}-legend`} className="sr-only" style={{ display: "block", width: "1px", height: "1px", overflow: "hidden", position: "absolute" }}>{label}</legend>
+        {(semantics.options ?? []).map((option, optionIndex) => {
+          const checked = parseMultiValue(value).includes(option);
+          const optionControl = <label className="flex min-h-9 items-center gap-2 text-sm text-slate-800"><input type="checkbox" name={`${fieldName}[]`} value={option} checked={checked} onChange={(event) => { const current = new Set(parseMultiValue(value)); if (event.target.checked) current.add(option); else current.delete(option); onChange(JSON.stringify([...current])); }} className="h-4 w-4 accent-[#0046ad]" />{option}</label>;
+          if (optionIndex === detailOptionIndex) return <div key={option} className={`self-start space-y-0 ${optionIndex % 2 === 0 ? "sm:col-start-1" : "sm:col-start-2"}`}>{optionControl}{detail}</div>;
+          return <div key={option} className="self-start">{optionControl}</div>;
+        })}
+      </fieldset>
+    ) : effectiveKind === "select" ? (
+      <div className={`${controlMargin} ${controlWidth}`}>
+        <select id={id} name={fieldName} value={value} onChange={(event) => onChange(event.target.value)} className={`${inputClass} block w-full`}>
+          <option value="">{empty}</option>
+          {(semantics.options ?? []).map((option) => <option key={option} value={option}>{option === "有" ? yes : option === "無" ? no : option}</option>)}
+        </select>
+      </div>
+    ) : effectiveKind === "textarea" ? (
+      <div className={`${controlMargin} ${controlWidth}`}>
+        <textarea id={id} name={fieldName} value={value} onChange={(event) => onChange(event.target.value)} rows={2} className={`${inputClass} block w-full resize-y`} />
+      </div>
+    ) : (
+      <div className={`${controlMargin} flex items-center rounded-lg border border-slate-300 bg-white focus-within:border-[#0046ad] focus-within:ring-2 focus-within:ring-blue-100 ${controlWidth}`}>
+        <input id={id} name={fieldName} type={effectiveKind === "number" ? "number" : "text"} inputMode={effectiveKind === "number" ? "decimal" : undefined} step={effectiveKind === "number" ? "any" : undefined} value={value} onChange={(event) => onChange(event.target.value)} required={field.legacyKey === "name"} aria-required={field.legacyKey === "name" || undefined} className="min-h-11 min-w-0 flex-1 rounded-lg border-0 bg-transparent px-3 py-2.5 text-base text-slate-900 outline-none sm:text-sm" />
+        {semantics.unit ? <span className="pr-3 text-xs font-semibold text-slate-500">{semantics.unit}</span> : null}
+      </div>
+    );
     return (
         <div key={`${field.sourceRow}-${field.key}`} className={fieldClassName}>
           <label id={`${id}-label`} htmlFor={id} className="block text-sm font-semibold text-slate-700">{label}</label>
-          {effectiveKind === "multi" ? (
-            <fieldset id={id} aria-labelledby={`${id}-label`} className="mt-2 grid w-full max-w-4xl items-start gap-x-4 gap-y-1 overflow-x-hidden rounded-lg border border-slate-300 bg-white p-2 sm:grid-cols-2">
-              <legend id={`${id}-legend`} className="sr-only" style={{ display: "block", width: "1px", height: "1px", overflow: "hidden", position: "absolute" }}>{label}</legend>
-              {(semantics.options ?? []).map((option, optionIndex) => {
-                const checked = parseMultiValue(value).includes(option);
-                const optionControl = <label className="flex min-h-9 items-center gap-2 text-sm text-slate-800"><input type="checkbox" name={`${fieldName}[]`} value={option} checked={checked} onChange={(event) => { const current = new Set(parseMultiValue(value)); if (event.target.checked) current.add(option); else current.delete(option); onChange(JSON.stringify([...current])); }} className="h-4 w-4 accent-[#0046ad]" />{option}</label>;
-                if (optionIndex === detailOptionIndex) return <div key={option} className={`self-start space-y-0 ${optionIndex % 2 === 0 ? "sm:col-start-1" : "sm:col-start-2"}`}>{optionControl}{detail}</div>;
-                return <div key={option} className="self-start">{optionControl}</div>;
-              })}
-            </fieldset>
-          ) : effectiveKind === "select" ? (
-            <div className={`mt-2 ${controlWidth}`}>
-              <select id={id} name={fieldName} value={value} onChange={(event) => onChange(event.target.value)} className={`${inputClass} block w-full`}>
-                <option value="">{empty}</option>
-                {(semantics.options ?? []).map((option) => <option key={option} value={option}>{option === "有" ? yes : option === "無" ? no : option}</option>)}
-              </select>
-            </div>
-          ) : effectiveKind === "textarea" ? (
-            <div className={`mt-2 ${controlWidth}`}>
-              <textarea id={id} name={fieldName} value={value} onChange={(event) => onChange(event.target.value)} rows={2} className={`${inputClass} block w-full resize-y`} />
-            </div>
-          ) : (
-            <div className={`mt-2 flex items-center rounded-lg border border-slate-300 bg-white focus-within:border-[#0046ad] focus-within:ring-2 focus-within:ring-blue-100 ${controlWidth}`}>
-              <input id={id} name={fieldName} type={effectiveKind === "number" ? "number" : "text"} inputMode={effectiveKind === "number" ? "decimal" : undefined} step={effectiveKind === "number" ? "any" : undefined} value={value} onChange={(event) => onChange(event.target.value)} required={field.legacyKey === "name"} aria-required={field.legacyKey === "name" || undefined} className="min-h-11 min-w-0 flex-1 rounded-lg border-0 bg-transparent px-3 py-2.5 text-base text-slate-900 outline-none sm:text-sm" />
-              {semantics.unit ? <span className="pr-3 text-xs font-semibold text-slate-500">{semantics.unit}</span> : null}
-            </div>
-          )}
+          {fieldReview ? <LocalSampleReviewControl locale={locale} {...fieldReview}>{control}</LocalSampleReviewControl> : control}
           {effectiveKind !== "multi" || detailOptionIndex < 0 ? detail : null}
           {field.legacyKey && legacyErrors?.[field.legacyKey] ? <p id={`${id}-error`} className="text-xs font-semibold text-rose-700">{legacyErrors[field.legacyKey]}</p> : null}
-          {roomReview}
         </div>
     );
   };
@@ -324,7 +332,7 @@ function PropertyBusinessSection({
     <section aria-labelledby={headingId} className={`rounded-md ${expanded ? "border border-slate-300 bg-white p-3" : "bg-slate-100 px-3 py-2"}`}>
       <button type="button" aria-expanded={expanded} aria-controls={contentId} onClick={() => setExpanded((current) => !current)} className="group inline-flex min-h-7 min-w-0 cursor-pointer items-center justify-start gap-2 rounded-md text-left text-sm font-bold text-slate-950 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#0046ad]">
         <span aria-hidden="true" className="material-symbols-outlined shrink-0 text-[20px] text-slate-500">{expanded ? "expand_more" : "chevron_right"}</span>
-        <span id={headingId} role="heading" aria-level={2}>{group.label}<span className="ml-2 text-xs font-semibold text-slate-500">{copy[locale].filledCount(filledCount, fields.length)}</span></span>
+        <span id={headingId} role="heading" aria-level={2}>{group.label}<span className="ml-2 text-xs font-semibold text-slate-500">{localSampleSummary ? copy[locale].localSampleSummary(localSampleSummary.filled, localSampleSummary.total, localSampleSummary.reviewed) : copy[locale].filledCount(filledCount, fields.length)}</span></span>
       </button>
       <div id={contentId} aria-labelledby={headingId} className={expanded ? "mt-3" : "hidden"}>
         {beforeFields}
@@ -359,7 +367,8 @@ export function PropertyResponsiveForm({ action, locale, initialValues, initialB
   const [entryFiles, setEntryFiles] = useState<File[]>([]);
   const [entryIntentId] = useState(() => createEntryIntentId());
   const [entryReadFileKeys, setEntryReadFileKeys] = useState<string[]>([]);
-  const [localSampleRoomDecision, setLocalSampleRoomDecision] = useState<LocalSampleRoomReview["decision"]>(localSample ? "pending" : "deferred");
+  const [localSampleReviewed, setLocalSampleReviewed] = useState<Record<string, boolean>>({});
+  const [localSampleStateHydrated, setLocalSampleStateHydrated] = useState(!localSample);
   const formRef = useRef<HTMLFormElement>(null);
   const entryFilesRef = useRef<File[]>([]);
   const entryReadFileKeysRef = useRef<string[]>([]);
@@ -373,6 +382,31 @@ export function PropertyResponsiveForm({ action, locale, initialValues, initialB
     entryReadFileKeysRef.current = [];
     setEntryReadFileKeys([]);
   }, []);
+  useEffect(() => {
+    if (!localSample) {
+      setLocalSampleStateHydrated(true);
+      return;
+    }
+    try {
+      const raw = window.sessionStorage.getItem(`${localSample.storageKey}:state`);
+      if (raw) {
+        const parsed = JSON.parse(raw) as { businessFields?: Record<string, string>; reviewed?: Record<string, boolean> };
+        if (parsed.businessFields && typeof parsed.businessFields === "object") setBusinessFields((current) => ({ ...current, ...parsed.businessFields }));
+        if (parsed.reviewed && typeof parsed.reviewed === "object") setLocalSampleReviewed(Object.fromEntries(Object.entries(parsed.reviewed).filter((entry): entry is [string, boolean] => typeof entry[1] === "boolean")));
+      }
+    } catch {
+      // A local preview must remain usable when sessionStorage is unavailable.
+    }
+    setLocalSampleStateHydrated(true);
+  }, [localSample?.storageKey]);
+  useEffect(() => {
+    if (!localSample || !localSampleStateHydrated) return;
+    try {
+      window.sessionStorage.setItem(`${localSample.storageKey}:state`, JSON.stringify({ version: 1, businessFields, reviewed: localSampleReviewed }));
+    } catch {
+      // A local preview must remain usable when sessionStorage is unavailable.
+    }
+  }, [businessFields, localSample, localSampleReviewed, localSampleStateHydrated]);
   const applyPropertyReviewValue = useCallback((key: string, value: string) => {
     const legacyAliases: Record<string, keyof PropertyFormValues> = {
       "property.name": "name", "property.roomNumber": "roomNumber", "property.address": "address", "property.sizeSqm": "sizeSqm",
@@ -383,6 +417,7 @@ export function PropertyResponsiveForm({ action, locale, initialValues, initialB
       setValues((current) => ({ ...current, [legacyKey]: legacyKey === "postalCode" ? formatJapanesePostalCode(value) : value }));
       const mappedField = PROPERTY_BUSINESS_FIELDS.find((field) => field.legacyKey === legacyKey);
       if (mappedField) setBusinessFields((current) => ({ ...current, [mappedField.key]: value }));
+      if (localSample?.reviews[legacyKey]) setLocalSampleReviewed((current) => ({ ...current, [legacyKey]: false }));
       return true;
     }
     const businessField = PROPERTY_BUSINESS_FIELDS.find((field) => field.key === key);
@@ -392,8 +427,9 @@ export function PropertyResponsiveForm({ action, locale, initialValues, initialB
     } else {
       setBusinessFields((current) => ({ ...current, [businessField.key]: value }));
     }
+    if (localSample?.reviews[businessField.key]) setLocalSampleReviewed((current) => ({ ...current, [businessField.key]: false }));
     return true;
-  }, [setBusinessFields, setValues]);
+  }, [localSample, setBusinessFields, setValues]);
   const openSectionForField = useCallback((_field: keyof PropertyFormValues) => { void _field; }, []);
   const appliedFieldKey = entryAppliedFields.at(-1) ?? "";
   useEffect(() => {
@@ -447,12 +483,16 @@ export function PropertyResponsiveForm({ action, locale, initialValues, initialB
   const errorEntries = Object.entries(state.fieldErrors) as Array<[keyof PropertyFormValues, string]>;
   const updateValue = (field: keyof PropertyFormValues, value: string) => {
     setValues((current) => ({ ...current, [field]: field === "postalCode" ? formatJapanesePostalCode(value) : value }));
+    if (localSample?.reviews[field]) setLocalSampleReviewed((current) => ({ ...current, [field]: false }));
   };
   const updateLegacyValue = (field: "name" | "roomNumber" | "address" | "sizeSqm", value: string) => {
-    if (field === "roomNumber" && localSample) setLocalSampleRoomDecision("pending");
     updateValue(field, value);
     const mappedField = PROPERTY_BUSINESS_FIELDS.find((candidate) => candidate.legacyKey === field);
     if (mappedField) setBusinessFields((current) => ({ ...current, [mappedField.key]: value }));
+  };
+  const updateBusinessValue = (key: string, value: string) => {
+    setBusinessFields((current) => ({ ...current, [key]: value }));
+    if (localSample?.reviews[key]) setLocalSampleReviewed((current) => ({ ...current, [key]: false }));
   };
   const [postalLookupStatus, setPostalLookupStatus] = useState<"idle" | "loading" | "found" | "not_found" | "unavailable" | "invalid" | "error">("idle");
   const lookupPostalCode = useCallback(async (postalInput: string) => {
@@ -526,19 +566,18 @@ export function PropertyResponsiveForm({ action, locale, initialValues, initialB
     const field = String((event.target as HTMLInputElement).name) as keyof PropertyFormValues;
     if (propertyEntryFieldKeys.has(field)) openSectionForField(field);
   };
-  const localSampleRoomReview: LocalSampleRoomReview | undefined = localSample ? {
-    sourceExcerpt: localSample.sourceExcerpt,
-    roomNumber: localSample.roomNumber,
-    decision: localSampleRoomDecision,
-    applyRoomNumber: () => {
-      updateLegacyValue("roomNumber", localSample.roomNumber);
-      setLocalSampleRoomDecision("filled");
-    },
-    deferRoomNumber: () => {
-      updateLegacyValue("roomNumber", "");
-      setLocalSampleRoomDecision("deferred");
-    },
-  } : undefined;
+  const confirmLocalSampleField = (fieldKey: string) => setLocalSampleReviewed((current) => ({ ...current, [fieldKey]: true }));
+  const localSampleReviews: Record<string, LocalSampleReview> | undefined = localSample ? Object.fromEntries(Object.entries(localSample.reviews).map(([fieldKey, review]) => [fieldKey, { ...review, reviewed: localSampleReviewed[fieldKey] === true, onConfirm: () => confirmLocalSampleField(fieldKey) }])) : undefined;
+  const localSampleValue = (fieldKey: string) => fieldKey in values ? values[fieldKey as keyof PropertyFormValues] : businessFields[fieldKey] ?? "";
+  const localSampleSummary = localSample ? Object.keys(localSample.reviews).reduce((summary, fieldKey) => {
+    if (isFilledValue(localSampleValue(fieldKey))) summary.filled += 1;
+    if (localSampleReviewed[fieldKey] === true) summary.reviewed += 1;
+    return summary;
+  }, { filled: 0, reviewed: 0, total: Object.keys(localSample.reviews).length }) : undefined;
+  const renderLocalSampleReview = (fieldKey: string, children: ReactNode) => {
+    const review = localSampleReviews?.[fieldKey];
+    return review ? <LocalSampleReviewControl locale={locale} {...review}>{children}</LocalSampleReviewControl> : <div className="mt-2">{children}</div>;
+  };
 
   return (
     <form ref={formRef} id={formId} action={formAction} onSubmit={handleSubmit} onInvalidCapture={handleInvalid} noValidate className="space-y-3">
@@ -586,18 +625,20 @@ export function PropertyResponsiveForm({ action, locale, initialValues, initialB
               <div className="min-w-0 md:col-span-2"><p className="text-xs font-bold uppercase tracking-wide text-slate-500">{locale === "zh" ? "物件基本信息" : locale === "ko" ? "매물 기본 정보" : "物件の基本情報"}</p></div>
               <div className="min-w-0 space-y-0">
                 <label htmlFor="property-postalCode" className="block text-sm font-semibold text-slate-700">{text.postalCode}</label>
-                <div className="mt-2 grid grid-cols-[minmax(0,1fr)_auto] gap-2">
-                  <input {...fieldProps("postalCode", "property-postalCode")} onChange={(event) => { updateValue("postalCode", event.target.value); setPostalLookupStatus("idle"); }} onBlur={() => { if (values.postalCode && !isValidJapanesePostalCode(values.postalCode)) setPostalLookupStatus("invalid"); }} inputMode="numeric" autoComplete="postal-code" className={inputClass} />
-                  <button type="button" onClick={() => void lookupPostalCode(values.postalCode)} disabled={postalLookupStatus === "loading"} className="min-h-11 rounded-lg border border-slate-300 bg-white px-3 text-sm font-bold text-slate-700 hover:bg-slate-50 disabled:opacity-60">{text.postalSearch}</button>
-                </div>
-                {postalLookupStatus === "loading" ? <p role="status" className="text-xs font-semibold text-slate-600">{text.postalLookupLoading}</p> : postalLookupStatus === "found" ? <p role="status" className="text-xs font-semibold text-emerald-700">{text.postalLookup}</p> : postalLookupStatus === "not_found" ? <p role="status" className="text-xs font-semibold text-amber-700">{text.postalLookupNotFound}</p> : (postalLookupStatus === "unavailable" || postalLookupStatus === "error") ? <p role="alert" className="text-xs font-semibold text-amber-700">{text.postalLookupUnavailable}</p> : postalLookupStatus === "invalid" ? <p role="alert" className="text-xs font-semibold text-rose-700">{text.postalLookupInvalid}</p> : null}
+                {renderLocalSampleReview("postalCode", <>
+                  <div className="grid grid-cols-[minmax(0,1fr)_auto] gap-2">
+                    <input {...fieldProps("postalCode", "property-postalCode")} onChange={(event) => { updateValue("postalCode", event.target.value); setPostalLookupStatus("idle"); }} onBlur={() => { if (values.postalCode && !isValidJapanesePostalCode(values.postalCode)) setPostalLookupStatus("invalid"); }} inputMode="numeric" autoComplete="postal-code" className={inputClass} />
+                    <button type="button" onClick={() => void lookupPostalCode(values.postalCode)} disabled={postalLookupStatus === "loading"} className="min-h-11 rounded-lg border border-slate-300 bg-white px-3 text-sm font-bold text-slate-700 hover:bg-slate-50 disabled:opacity-60">{text.postalSearch}</button>
+                  </div>
+                  {postalLookupStatus === "loading" ? <p role="status" className="text-xs font-semibold text-slate-600">{text.postalLookupLoading}</p> : postalLookupStatus === "found" ? <p role="status" className="text-xs font-semibold text-emerald-700">{text.postalLookup}</p> : postalLookupStatus === "not_found" ? <p role="status" className="text-xs font-semibold text-amber-700">{text.postalLookupNotFound}</p> : (postalLookupStatus === "unavailable" || postalLookupStatus === "error") ? <p role="alert" className="text-xs font-semibold text-amber-700">{text.postalLookupUnavailable}</p> : postalLookupStatus === "invalid" ? <p role="alert" className="text-xs font-semibold text-rose-700">{text.postalLookupInvalid}</p> : null}
+                </>)}
               </div>
-              <div className="min-w-0 space-y-0"><label htmlFor="property-area" className="block text-sm font-semibold text-slate-700">{text.area}</label><div className="mt-2"><input {...fieldProps("area", "property-area")} className={inputClass} /></div></div>
-              <div className="min-w-0 space-y-0"><label htmlFor="property-furigana" className="block text-sm font-semibold text-slate-700">{text.furigana}</label><div className="mt-2"><input {...fieldProps("furigana", "property-furigana")} className={inputClass} /></div></div>
-              <div className="min-w-0 space-y-0"><label htmlFor="property-usage" className="block text-sm font-semibold text-slate-700">{text.usage}</label><div className="mt-2"><input {...fieldProps("usage", "property-usage")} className={inputClass} /></div></div>
+              <div className="min-w-0 space-y-0"><label htmlFor="property-area" className="block text-sm font-semibold text-slate-700">{text.area}</label>{renderLocalSampleReview("area", <input {...fieldProps("area", "property-area")} className={inputClass} />)}</div>
+              <div className="min-w-0 space-y-0"><label htmlFor="property-furigana" className="block text-sm font-semibold text-slate-700">{text.furigana}</label>{renderLocalSampleReview("furigana", <input {...fieldProps("furigana", "property-furigana")} className={inputClass} />)}</div>
+              <div className="min-w-0 space-y-0"><label htmlFor="property-usage" className="block text-sm font-semibold text-slate-700">{text.usage}</label>{renderLocalSampleReview("usage", <input {...fieldProps("usage", "property-usage")} className={inputClass} />)}</div>
             </div>
           ) : null;
-          return <PropertyBusinessSection key={group.id} group={group} fields={fields} values={businessFields} legacy={{ name: values.name, roomNumber: values.roomNumber, address: values.address, sizeSqm: values.sizeSqm }} locale={locale} initialExpanded={index === 0 || hasValue} beforeFields={basicCompatibility} localSampleRoomReview={localSampleRoomReview} legacyErrors={{ name: fieldError("name"), roomNumber: fieldError("roomNumber"), address: fieldError("address"), sizeSqm: fieldError("sizeSqm") }} onBusinessChange={(key, value) => setBusinessFields((current) => ({ ...current, [key]: value }))} onLegacyChange={updateLegacyValue} />;
+          return <PropertyBusinessSection key={group.id} group={group} fields={fields} values={businessFields} legacy={{ name: values.name, roomNumber: values.roomNumber, address: values.address, sizeSqm: values.sizeSqm }} locale={locale} initialExpanded={index === 0 || hasValue} beforeFields={basicCompatibility} localSampleReviews={index === 0 ? localSampleReviews : undefined} localSampleSummary={index === 0 ? localSampleSummary : undefined} legacyErrors={{ name: fieldError("name"), roomNumber: fieldError("roomNumber"), address: fieldError("address"), sizeSqm: fieldError("sizeSqm") }} onBusinessChange={updateBusinessValue} onLegacyChange={updateLegacyValue} />;
         })}
       </section>
 

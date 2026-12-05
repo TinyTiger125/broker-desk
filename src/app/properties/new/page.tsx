@@ -20,19 +20,19 @@ const copy = {
     title: "物件を追加",
     desc: "資料をアップロードすると、判読できて不一致のない既存項目は正式な物件記録へ自動保存されます。必須項目が不足する場合は補完後に保存でき、保存後も編集・再確認できます。",
     save: "保存",
-    localSample: "ローカルサンプルを開く（部屋番号305）",
+    localSample: "ローカルサンプルを開く（基本情報レビュー）",
   },
   zh: {
     title: "新增物件",
     desc: "上传资料后，清晰且无冲突的现有字段会自动写入正式物件记录；缺少必填项时请补充后保存，保存后仍可编辑和复核。",
     save: "保存",
-    localSample: "打开本地合成样例（房号305）",
+    localSample: "打开本地合成样例（基本信息复核）",
   },
   ko: {
     title: "매물 추가",
     desc: "자료를 업로드하면 명확하고 불일치가 없는 기존 항목은 정식 매물 기록에 자동 저장됩니다. 필수 항목이 없으면 보완 후 저장할 수 있으며, 저장 후에도 수정하고 다시 확인할 수 있습니다.",
     save: "저장",
-    localSample: "로컬 합성 샘플 열기（호수 305）",
+    localSample: "로컬 합성 샘플 열기（기본 정보 검토）",
   },
 } as const;
 
@@ -143,7 +143,29 @@ export default async function NewPropertyPage({ searchParams }: NewPropertyPageP
           <button type="submit" form="property-new-form" className="rounded-lg bg-slate-950 px-3 py-2 text-sm font-bold text-white hover:bg-slate-800">{text.save}</button>
         </div>
       </header>
-      <PropertyResponsiveForm action={createPropertyEntryAction} locale={locale} initialValues={sampleValues} initialBusinessFields={sampleBusinessFields} returnTo={returnTo} formId="property-new-form" entryUpload localSample={localSampleEnabled ? { sourceExcerpt: "原件摘录（ローカル合成）：部屋番号 305", roomNumber: "305" } : undefined} />
+      <PropertyResponsiveForm
+        action={createPropertyEntryAction}
+        locale={locale}
+        initialValues={sampleValues}
+        initialBusinessFields={sampleBusinessFields}
+        returnTo={returnTo}
+        formId="property-new-form"
+        entryUpload
+        entryDraftKey={localSampleEnabled ? "broker-desk:local-sample:c3-1205:v2:values" : undefined}
+        localSample={localSampleEnabled ? {
+          storageKey: "broker-desk:local-sample:c3-1205:v2",
+          reviews: {
+            postalCode: { excerpt: "郵便番号：100-0001", source: "合成重要事項説明書 p.1" },
+            area: { excerpt: "エリア：千代田区（ローカル合成）", source: "合成重要事項説明書 p.1" },
+            furigana: { excerpt: "物件名かな：C3ローカルサンプル", source: "合成重要事項説明書 p.1" },
+            usage: { excerpt: "用途：居住用（ローカル合成）", source: "合成重要事項説明書 p.1" },
+            name: { excerpt: "物件名：C3 LOCAL SAMPLE 1205", source: "合成重要事項説明書 p.1" },
+            c3_002: { excerpt: "棟：A棟（ローカル合成）", source: "合成重要事項説明書 p.2" },
+            c3_003: { excerpt: "階：3階", source: "合成重要事項説明書 p.2" },
+            address: { excerpt: "住居表示：東京都千代田区（ローカル合成）", source: "合成重要事項説明書 p.1" },
+          },
+        } : undefined}
+      />
     </div>
   );
 }
