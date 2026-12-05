@@ -151,19 +151,10 @@ export default async function NewPropertyPage({ searchParams }: NewPropertyPageP
         returnTo={returnTo}
         formId="property-new-form"
         entryUpload
-        entryDraftKey={localSampleEnabled ? "broker-desk:local-sample:c3-1205:v3:values" : undefined}
+        entryDraftKey={localSampleEnabled ? "broker-desk:local-sample:c3-1205:v4:values" : undefined}
         localSample={localSampleEnabled ? {
-          storageKey: "broker-desk:local-sample:c3-1205:v3",
-          reviews: {
-            postalCode: { excerpt: "郵便番号：100-0001", source: "合成重要事項説明書 p.1" },
-            area: { excerpt: "エリア：千代田区（ローカル合成）", source: "合成重要事項説明書 p.1" },
-            furigana: { excerpt: "物件名かな：C3ローカルサンプル", source: "合成重要事項説明書 p.1" },
-            usage: { excerpt: "用途：居住用（ローカル合成）", source: "合成重要事項説明書 p.1" },
-            name: { excerpt: "物件名：C3 LOCAL SAMPLE 1205", source: "合成重要事項説明書 p.1" },
-            c3_002: { excerpt: "棟：A棟（ローカル合成）", source: "合成重要事項説明書 p.2" },
-            c3_003: { excerpt: "階：3階", source: "合成重要事項説明書 p.2" },
-            address: { excerpt: "住居表示：東京都千代田区（ローカル合成）", source: "合成重要事項説明書 p.1" },
-          },
+          storageKey: "broker-desk:local-sample:c3-1205:v4",
+          reviews: ["postalCode", "area", "furigana", "usage", "name", "c3_002", "c3_003", "address"],
         } : undefined}
       />
     </div>

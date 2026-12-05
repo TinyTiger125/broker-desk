@@ -47,19 +47,14 @@ type PropertyResponsiveFormProps = {
   entryDraftKey?: string;
   /** Fields successfully confirmed by the document review redirect. */
   entryAppliedFields?: readonly string[];
-  /** Local-only sample review source. Never pass this for a normal or production entry. */
+  /** Local-only sample review keys. Never pass this for a normal or production entry. */
   localSample?: {
     storageKey: string;
-    reviews: Record<string, {
-      excerpt: string;
-      source: string;
-    }>;
+    reviews: readonly string[];
   };
 };
 
 type LocalSampleReview = {
-  excerpt: string;
-  source: string;
   reviewed: boolean;
   onConfirm: () => void;
 };
@@ -101,9 +96,7 @@ const copy = {
     postalLookupUnavailable: "郵便番号データを利用できません。詳細住所を確認してください。",
     postalLookupInvalid: "郵便番号は7桁で入力してください。",
     filledCount: (filled: number, total: number) => `入力済み ${filled}/${total} 項目`,
-    localSampleViewSource: "原文を確認",
     localSampleConfirm: "この値を確認済みにする",
-    localSampleReviewed: "確認済み",
     localSampleConfirmGroup: (remaining: number) => `残り${remaining}件を確認`,
     localSampleSummary: (filled: number, filledTotal: number, reviewed: number, reviewTotal: number, remaining: number) => `入力済み ${filled}/${filledTotal}・確認済み ${reviewed}/${reviewTotal}（残り${remaining}）`,
   },
@@ -143,9 +136,7 @@ const copy = {
     postalLookupUnavailable: "邮编数据暂不可用，请确认详细地址。",
     postalLookupInvalid: "请输入7位邮编。",
     filledCount: (filled: number, total: number) => `已填 ${filled}/${total} 项`,
-    localSampleViewSource: "查看原文",
     localSampleConfirm: "确认此值",
-    localSampleReviewed: "已核对",
     localSampleConfirmGroup: (remaining: number) => `确认剩余${remaining}项`,
     localSampleSummary: (filled: number, filledTotal: number, reviewed: number, reviewTotal: number, remaining: number) => `已填 ${filled}/${filledTotal}・已核对 ${reviewed}/${reviewTotal}（剩余${remaining}）`,
   },
@@ -185,9 +176,7 @@ const copy = {
     postalLookupUnavailable: "우편번호 데이터를 사용할 수 없습니다. 상세 주소를 확인해 주세요.",
     postalLookupInvalid: "우편번호 7자리를 입력해 주세요.",
     filledCount: (filled: number, total: number) => `입력 ${filled}/${total}개`,
-    localSampleViewSource: "원문 확인",
     localSampleConfirm: "이 값 확인",
-    localSampleReviewed: "확인됨",
     localSampleConfirmGroup: (remaining: number) => `남은 ${remaining}개 확인`,
     localSampleSummary: (filled: number, filledTotal: number, reviewed: number, reviewTotal: number, remaining: number) => `입력 ${filled}/${filledTotal}·확인 ${reviewed}/${reviewTotal}（남은 항목 ${remaining}）`,
   },
@@ -217,22 +206,14 @@ function isFilledValue(value: string): boolean {
   return true;
 }
 
-function LocalSampleReviewControl({ locale, excerpt, source, reviewed, onConfirm, children }: LocalSampleReview & { locale: Locale; children: ReactNode }) {
-  const [sourceVisible, setSourceVisible] = useState(false);
+function LocalSampleReviewControl({ locale, reviewed, onConfirm, children }: LocalSampleReview & { locale: Locale; children: ReactNode }) {
   const text = copy[locale];
   return (
     <div className="mt-2 grid min-w-0 grid-cols-[minmax(0,1fr)_auto] items-start gap-x-2 gap-y-1 text-xs" data-testid="local-sample-field-review">
       <div className="min-w-0">{children}</div>
       <div className="flex shrink-0 items-start gap-1">
         {reviewed ? <span className="inline-block min-h-8 min-w-8" aria-hidden="true" /> : <button type="button" aria-label={text.localSampleConfirm} title={text.localSampleConfirm} className="inline-flex min-h-8 min-w-8 items-center justify-center rounded-md border border-emerald-300 bg-emerald-50 px-1 font-black text-emerald-800 hover:bg-emerald-100" onClick={onConfirm}>✓</button>}
-        <button type="button" className="min-h-8 rounded-md border border-slate-300 bg-white px-2 py-1 font-semibold text-slate-700 hover:bg-slate-50" aria-expanded={sourceVisible} onClick={() => setSourceVisible((current) => !current)}>{text.localSampleViewSource}</button>
       </div>
-      {sourceVisible ? (
-        <div className="col-span-2 rounded-md border border-blue-200 bg-blue-50 px-2.5 py-2 text-slate-800">
-          <p className="font-semibold">{excerpt}</p>
-          <p className="mt-0.5 text-slate-600">{source}</p>
-        </div>
-      ) : null}
     </div>
   );
 }
@@ -571,20 +552,20 @@ export function PropertyResponsiveForm({ action, locale, initialValues, initialB
     if (propertyEntryFieldKeys.has(field)) openSectionForField(field);
   };
   const confirmLocalSampleField = (fieldKey: string) => setLocalSampleReviewed((current) => ({ ...current, [fieldKey]: true }));
-  const localSampleReviews: Record<string, LocalSampleReview> | undefined = localSample ? Object.fromEntries(Object.entries(localSample.reviews).map(([fieldKey, review]) => [fieldKey, { ...review, reviewed: localSampleReviewed[fieldKey] === true, onConfirm: () => confirmLocalSampleField(fieldKey) }])) : undefined;
+  const localSampleReviews: Record<string, LocalSampleReview> | undefined = localSample ? Object.fromEntries(localSample.reviews.map((fieldKey) => [fieldKey, { reviewed: localSampleReviewed[fieldKey] === true, onConfirm: () => confirmLocalSampleField(fieldKey) }])) : undefined;
   const localSampleValue = (fieldKey: string) => fieldKey in values ? values[fieldKey as keyof PropertyFormValues] : businessFields[fieldKey] ?? "";
   const confirmLocalSampleGroup = () => {
     if (!localSample) return;
     setLocalSampleReviewed((current) => {
       const next = { ...current };
-      for (const fieldKey of Object.keys(localSample.reviews)) {
+      for (const fieldKey of localSample.reviews) {
         if (isFilledValue(localSampleValue(fieldKey))) next[fieldKey] = true;
       }
       return next;
     });
   };
   const localSampleSummary = localSample ? (() => {
-    const reviewKeys = Object.keys(localSample.reviews);
+    const reviewKeys = [...localSample.reviews];
     const filledKeys = [...reviewKeys, "roomNumber"];
     const filled = filledKeys.filter((fieldKey) => isFilledValue(localSampleValue(fieldKey))).length;
     const reviewed = reviewKeys.filter((fieldKey) => localSampleReviewed[fieldKey] === true).length;
