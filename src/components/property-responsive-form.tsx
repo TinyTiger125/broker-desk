@@ -210,7 +210,8 @@ function normalizePropertyReviewKey(key: string): string {
 
 function findPropertyReviewField(key: string): PropertyBusinessField | undefined {
   const normalized = normalizePropertyReviewKey(key);
-  return PROPERTY_BUSINESS_FIELDS.find((field) => field.key === normalized || field.legacyKey === normalized);
+  const baseKey = normalized.endsWith("__detail") ? normalized.slice(0, -"__detail".length) : normalized;
+  return PROPERTY_BUSINESS_FIELDS.find((field) => field.key === baseKey || field.legacyKey === baseKey);
 }
 
 function parseMultiValue(value: string): string[] {
@@ -234,15 +235,15 @@ function isFilledValue(value: string): boolean {
   return true;
 }
 
-function LocalSampleReviewControl({ locale, reviewed, locked, onConfirm, children }: LocalSampleReview & { locale: Locale; locked: boolean; children: ReactNode }) {
+function LocalSampleReviewControl({ locale, reviewed, locked, onConfirm, children, widthClassName }: LocalSampleReview & { locale: Locale; locked: boolean; children: ReactNode; widthClassName?: string }) {
   const text = copy[locale];
   const confirmClass = locked
     ? "border-slate-300 bg-slate-200 text-slate-500"
     : "border-emerald-300 bg-emerald-50 text-emerald-800 hover:bg-emerald-100";
   return (
-    <div className="mt-2 grid min-w-0 grid-cols-[minmax(0,1fr)_auto] items-start gap-x-2 gap-y-1 text-xs" data-testid="local-sample-field-review">
-      <div className="min-w-0">{children}</div>
-      <div className="flex shrink-0 items-start gap-1">
+    <div className="mt-2 inline-flex max-w-full min-w-0 items-center gap-2 align-middle text-xs" data-testid="local-sample-field-review">
+      <div className={`min-w-0 ${widthClassName ?? ""}`}>{children}</div>
+      <div className="flex shrink-0 items-center gap-1 self-center">
         {reviewed ? <span className="inline-block min-h-8 min-w-8" aria-hidden="true" /> : <button type="button" disabled={locked} aria-disabled={locked || undefined} aria-label={text.localSampleConfirm} title={text.localSampleConfirm} className={`inline-flex min-h-8 min-w-8 items-center justify-center rounded-md border px-1 font-black ${confirmClass} disabled:cursor-not-allowed`} onClick={onConfirm}>✓</button>}
       </div>
     </div>
@@ -253,6 +254,19 @@ const propertyEntryFieldKeys = new Set<keyof PropertyFormValues>([
   "name", "area", "address", "furigana", "roomNumber", "postalCode", "usage",
   "listingPrice", "listingRent", "listingCommonFee", "managementFee", "repairFee", "sizeSqm", "notes",
 ]);
+
+function isReviewableReviewKey(key: string): boolean {
+  const normalized = normalizePropertyReviewKey(key);
+  if (normalized.endsWith("__detail")) {
+    const field = findPropertyReviewField(normalized);
+    return Boolean(field && getPropertyFieldSemantics(field.sourceRow).detailLabel);
+  }
+  const field = findPropertyReviewField(normalized);
+  if (!field) return propertyEntryFieldKeys.has(normalized as keyof PropertyFormValues);
+  const semantics = getPropertyFieldSemantics(field.sourceRow);
+  if (semantics.multiple || semantics.options?.length) return false;
+  return field.kind === "text" || field.kind === "number" || field.kind === "textarea";
+}
 
 function PropertyBusinessSection({
   group,
@@ -318,9 +332,13 @@ function PropertyBusinessSection({
       if (!locked) onBusinessChange(propertyBusinessFieldDetailKey(field), next);
     };
     const controlWidth = semantics.unit === "%" ? "w-full max-w-xs" : semantics.unit ? "w-full max-w-sm" : effectiveKind === "textarea" ? "w-full max-w-2xl" : "w-full max-w-lg";
-    const detail = semantics.detailLabel ? <div className="mt-4 w-full max-w-lg space-y-2"><label htmlFor={`${id}-detail`} className="block text-xs font-medium text-slate-600">{semantics.detailLabel}</label><input id={`${id}-detail`} name={`businessFields.${propertyBusinessFieldDetailKey(field)}`} value={detailValue} readOnly={locked || undefined} aria-readonly={locked || undefined} onChange={(event) => updateDetail(event.target.value)} className={`${inputClass} ${locked ? "!bg-slate-100" : ""}`} /></div> : null;
     const sampleReviewKey = field.legacyKey ?? field.key;
     const fieldReview = localSampleReviews?.[sampleReviewKey];
+    const detailReviewKey = propertyBusinessFieldDetailKey(field);
+    const detailReview = localSampleReviews?.[detailReviewKey];
+    const detailControl = semantics.detailLabel ? <input id={`${id}-detail`} name={`businessFields.${detailReviewKey}`} value={detailValue} readOnly={locked || undefined} aria-readonly={locked || undefined} onChange={(event) => updateDetail(event.target.value)} className={`${inputClass} ${locked ? "!bg-slate-100" : ""}`} /> : null;
+    const reviewControlWidth = effectiveKind === "textarea" ? "w-[672px] max-w-full" : "w-[358px] max-w-full";
+    const detail = semantics.detailLabel ? <div className="mt-4 w-full max-w-lg space-y-2"><label htmlFor={`${id}-detail`} className="block text-xs font-medium text-slate-600">{semantics.detailLabel}</label>{detailReview && detailControl ? <LocalSampleReviewControl locale={locale} locked={locked} widthClassName="w-[358px] max-w-full" {...detailReview}>{detailControl}</LocalSampleReviewControl> : detailControl}</div> : null;
     const detailOptionIndex = effectiveKind === "multi" && semantics.detailLabel ? (semantics.options ?? []).findIndex((option) => option.includes("その他")) : -1;
     const fieldClassName = effectiveKind === "textarea" || effectiveKind === "multi" ? "min-w-0 space-y-0 md:col-span-2" : "min-w-0 space-y-0";
     const controlMargin = fieldReview ? "" : "mt-2";
@@ -354,7 +372,7 @@ function PropertyBusinessSection({
     return (
         <div key={`${field.sourceRow}-${field.key}`} className={fieldClassName}>
           <label id={`${id}-label`} htmlFor={id} className="block text-sm font-semibold text-slate-700">{label}</label>
-          {fieldReview ? <LocalSampleReviewControl locale={locale} locked={locked} {...fieldReview}>{control}</LocalSampleReviewControl> : control}
+          {fieldReview ? <LocalSampleReviewControl locale={locale} locked={locked} widthClassName={reviewControlWidth} {...fieldReview}>{control}</LocalSampleReviewControl> : control}
           {effectiveKind !== "multi" || detailOptionIndex < 0 ? detail : null}
           {field.legacyKey && legacyErrors?.[field.legacyKey] ? <p id={`${id}-error`} className="text-xs font-semibold text-rose-700">{legacyErrors[field.legacyKey]}</p> : null}
         </div>
@@ -652,10 +670,11 @@ export function PropertyResponsiveForm({ action, locale, initialValues, initialB
     const field = String((event.target as HTMLInputElement).name) as keyof PropertyFormValues;
     if (propertyEntryFieldKeys.has(field)) openSectionForField(field);
   };
-  const reviewSourceKeys = [...new Set((localSample?.reviews ?? entryAppliedFields).map(normalizePropertyReviewKey).filter(Boolean))];
+  const reviewSourceKeys = [...new Set((localSample?.reviews ?? entryAppliedFields).map(normalizePropertyReviewKey).filter((key) => key && isReviewableReviewKey(key)))];
   const reviewValue = (fieldKey: string): string => {
     const normalized = normalizePropertyReviewKey(fieldKey);
     const field = findPropertyReviewField(normalized);
+    if (field && normalized.endsWith("__detail")) return propertyBusinessFieldDetailValue(field, businessFields);
     if (field) return propertyBusinessFieldValue(field, businessFields, { name: values.name, roomNumber: values.roomNumber, address: values.address, sizeSqm: values.sizeSqm });
     return propertyEntryFieldKeys.has(normalized as keyof PropertyFormValues) ? values[normalized as keyof PropertyFormValues] : "";
   };
