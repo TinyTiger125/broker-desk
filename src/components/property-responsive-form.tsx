@@ -235,7 +235,7 @@ function isFilledValue(value: string): boolean {
   return true;
 }
 
-function LocalSampleReviewControl({ locale, reviewed, locked, onConfirm, children, widthClassName }: LocalSampleReview & { locale: Locale; locked: boolean; children: ReactNode; widthClassName?: string }) {
+export function LocalSampleReviewControl({ locale, reviewed, locked, onConfirm, children, widthClassName }: LocalSampleReview & { locale: Locale; locked: boolean; children: ReactNode; widthClassName?: string }) {
   const text = copy[locale];
   const confirmClass = locked
     ? "border-slate-300 bg-slate-200 text-slate-500"

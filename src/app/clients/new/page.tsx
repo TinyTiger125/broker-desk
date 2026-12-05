@@ -1,12 +1,14 @@
 import { createClientEntryAction } from "@/app/entry-actions";
+import Link from "next/link";
 import { ClientForm, type ClientFormDefaults } from "@/components/client-form";
 import { HelpHint } from "@/components/help-hint";
 import { normalizeImportCenterObjectReturnTo } from "@/lib/import-center-return";
 import { getLocale } from "@/lib/locale";
+import { isDemoAuthEnabled } from "@/lib/auth-mode";
 
 export const dynamic = "force-dynamic";
 
-type NewClientPageProps = { searchParams?: Promise<{ returnTo?: string }> };
+type NewClientPageProps = { searchParams?: Promise<{ returnTo?: string; sample?: string }> };
 
 const copy = {
   ja: { title: "新規顧客登録", desc: "資料をアップロードすると、判読できて不一致のない既存項目は正式な顧客記録へ自動保存されます。氏名など必須項目が不足する場合は補完後に保存でき、保存後も編集・再確認できます。", save: "保存" },
@@ -51,15 +53,17 @@ const defaults: ClientFormDefaults = {
 export default async function NewClientPage({ searchParams }: NewClientPageProps) {
   const locale = await getLocale();
   const params = (await searchParams) ?? {};
+  const localSampleEnabled = isDemoAuthEnabled() && params.sample === "person-1205";
   const returnTo = normalizeReturnTo(params.returnTo);
   const text = copy[locale];
+  const sampleDefaults: ClientFormDefaults = localSampleEnabled ? { ...defaults, phone: "090-1111-2222" } : defaults;
   return (
     <div className="mx-auto max-w-5xl space-y-6 pb-12">
       <header className="flex flex-wrap items-start justify-between gap-4 border-b border-slate-200 pb-5">
         <div><div className="flex items-center gap-2"><h1 className="text-3xl font-bold tracking-tight text-slate-950">{text.title}</h1><HelpHint id="client-new-help" label={text.title} size="md">{text.desc}</HelpHint></div></div>
-        <div className="flex flex-wrap items-center gap-2"><button type="submit" form="client-new-form" className="rounded-lg bg-slate-950 px-3 py-2 text-sm font-bold text-white hover:bg-slate-800">{text.save}</button></div>
+        <div className="flex flex-wrap items-center gap-2">{isDemoAuthEnabled() ? <Link href="/clients/new?sample=person-1205" className="rounded-lg border border-amber-300 bg-amber-50 px-3 py-2 text-sm font-bold text-amber-950 hover:bg-amber-100">本地合成样例</Link> : null}<button type="submit" form="client-new-form" className="rounded-lg bg-slate-950 px-3 py-2 text-sm font-bold text-white hover:bg-slate-800">{text.save}</button></div>
       </header>
-      <ClientForm action={createClientEntryAction} mode="create" defaults={defaults} locale={locale} returnTo={returnTo} formId="client-new-form" entryUpload />
+      <ClientForm action={createClientEntryAction} mode="create" defaults={sampleDefaults} locale={locale} returnTo={returnTo} formId="client-new-form" entryUpload entryDraftKey={localSampleEnabled ? "broker-desk:local-sample:person-1205:values" : undefined} localSample={localSampleEnabled ? { storageKey: "broker-desk:local-sample:person-1205", candidates: { nameLatin: "TARO SAMPLE", nameKanji: "合成太郎", currentPostalCode: "100-0001", currentAddress: "東京都千代田区ローカル", partyType: "individual" } } : undefined} />
     </div>
   );
 }
