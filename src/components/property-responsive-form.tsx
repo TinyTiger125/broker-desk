@@ -104,7 +104,8 @@ const copy = {
     localSampleViewSource: "原文を確認",
     localSampleConfirm: "この値を確認済みにする",
     localSampleReviewed: "確認済み",
-    localSampleSummary: (filled: number, total: number, reviewed: number) => `入力済み ${filled}/${total}・確認済み ${reviewed}/${total}（残り${Math.max(total - reviewed, 0)}）`,
+    localSampleConfirmGroup: (remaining: number) => `残り${remaining}件を確認`,
+    localSampleSummary: (filled: number, filledTotal: number, reviewed: number, reviewTotal: number, remaining: number) => `入力済み ${filled}/${filledTotal}・確認済み ${reviewed}/${reviewTotal}（残り${remaining}）`,
   },
   zh: {
     basic: "基本信息",
@@ -145,7 +146,8 @@ const copy = {
     localSampleViewSource: "查看原文",
     localSampleConfirm: "确认此值",
     localSampleReviewed: "已核对",
-    localSampleSummary: (filled: number, total: number, reviewed: number) => `已填 ${filled}/${total}・已核对 ${reviewed}/${total}（剩余${Math.max(total - reviewed, 0)}）`,
+    localSampleConfirmGroup: (remaining: number) => `确认剩余${remaining}项`,
+    localSampleSummary: (filled: number, filledTotal: number, reviewed: number, reviewTotal: number, remaining: number) => `已填 ${filled}/${filledTotal}・已核对 ${reviewed}/${reviewTotal}（剩余${remaining}）`,
   },
   ko: {
     basic: "기본 정보",
@@ -186,7 +188,8 @@ const copy = {
     localSampleViewSource: "원문 확인",
     localSampleConfirm: "이 값 확인",
     localSampleReviewed: "확인됨",
-    localSampleSummary: (filled: number, total: number, reviewed: number) => `입력 ${filled}/${total}·확인 ${reviewed}/${total}（남은 항목 ${Math.max(total - reviewed, 0)}）`,
+    localSampleConfirmGroup: (remaining: number) => `남은 ${remaining}개 확인`,
+    localSampleSummary: (filled: number, filledTotal: number, reviewed: number, reviewTotal: number, remaining: number) => `입력 ${filled}/${filledTotal}·확인 ${reviewed}/${reviewTotal}（남은 항목 ${remaining}）`,
   },
 } as const;
 
@@ -251,6 +254,7 @@ function PropertyBusinessSection({
   beforeFields,
   localSampleReviews,
   localSampleSummary,
+  onConfirmLocalSampleGroup,
   legacyErrors,
 }: {
   group: PropertyBusinessGroup;
@@ -263,7 +267,8 @@ function PropertyBusinessSection({
   onLegacyChange: (key: "name" | "roomNumber" | "address" | "sizeSqm", value: string) => void;
   beforeFields?: ReactNode;
   localSampleReviews?: Record<string, LocalSampleReview>;
-  localSampleSummary?: { filled: number; total: number; reviewed: number };
+  localSampleSummary?: { filled: number; filledTotal: number; reviewed: number; reviewTotal: number; remaining: number };
+  onConfirmLocalSampleGroup?: () => void;
   legacyErrors?: Partial<Record<"name" | "roomNumber" | "address" | "sizeSqm", string>>;
 }) {
   const [expanded, setExpanded] = useState(initialExpanded);
@@ -330,10 +335,13 @@ function PropertyBusinessSection({
   };
   return (
     <section aria-labelledby={headingId} className={`rounded-md ${expanded ? "border border-slate-300 bg-white p-3" : "bg-slate-100 px-3 py-2"}`}>
-      <button type="button" aria-expanded={expanded} aria-controls={contentId} onClick={() => setExpanded((current) => !current)} className="group inline-flex min-h-7 min-w-0 cursor-pointer items-center justify-start gap-2 rounded-md text-left text-sm font-bold text-slate-950 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#0046ad]">
-        <span aria-hidden="true" className="material-symbols-outlined shrink-0 text-[20px] text-slate-500">{expanded ? "expand_more" : "chevron_right"}</span>
-        <span id={headingId} role="heading" aria-level={2}>{group.label}<span className="ml-2 text-xs font-semibold text-slate-500">{localSampleSummary ? copy[locale].localSampleSummary(localSampleSummary.filled, localSampleSummary.total, localSampleSummary.reviewed) : copy[locale].filledCount(filledCount, fields.length)}</span></span>
-      </button>
+      <div className="flex min-w-0 items-start justify-between gap-3">
+        <button type="button" aria-expanded={expanded} aria-controls={contentId} onClick={() => setExpanded((current) => !current)} className="group inline-flex min-h-7 min-w-0 cursor-pointer items-center justify-start gap-2 rounded-md text-left text-sm font-bold text-slate-950 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#0046ad]">
+          <span aria-hidden="true" className="material-symbols-outlined shrink-0 text-[20px] text-slate-500">{expanded ? "expand_more" : "chevron_right"}</span>
+          <span id={headingId} role="heading" aria-level={2}>{group.label}<span className="ml-2 text-xs font-semibold text-slate-500">{localSampleSummary ? copy[locale].localSampleSummary(localSampleSummary.filled, localSampleSummary.filledTotal, localSampleSummary.reviewed, localSampleSummary.reviewTotal, localSampleSummary.remaining) : copy[locale].filledCount(filledCount, fields.length)}</span></span>
+        </button>
+        {localSampleSummary && localSampleSummary.remaining > 0 && onConfirmLocalSampleGroup ? <button type="button" data-testid="local-sample-confirm-group" onClick={onConfirmLocalSampleGroup} className="inline-flex min-h-8 shrink-0 items-center rounded-md border border-emerald-300 bg-emerald-50 px-2 py-1 text-xs font-bold text-emerald-800 hover:bg-emerald-100" aria-label={copy[locale].localSampleConfirmGroup(localSampleSummary.remaining)}>{copy[locale].localSampleConfirmGroup(localSampleSummary.remaining)}</button> : null}
+      </div>
       <div id={contentId} aria-labelledby={headingId} className={expanded ? "mt-3" : "hidden"}>
         {beforeFields}
         <div className="grid max-w-5xl gap-x-6 gap-y-6 md:grid-cols-2">{fields.map(renderField)}</div>
@@ -417,7 +425,6 @@ export function PropertyResponsiveForm({ action, locale, initialValues, initialB
       setValues((current) => ({ ...current, [legacyKey]: legacyKey === "postalCode" ? formatJapanesePostalCode(value) : value }));
       const mappedField = PROPERTY_BUSINESS_FIELDS.find((field) => field.legacyKey === legacyKey);
       if (mappedField) setBusinessFields((current) => ({ ...current, [mappedField.key]: value }));
-      if (localSample?.reviews[legacyKey]) setLocalSampleReviewed((current) => ({ ...current, [legacyKey]: false }));
       return true;
     }
     const businessField = PROPERTY_BUSINESS_FIELDS.find((field) => field.key === key);
@@ -427,9 +434,8 @@ export function PropertyResponsiveForm({ action, locale, initialValues, initialB
     } else {
       setBusinessFields((current) => ({ ...current, [businessField.key]: value }));
     }
-    if (localSample?.reviews[businessField.key]) setLocalSampleReviewed((current) => ({ ...current, [businessField.key]: false }));
     return true;
-  }, [localSample, setBusinessFields, setValues]);
+  }, [setBusinessFields, setValues]);
   const openSectionForField = useCallback((_field: keyof PropertyFormValues) => { void _field; }, []);
   const appliedFieldKey = entryAppliedFields.at(-1) ?? "";
   useEffect(() => {
@@ -483,7 +489,6 @@ export function PropertyResponsiveForm({ action, locale, initialValues, initialB
   const errorEntries = Object.entries(state.fieldErrors) as Array<[keyof PropertyFormValues, string]>;
   const updateValue = (field: keyof PropertyFormValues, value: string) => {
     setValues((current) => ({ ...current, [field]: field === "postalCode" ? formatJapanesePostalCode(value) : value }));
-    if (localSample?.reviews[field]) setLocalSampleReviewed((current) => ({ ...current, [field]: false }));
   };
   const updateLegacyValue = (field: "name" | "roomNumber" | "address" | "sizeSqm", value: string) => {
     updateValue(field, value);
@@ -492,7 +497,6 @@ export function PropertyResponsiveForm({ action, locale, initialValues, initialB
   };
   const updateBusinessValue = (key: string, value: string) => {
     setBusinessFields((current) => ({ ...current, [key]: value }));
-    if (localSample?.reviews[key]) setLocalSampleReviewed((current) => ({ ...current, [key]: false }));
   };
   const [postalLookupStatus, setPostalLookupStatus] = useState<"idle" | "loading" | "found" | "not_found" | "unavailable" | "invalid" | "error">("idle");
   const lookupPostalCode = useCallback(async (postalInput: string) => {
@@ -569,11 +573,24 @@ export function PropertyResponsiveForm({ action, locale, initialValues, initialB
   const confirmLocalSampleField = (fieldKey: string) => setLocalSampleReviewed((current) => ({ ...current, [fieldKey]: true }));
   const localSampleReviews: Record<string, LocalSampleReview> | undefined = localSample ? Object.fromEntries(Object.entries(localSample.reviews).map(([fieldKey, review]) => [fieldKey, { ...review, reviewed: localSampleReviewed[fieldKey] === true, onConfirm: () => confirmLocalSampleField(fieldKey) }])) : undefined;
   const localSampleValue = (fieldKey: string) => fieldKey in values ? values[fieldKey as keyof PropertyFormValues] : businessFields[fieldKey] ?? "";
-  const localSampleSummary = localSample ? Object.keys(localSample.reviews).reduce((summary, fieldKey) => {
-    if (isFilledValue(localSampleValue(fieldKey))) summary.filled += 1;
-    if (localSampleReviewed[fieldKey] === true) summary.reviewed += 1;
-    return summary;
-  }, { filled: 0, reviewed: 0, total: Object.keys(localSample.reviews).length }) : undefined;
+  const confirmLocalSampleGroup = () => {
+    if (!localSample) return;
+    setLocalSampleReviewed((current) => {
+      const next = { ...current };
+      for (const fieldKey of Object.keys(localSample.reviews)) {
+        if (isFilledValue(localSampleValue(fieldKey))) next[fieldKey] = true;
+      }
+      return next;
+    });
+  };
+  const localSampleSummary = localSample ? (() => {
+    const reviewKeys = Object.keys(localSample.reviews);
+    const filledKeys = [...reviewKeys, "roomNumber"];
+    const filled = filledKeys.filter((fieldKey) => isFilledValue(localSampleValue(fieldKey))).length;
+    const reviewed = reviewKeys.filter((fieldKey) => localSampleReviewed[fieldKey] === true).length;
+    const remaining = reviewKeys.filter((fieldKey) => isFilledValue(localSampleValue(fieldKey)) && localSampleReviewed[fieldKey] !== true).length;
+    return { filled, filledTotal: filledKeys.length, reviewed, reviewTotal: reviewKeys.length, remaining };
+  })() : undefined;
   const renderLocalSampleReview = (fieldKey: string, children: ReactNode) => {
     const review = localSampleReviews?.[fieldKey];
     return review ? <LocalSampleReviewControl locale={locale} {...review}>{children}</LocalSampleReviewControl> : <div className="mt-2">{children}</div>;
@@ -638,7 +655,7 @@ export function PropertyResponsiveForm({ action, locale, initialValues, initialB
               <div className="min-w-0 space-y-0"><label htmlFor="property-usage" className="block text-sm font-semibold text-slate-700">{text.usage}</label>{renderLocalSampleReview("usage", <input {...fieldProps("usage", "property-usage")} className={inputClass} />)}</div>
             </div>
           ) : null;
-          return <PropertyBusinessSection key={group.id} group={group} fields={fields} values={businessFields} legacy={{ name: values.name, roomNumber: values.roomNumber, address: values.address, sizeSqm: values.sizeSqm }} locale={locale} initialExpanded={index === 0 || hasValue} beforeFields={basicCompatibility} localSampleReviews={index === 0 ? localSampleReviews : undefined} localSampleSummary={index === 0 ? localSampleSummary : undefined} legacyErrors={{ name: fieldError("name"), roomNumber: fieldError("roomNumber"), address: fieldError("address"), sizeSqm: fieldError("sizeSqm") }} onBusinessChange={updateBusinessValue} onLegacyChange={updateLegacyValue} />;
+          return <PropertyBusinessSection key={group.id} group={group} fields={fields} values={businessFields} legacy={{ name: values.name, roomNumber: values.roomNumber, address: values.address, sizeSqm: values.sizeSqm }} locale={locale} initialExpanded={index === 0 || hasValue} beforeFields={basicCompatibility} localSampleReviews={index === 0 ? localSampleReviews : undefined} localSampleSummary={index === 0 ? localSampleSummary : undefined} onConfirmLocalSampleGroup={index === 0 && localSampleSummary?.remaining ? confirmLocalSampleGroup : undefined} legacyErrors={{ name: fieldError("name"), roomNumber: fieldError("roomNumber"), address: fieldError("address"), sizeSqm: fieldError("sizeSqm") }} onBusinessChange={updateBusinessValue} onLegacyChange={updateLegacyValue} />;
         })}
       </section>
 

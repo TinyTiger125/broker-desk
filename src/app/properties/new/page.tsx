@@ -151,9 +151,9 @@ export default async function NewPropertyPage({ searchParams }: NewPropertyPageP
         returnTo={returnTo}
         formId="property-new-form"
         entryUpload
-        entryDraftKey={localSampleEnabled ? "broker-desk:local-sample:c3-1205:v2:values" : undefined}
+        entryDraftKey={localSampleEnabled ? "broker-desk:local-sample:c3-1205:v3:values" : undefined}
         localSample={localSampleEnabled ? {
-          storageKey: "broker-desk:local-sample:c3-1205:v2",
+          storageKey: "broker-desk:local-sample:c3-1205:v3",
           reviews: {
             postalCode: { excerpt: "郵便番号：100-0001", source: "合成重要事項説明書 p.1" },
             area: { excerpt: "エリア：千代田区（ローカル合成）", source: "合成重要事項説明書 p.1" },
