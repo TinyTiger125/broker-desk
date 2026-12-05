@@ -103,6 +103,7 @@ const copy = {
     localSampleLockGroup: (group: string) => `${group}をロック`,
     localSampleUnlockGroup: (group: string) => `${group}のロックを解除`,
     localSampleSummary: (filled: number, filledTotal: number, reviewed: number, reviewTotal: number, remaining: number) => `入力済み ${filled}/${filledTotal}・確認済み ${reviewed}/${reviewTotal}（残り${remaining}）`,
+    collapseAll: "すべて折りたたむ",
   },
   zh: {
     basic: "基本信息",
@@ -147,6 +148,7 @@ const copy = {
     localSampleLockGroup: (group: string) => `锁定${group}`,
     localSampleUnlockGroup: (group: string) => `解除${group}锁定`,
     localSampleSummary: (filled: number, filledTotal: number, reviewed: number, reviewTotal: number, remaining: number) => `已填 ${filled}/${filledTotal}・已核对 ${reviewed}/${reviewTotal}（剩余${remaining}）`,
+    collapseAll: "全部收起",
   },
   ko: {
     basic: "기본 정보",
@@ -191,6 +193,7 @@ const copy = {
     localSampleLockGroup: (group: string) => `${group} 잠금`,
     localSampleUnlockGroup: (group: string) => `${group} 잠금 해제`,
     localSampleSummary: (filled: number, filledTotal: number, reviewed: number, reviewTotal: number, remaining: number) => `입력 ${filled}/${filledTotal}·확인 ${reviewed}/${reviewTotal}（남은 항목 ${remaining}）`,
+    collapseAll: "모두 접기",
   },
 } as const;
 
@@ -385,12 +388,12 @@ function PropertyBusinessSection({
           <span aria-hidden="true" className="material-symbols-outlined shrink-0 text-[20px] text-slate-500">{expanded ? "expand_more" : "chevron_right"}</span>
           <span id={headingId} role="heading" aria-level={2}>{group.label}<span className="ml-2 text-xs font-semibold text-slate-500">{localSampleSummary ? copy[locale].localSampleSummary(localSampleSummary.filled, localSampleSummary.filledTotal, localSampleSummary.reviewed, localSampleSummary.reviewTotal, localSampleSummary.remaining) : copy[locale].filledCount(filledCount, fields.length)}</span></span>
         </button>
-        <div className="flex shrink-0 items-center gap-1">
+      </div>
+      <div id={contentId} aria-labelledby={headingId} className={expanded ? "mt-3" : "hidden"}>
+        <div className="mb-3 flex items-center justify-end gap-1">
           {localSampleSummary && localSampleSummary.remaining > 0 && onConfirmLocalSampleGroup ? <button type="button" disabled={locked} aria-disabled={locked || undefined} data-testid="local-sample-confirm-group" onClick={onConfirmLocalSampleGroup} className={`inline-flex min-h-8 shrink-0 items-center rounded-md border px-2 py-1 text-xs font-bold ${locked ? "border-slate-300 bg-slate-200 text-slate-500" : "border-emerald-300 bg-emerald-50 text-emerald-800 hover:bg-emerald-100"} disabled:cursor-not-allowed`} aria-label={copy[locale].localSampleConfirmGroup(localSampleSummary.remaining)}>{copy[locale].localSampleConfirmGroup(localSampleSummary.remaining)}</button> : null}
           {onToggleLocalSampleLock ? <button type="button" data-testid="local-sample-lock-toggle" aria-pressed={locked} aria-label={locked ? (localSampleUnlockLabel ?? copy[locale].localSampleUnlock) : (localSampleLockLabel ?? copy[locale].localSampleLock)} title={locked ? (localSampleUnlockLabel ?? copy[locale].localSampleUnlock) : (localSampleLockLabel ?? copy[locale].localSampleLock)} onClick={onToggleLocalSampleLock} className={`inline-flex min-h-8 min-w-8 items-center justify-center rounded-md border px-1 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#0046ad] ${locked ? "border-slate-500 bg-white text-slate-800 hover:bg-slate-50" : "border-slate-400 bg-white text-slate-800 hover:bg-slate-100"}`}><span aria-hidden="true" className="material-symbols-outlined text-[18px]">{locked ? "lock" : "lock_open"}</span></button> : null}
         </div>
-      </div>
-      <div id={contentId} aria-labelledby={headingId} className={expanded ? "mt-3" : "hidden"}>
         {beforeFields}
         <div className="grid max-w-5xl gap-x-6 gap-y-6 md:grid-cols-2">{fields.map(renderField)}</div>
       </div>
@@ -442,6 +445,8 @@ export function PropertyResponsiveForm({ action, locale, initialValues, initialB
   const entryReadFileKeysRef = useRef<string[]>([]);
   const businessGroupLocksRef = useRef<Record<string, boolean>>({});
   const businessLockVersionRef = useRef(0);
+  const [collapseAllToken, setCollapseAllToken] = useState(0);
+  const compatibilityDetailsRef = useRef<HTMLDetailsElement>(null);
   const handleEntryReadFileKeys = useCallback((keys: string[]) => {
     entryReadFileKeysRef.current = keys;
     setEntryReadFileKeys(keys);
@@ -633,6 +638,10 @@ export function PropertyResponsiveForm({ action, locale, initialValues, initialB
       return next;
     });
   };
+  const collapseAllPropertyGroups = useCallback(() => {
+    setCollapseAllToken((current) => current + 1);
+    compatibilityDetailsRef.current?.removeAttribute("open");
+  }, []);
   const onKeyDown = (event: KeyboardEvent<HTMLInputElement | HTMLTextAreaElement>) => {
     if (event.key === "Enter" && (composingRef.current || event.nativeEvent.isComposing || event.nativeEvent.keyCode === 229)) {
       event.preventDefault();
@@ -765,6 +774,9 @@ export function PropertyResponsiveForm({ action, locale, initialValues, initialB
       ) : null}
 
       <section aria-labelledby="property-business-fields-heading" className="space-y-3 border-t border-slate-200 pt-3">
+        <div className="pointer-events-none sticky top-2 z-30 flex justify-end">
+          <button type="button" data-testid="property-collapse-all" onClick={collapseAllPropertyGroups} className="pointer-events-auto inline-flex min-h-8 items-center rounded-md border border-slate-300 bg-white/95 px-2.5 py-1 text-xs font-bold text-slate-700 shadow-sm backdrop-blur hover:bg-slate-50 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#0046ad]" aria-label={text.collapseAll} title={text.collapseAll}>{text.collapseAll}</button>
+        </div>
         <div>
           <h2 id="property-business-fields-heading" className="text-base font-black text-slate-950">重要事項説明書の物件項目</h2>
         </div>
@@ -792,11 +804,11 @@ export function PropertyResponsiveForm({ action, locale, initialValues, initialB
           const groupSummary = reviewSummaryByGroup[group.id];
           const groupLockLabel = group.id === localSampleBusinessGroupId ? copy[locale].localSampleLock : copy[locale].localSampleLockGroup(group.label);
           const groupUnlockLabel = group.id === localSampleBusinessGroupId ? copy[locale].localSampleUnlock : copy[locale].localSampleUnlockGroup(group.label);
-          return <PropertyBusinessSection key={group.id} group={group} fields={fields} values={businessFields} legacy={{ name: values.name, roomNumber: values.roomNumber, address: values.address, sizeSqm: values.sizeSqm }} locale={locale} initialExpanded={index === 0 || hasValue} beforeFields={basicCompatibility} localSampleReviews={reviewControlsByGroup[group.id]} localSampleSummary={groupSummary} onConfirmLocalSampleGroup={groupSummary?.remaining ? () => confirmReviewGroup(group.id) : undefined} localSampleLocked={isGroupLocked(group.id)} onToggleLocalSampleLock={() => toggleBusinessGroupLock(group.id)} localSampleLockLabel={groupLockLabel} localSampleUnlockLabel={groupUnlockLabel} legacyErrors={{ name: fieldError("name"), roomNumber: fieldError("roomNumber"), address: fieldError("address"), sizeSqm: fieldError("sizeSqm") }} onBusinessChange={updateBusinessValue} onLegacyChange={updateLegacyValue} />;
+          return <PropertyBusinessSection key={`${group.id}-${collapseAllToken}`} group={group} fields={fields} values={businessFields} legacy={{ name: values.name, roomNumber: values.roomNumber, address: values.address, sizeSqm: values.sizeSqm }} locale={locale} initialExpanded={collapseAllToken === 0 && (index === 0 || hasValue)} beforeFields={basicCompatibility} localSampleReviews={reviewControlsByGroup[group.id]} localSampleSummary={groupSummary} onConfirmLocalSampleGroup={groupSummary?.remaining ? () => confirmReviewGroup(group.id) : undefined} localSampleLocked={isGroupLocked(group.id)} onToggleLocalSampleLock={() => toggleBusinessGroupLock(group.id)} localSampleLockLabel={groupLockLabel} localSampleUnlockLabel={groupUnlockLabel} legacyErrors={{ name: fieldError("name"), roomNumber: fieldError("roomNumber"), address: fieldError("address"), sizeSqm: fieldError("sizeSqm") }} onBusinessChange={updateBusinessValue} onLegacyChange={updateLegacyValue} />;
         })}
       </section>
 
-      <details aria-labelledby="property-compatibility-heading" className="rounded-md border border-slate-200 bg-slate-50 p-3">
+      <details ref={compatibilityDetailsRef} aria-labelledby="property-compatibility-heading" className="rounded-md border border-slate-200 bg-slate-50 p-3">
         <summary id="property-compatibility-heading" className="cursor-pointer text-sm font-black text-slate-900">{locale === "zh" ? "其他物件信息" : locale === "ko" ? "기타 매물 정보" : "その他の物件情報"}</summary>
         <div className="mt-3 grid max-w-5xl gap-x-6 gap-y-6 md:grid-cols-2">
           <div className="min-w-0 space-y-0"><label htmlFor="property-sizeSqm" className="block text-sm font-semibold text-slate-700">{locale === "zh" ? "专有面积（测定方法未确认）" : locale === "ko" ? "전용 면적（측정 방법 미확인）" : "専有面積（測定方法未確認）"}</label><div className="mt-2 flex w-full max-w-sm items-center rounded-lg border border-slate-300 bg-white"><input {...fieldProps("sizeSqm", "property-sizeSqm")} type="number" inputMode="decimal" step="any" className="min-h-11 min-w-0 flex-1 rounded-lg border-0 bg-transparent px-3 py-2.5 text-base text-slate-900 outline-none sm:text-sm" /><span className="pr-3 text-xs font-semibold text-slate-500">㎡</span></div>{fieldError("sizeSqm") ? <p id="property-sizeSqm-error" className="text-xs font-semibold text-rose-700">{fieldError("sizeSqm")}</p> : null}</div>
