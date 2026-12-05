@@ -241,10 +241,10 @@ function LocalSampleReviewControl({ locale, reviewed, locked, onConfirm, childre
     ? "border-slate-300 bg-slate-200 text-slate-500"
     : "border-emerald-300 bg-emerald-50 text-emerald-800 hover:bg-emerald-100";
   return (
-    <div className="mt-2 inline-flex max-w-full min-w-0 items-center gap-2 align-middle text-xs" data-testid="local-sample-field-review">
+    <div className="mt-2 inline-flex max-w-full min-w-0 items-stretch gap-2 align-middle text-xs" data-testid="local-sample-field-review">
       <div className={`min-w-0 ${widthClassName ?? ""}`}>{children}</div>
-      <div className="flex shrink-0 items-center gap-1 self-center">
-        {reviewed ? <span className="inline-block min-h-8 min-w-8" aria-hidden="true" /> : <button type="button" disabled={locked} aria-disabled={locked || undefined} aria-label={text.localSampleConfirm} title={text.localSampleConfirm} className={`inline-flex min-h-8 min-w-8 items-center justify-center rounded-md border px-1 font-black ${confirmClass} disabled:cursor-not-allowed`} onClick={onConfirm}>✓</button>}
+      <div className="flex shrink-0 items-stretch gap-1">
+        {reviewed ? <span className="inline-block h-full min-h-8 min-w-8" aria-hidden="true" /> : <button type="button" disabled={locked} aria-disabled={locked || undefined} aria-label={text.localSampleConfirm} title={text.localSampleConfirm} className={`inline-flex h-full min-h-8 min-w-8 items-center justify-center rounded-md border px-1 font-black ${confirmClass} disabled:cursor-not-allowed`} onClick={onConfirm}>✓</button>}
       </div>
     </div>
   );
