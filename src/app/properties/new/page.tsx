@@ -7,7 +7,8 @@ import { normalizeImportCenterObjectReturnTo } from "@/lib/import-center-return"
 import { getLocale } from "@/lib/locale";
 import { isDemoAuthEnabled } from "@/lib/auth-mode";
 import { requireTenantSession } from "@/lib/tenant-session";
-import { emptyPropertyBusinessFields } from "@/lib/property-business-field-catalog";
+import { emptyPropertyBusinessFields, PROPERTY_BUSINESS_FIELDS, PROPERTY_BUSINESS_GROUPS } from "@/lib/property-business-field-catalog";
+import { getPropertyFieldSemantics } from "@/lib/property-business-semantics";
 
 export const dynamic = "force-dynamic";
 
@@ -130,7 +131,32 @@ export default async function NewPropertyPage({ searchParams }: NewPropertyPageP
       c3_017: "61.80",
       c3_018: "有",
     });
+    for (const group of PROPERTY_BUSINESS_GROUPS) {
+      const representative = PROPERTY_BUSINESS_FIELDS.find((field) => field.groupId === group.id && !field.duplicateOf && !field.legacyKey && !sampleBusinessFields[field.key]);
+      if (!representative) continue;
+      const semantics = getPropertyFieldSemantics(representative.sourceRow);
+      const value = semantics.multiple
+        ? JSON.stringify([semantics.options?.[0] ?? "ローカル合成"])
+        : (semantics.options?.[0] ?? (representative.kind === "number" ? "1" : `ローカル合成（${representative.label}）`));
+      sampleBusinessFields[representative.key] = value;
+    }
+    const multiRepresentative = PROPERTY_BUSINESS_FIELDS.find((field) => !field.duplicateOf && !field.legacyKey && getPropertyFieldSemantics(field.sourceRow).multiple && !sampleBusinessFields[field.key]);
+    if (multiRepresentative) {
+      const semantics = getPropertyFieldSemantics(multiRepresentative.sourceRow);
+      sampleBusinessFields[multiRepresentative.key] = JSON.stringify([semantics.options?.[0] ?? "ローカル合成"]);
+    }
   }
+  const localSampleReviewKeys = localSampleEnabled
+    ? [...new Set([
+      "postalCode", "area", "furigana", "usage",
+      ...PROPERTY_BUSINESS_FIELDS
+        .filter((field) => {
+          const value = field.legacyKey ? sampleValues[field.legacyKey] : sampleBusinessFields[field.key];
+          return typeof value === "string" && value.trim().length > 0;
+        })
+        .map((field) => field.legacyKey ?? field.key),
+    ])]
+    : [];
 
   return (
     <div className="mx-auto max-w-5xl space-y-6 pb-12">
@@ -151,10 +177,10 @@ export default async function NewPropertyPage({ searchParams }: NewPropertyPageP
         returnTo={returnTo}
         formId="property-new-form"
         entryUpload
-        entryDraftKey={localSampleEnabled ? "broker-desk:local-sample:c3-1205:v5:values" : undefined}
+        entryDraftKey={localSampleEnabled ? "broker-desk:local-sample:c3-1205:v7:values" : undefined}
         localSample={localSampleEnabled ? {
-          storageKey: "broker-desk:local-sample:c3-1205:v5",
-          reviews: ["postalCode", "area", "furigana", "usage", "name", "c3_002", "c3_003", "address"],
+          storageKey: "broker-desk:local-sample:c3-1205:v7",
+          reviews: localSampleReviewKeys,
         } : undefined}
       />
     </div>

@@ -100,6 +100,8 @@ const copy = {
     localSampleConfirmGroup: (remaining: number) => `残り${remaining}件を確認`,
     localSampleLock: "基本情報をロック",
     localSampleUnlock: "基本情報のロックを解除",
+    localSampleLockGroup: (group: string) => `${group}をロック`,
+    localSampleUnlockGroup: (group: string) => `${group}のロックを解除`,
     localSampleSummary: (filled: number, filledTotal: number, reviewed: number, reviewTotal: number, remaining: number) => `入力済み ${filled}/${filledTotal}・確認済み ${reviewed}/${reviewTotal}（残り${remaining}）`,
   },
   zh: {
@@ -142,6 +144,8 @@ const copy = {
     localSampleConfirmGroup: (remaining: number) => `确认剩余${remaining}项`,
     localSampleLock: "锁定基本信息",
     localSampleUnlock: "解除基本信息锁定",
+    localSampleLockGroup: (group: string) => `锁定${group}`,
+    localSampleUnlockGroup: (group: string) => `解除${group}锁定`,
     localSampleSummary: (filled: number, filledTotal: number, reviewed: number, reviewTotal: number, remaining: number) => `已填 ${filled}/${filledTotal}・已核对 ${reviewed}/${reviewTotal}（剩余${remaining}）`,
   },
   ko: {
@@ -184,6 +188,8 @@ const copy = {
     localSampleConfirmGroup: (remaining: number) => `남은 ${remaining}개 확인`,
     localSampleLock: "기본 정보 잠금",
     localSampleUnlock: "기본 정보 잠금 해제",
+    localSampleLockGroup: (group: string) => `${group} 잠금`,
+    localSampleUnlockGroup: (group: string) => `${group} 잠금 해제`,
     localSampleSummary: (filled: number, filledTotal: number, reviewed: number, reviewTotal: number, remaining: number) => `입력 ${filled}/${filledTotal}·확인 ${reviewed}/${reviewTotal}（남은 항목 ${remaining}）`,
   },
 } as const;
@@ -193,6 +199,19 @@ const inputClass =
 
 const localSampleLegacyKeys = new Set<keyof PropertyFormValues>(["name", "area", "address", "furigana", "roomNumber", "postalCode", "usage"]);
 const localSampleBusinessGroupId = PROPERTY_BUSINESS_GROUPS[0]?.id;
+
+function normalizePropertyReviewKey(key: string): string {
+  const trimmed = key.trim();
+  if (trimmed.startsWith("businessFields.")) return trimmed.slice("businessFields.".length);
+  if (trimmed === "property_name") return "name";
+  if (trimmed === "listing_price") return "listingPrice";
+  return trimmed;
+}
+
+function findPropertyReviewField(key: string): PropertyBusinessField | undefined {
+  const normalized = normalizePropertyReviewKey(key);
+  return PROPERTY_BUSINESS_FIELDS.find((field) => field.key === normalized || field.legacyKey === normalized);
+}
 
 function parseMultiValue(value: string): string[] {
   try {
@@ -250,6 +269,8 @@ function PropertyBusinessSection({
   onConfirmLocalSampleGroup,
   localSampleLocked,
   onToggleLocalSampleLock,
+  localSampleLockLabel,
+  localSampleUnlockLabel,
   legacyErrors,
 }: {
   group: PropertyBusinessGroup;
@@ -266,6 +287,8 @@ function PropertyBusinessSection({
   onConfirmLocalSampleGroup?: () => void;
   localSampleLocked?: boolean;
   onToggleLocalSampleLock?: () => void;
+  localSampleLockLabel?: string;
+  localSampleUnlockLabel?: string;
   legacyErrors?: Partial<Record<"name" | "roomNumber" | "address" | "sizeSqm", string>>;
 }) {
   const [expanded, setExpanded] = useState(initialExpanded);
@@ -346,7 +369,7 @@ function PropertyBusinessSection({
         </button>
         <div className="flex shrink-0 items-center gap-1">
           {localSampleSummary && localSampleSummary.remaining > 0 && onConfirmLocalSampleGroup ? <button type="button" disabled={locked} aria-disabled={locked || undefined} data-testid="local-sample-confirm-group" onClick={onConfirmLocalSampleGroup} className={`inline-flex min-h-8 shrink-0 items-center rounded-md border px-2 py-1 text-xs font-bold ${locked ? "border-slate-300 bg-slate-200 text-slate-500" : "border-emerald-300 bg-emerald-50 text-emerald-800 hover:bg-emerald-100"} disabled:cursor-not-allowed`} aria-label={copy[locale].localSampleConfirmGroup(localSampleSummary.remaining)}>{copy[locale].localSampleConfirmGroup(localSampleSummary.remaining)}</button> : null}
-          {localSampleSummary && onToggleLocalSampleLock ? <button type="button" data-testid="local-sample-lock-toggle" aria-pressed={locked} aria-label={locked ? copy[locale].localSampleUnlock : copy[locale].localSampleLock} title={locked ? copy[locale].localSampleUnlock : copy[locale].localSampleLock} onClick={onToggleLocalSampleLock} className={`inline-flex min-h-8 min-w-8 items-center justify-center rounded-md border px-1 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#0046ad] ${locked ? "border-slate-500 bg-white text-slate-800 hover:bg-slate-50" : "border-slate-400 bg-white text-slate-800 hover:bg-slate-100"}`}><span aria-hidden="true" className="material-symbols-outlined text-[18px]">{locked ? "lock" : "lock_open"}</span></button> : null}
+          {onToggleLocalSampleLock ? <button type="button" data-testid="local-sample-lock-toggle" aria-pressed={locked} aria-label={locked ? (localSampleUnlockLabel ?? copy[locale].localSampleUnlock) : (localSampleLockLabel ?? copy[locale].localSampleLock)} title={locked ? (localSampleUnlockLabel ?? copy[locale].localSampleUnlock) : (localSampleLockLabel ?? copy[locale].localSampleLock)} onClick={onToggleLocalSampleLock} className={`inline-flex min-h-8 min-w-8 items-center justify-center rounded-md border px-1 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#0046ad] ${locked ? "border-slate-500 bg-white text-slate-800 hover:bg-slate-50" : "border-slate-400 bg-white text-slate-800 hover:bg-slate-100"}`}><span aria-hidden="true" className="material-symbols-outlined text-[18px]">{locked ? "lock" : "lock_open"}</span></button> : null}
         </div>
       </div>
       <div id={contentId} aria-labelledby={headingId} className={expanded ? "mt-3" : "hidden"}>
@@ -378,18 +401,23 @@ export function PropertyResponsiveForm({ action, locale, initialValues, initialB
   const text = copy[locale];
   const { values, setValues, hydrated } = useEntryDraft({ storageKey: entryDraftKey, serverValues: initialValues, appliedFields: entryAppliedFields });
   const embeddedBusinessFields = (initialValues as PropertyFormValues & { businessFields?: Record<string, string> }).businessFields ?? {};
+  const businessReviewStorageKey = localSample?.storageKey
+    ? `${localSample.storageKey}:state`
+    : entryDraftKey
+      ? `${entryDraftKey}:business-review`
+      : undefined;
   const [businessFields, setBusinessFields] = useState<Record<string, string>>({ ...embeddedBusinessFields, ...initialBusinessFields });
   const [entryFiles, setEntryFiles] = useState<File[]>([]);
   const [entryIntentId] = useState(() => createEntryIntentId());
   const [entryReadFileKeys, setEntryReadFileKeys] = useState<string[]>([]);
-  const [localSampleReviewed, setLocalSampleReviewed] = useState<Record<string, boolean>>({});
-  const [localSampleLocked, setLocalSampleLocked] = useState(false);
-  const [localSampleStateHydrated, setLocalSampleStateHydrated] = useState(!localSample);
+  const [businessReviewState, setBusinessReviewState] = useState<Record<string, boolean>>({});
+  const [businessGroupLocks, setBusinessGroupLocks] = useState<Record<string, boolean>>({});
+  const [businessReviewStateHydrated, setBusinessReviewStateHydrated] = useState(!businessReviewStorageKey);
   const formRef = useRef<HTMLFormElement>(null);
   const entryFilesRef = useRef<File[]>([]);
   const entryReadFileKeysRef = useRef<string[]>([]);
-  const localSampleLockedRef = useRef(false);
-  const localSampleLockVersionRef = useRef(0);
+  const businessGroupLocksRef = useRef<Record<string, boolean>>({});
+  const businessLockVersionRef = useRef(0);
   const handleEntryReadFileKeys = useCallback((keys: string[]) => {
     entryReadFileKeysRef.current = keys;
     setEntryReadFileKeys(keys);
@@ -401,34 +429,42 @@ export function PropertyResponsiveForm({ action, locale, initialValues, initialB
     setEntryReadFileKeys([]);
   }, []);
   useEffect(() => {
-    if (!localSample) {
-      setLocalSampleStateHydrated(true);
+    if (!businessReviewStorageKey) {
+      setBusinessReviewStateHydrated(true);
       return;
     }
     try {
-      const raw = window.sessionStorage.getItem(`${localSample.storageKey}:state`);
+      const raw = window.sessionStorage.getItem(businessReviewStorageKey);
       if (raw) {
-        const parsed = JSON.parse(raw) as { businessFields?: Record<string, string>; reviewed?: Record<string, boolean>; locked?: boolean };
+        const parsed = JSON.parse(raw) as { businessFields?: Record<string, string>; reviewed?: Record<string, boolean>; locked?: boolean; lockedByGroup?: Record<string, boolean> };
         if (parsed.businessFields && typeof parsed.businessFields === "object") setBusinessFields((current) => ({ ...current, ...parsed.businessFields }));
-        if (parsed.reviewed && typeof parsed.reviewed === "object") setLocalSampleReviewed(Object.fromEntries(Object.entries(parsed.reviewed).filter((entry): entry is [string, boolean] => typeof entry[1] === "boolean")));
-        if (parsed.locked === true) {
-          localSampleLockedRef.current = true;
-          setLocalSampleLocked(true);
-        }
+        if (parsed.reviewed && typeof parsed.reviewed === "object") setBusinessReviewState(Object.fromEntries(Object.entries(parsed.reviewed).filter((entry): entry is [string, boolean] => typeof entry[1] === "boolean")));
+        const nextLocks = parsed.lockedByGroup && typeof parsed.lockedByGroup === "object"
+          ? Object.fromEntries(Object.entries(parsed.lockedByGroup).filter((entry): entry is [string, boolean] => typeof entry[1] === "boolean"))
+          : {};
+        if (parsed.locked === true) nextLocks[localSampleBusinessGroupId] = true;
+        businessGroupLocksRef.current = nextLocks;
+        setBusinessGroupLocks(nextLocks);
       }
     } catch {
       // A local preview must remain usable when sessionStorage is unavailable.
     }
-    setLocalSampleStateHydrated(true);
-  }, [localSample?.storageKey]);
+    setBusinessReviewStateHydrated(true);
+  }, [businessReviewStorageKey]);
   useEffect(() => {
-    if (!localSample || !localSampleStateHydrated) return;
+    if (!businessReviewStorageKey || !businessReviewStateHydrated) return;
     try {
-      window.sessionStorage.setItem(`${localSample.storageKey}:state`, JSON.stringify({ version: 1, businessFields, reviewed: localSampleReviewed, locked: localSampleLocked }));
+      window.sessionStorage.setItem(businessReviewStorageKey, JSON.stringify({
+        version: 2,
+        businessFields,
+        reviewed: businessReviewState,
+        lockedByGroup: businessGroupLocks,
+        ...(localSample ? { locked: businessGroupLocks[localSampleBusinessGroupId] === true } : {}),
+      }));
     } catch {
       // A local preview must remain usable when sessionStorage is unavailable.
     }
-  }, [businessFields, localSample, localSampleLocked, localSampleReviewed, localSampleStateHydrated]);
+  }, [businessFields, businessGroupLocks, businessReviewState, businessReviewStateHydrated, businessReviewStorageKey, localSample]);
   const applyPropertyReviewValue = useCallback((key: string, value: string) => {
     const legacyAliases: Record<string, keyof PropertyFormValues> = {
       "property.name": "name", "property.roomNumber": "roomNumber", "property.address": "address", "property.sizeSqm": "sizeSqm",
@@ -437,14 +473,15 @@ export function PropertyResponsiveForm({ action, locale, initialValues, initialB
     if (legacyKey) {
       if (!validatePropertyReviewValue(legacyKey, value)) return false;
       const mappedField = PROPERTY_BUSINESS_FIELDS.find((field) => field.legacyKey === legacyKey);
-      if (localSample && localSampleLockedRef.current && (localSampleLegacyKeys.has(legacyKey) || mappedField?.groupId === localSampleBusinessGroupId)) return false;
+      const groupId = mappedField?.groupId ?? (localSampleLegacyKeys.has(legacyKey) ? localSampleBusinessGroupId : undefined);
+      if (groupId && businessGroupLocksRef.current[groupId] === true) return false;
       setValues((current) => ({ ...current, [legacyKey]: legacyKey === "postalCode" ? formatJapanesePostalCode(value) : value }));
       if (mappedField) setBusinessFields((current) => ({ ...current, [mappedField.key]: value }));
       return true;
     }
     const businessField = PROPERTY_BUSINESS_FIELDS.find((field) => field.key === key);
     if (!businessField || !value.trim() || (businessField.kind === "number" && !/^\d+(?:\.\d+)?$/.test(value.trim()))) return false;
-    if (localSample && localSampleLockedRef.current && businessField.groupId === localSampleBusinessGroupId) return false;
+    if (businessGroupLocksRef.current[businessField.groupId] === true) return false;
     if (businessField.legacyKey) {
       setValues((current) => ({ ...current, [businessField.legacyKey!]: value }));
     } else {
@@ -515,9 +552,10 @@ export function PropertyResponsiveForm({ action, locale, initialValues, initialB
     setBusinessFields((current) => ({ ...current, [key]: value }));
   };
   const [postalLookupStatus, setPostalLookupStatus] = useState<"idle" | "loading" | "found" | "not_found" | "unavailable" | "invalid" | "error">("idle");
+  const isBasicGroupLockedRef = () => businessGroupLocksRef.current[localSampleBusinessGroupId] === true;
   const lookupPostalCode = useCallback(async (postalInput: string) => {
-    if (localSampleLockedRef.current) return;
-    const lockVersionAtStart = localSampleLockVersionRef.current;
+    if (isBasicGroupLockedRef()) return;
+    const lockVersionAtStart = businessLockVersionRef.current;
     const postalCode = normalizeJapanesePostalCode(postalInput);
     if (!isValidJapanesePostalCode(postalCode)) {
       setPostalLookupStatus("invalid");
@@ -527,7 +565,7 @@ export function PropertyResponsiveForm({ action, locale, initialValues, initialB
     try {
       const response = await fetch(`/api/postal-codes/lookup?postalCode=${encodeURIComponent(postalCode)}`, { method: "GET", cache: "no-store" });
       const payload = await response.json() as { ok?: boolean; error?: string; addressPrefix?: string; prefecture?: string; municipality?: string };
-      if (localSampleLockedRef.current || lockVersionAtStart !== localSampleLockVersionRef.current) {
+      if (isBasicGroupLockedRef() || lockVersionAtStart !== businessLockVersionRef.current) {
         setPostalLookupStatus("idle");
         return;
       }
@@ -554,17 +592,16 @@ export function PropertyResponsiveForm({ action, locale, initialValues, initialB
       });
       setPostalLookupStatus("found");
     } catch {
-      if (localSampleLockedRef.current || lockVersionAtStart !== localSampleLockVersionRef.current) return;
+      if (isBasicGroupLockedRef() || lockVersionAtStart !== businessLockVersionRef.current) return;
       setPostalLookupStatus("error");
     }
   }, [setValues]);
-  const toggleLocalSampleLock = () => {
-    if (!localSample) return;
-    setLocalSampleLocked((current) => {
-      const next = !current;
-      localSampleLockedRef.current = next;
-      localSampleLockVersionRef.current += 1;
-      if (next) setPostalLookupStatus("idle");
+  const toggleBusinessGroupLock = (groupId: string) => {
+    setBusinessGroupLocks((current) => {
+      const next = { ...current, [groupId]: !current[groupId] };
+      businessGroupLocksRef.current = next;
+      businessLockVersionRef.current += 1;
+      if (groupId === localSampleBusinessGroupId && next[groupId]) setPostalLookupStatus("idle");
       return next;
     });
   };
@@ -605,30 +642,63 @@ export function PropertyResponsiveForm({ action, locale, initialValues, initialB
     const field = String((event.target as HTMLInputElement).name) as keyof PropertyFormValues;
     if (propertyEntryFieldKeys.has(field)) openSectionForField(field);
   };
-  const confirmLocalSampleField = (fieldKey: string) => setLocalSampleReviewed((current) => ({ ...current, [fieldKey]: true }));
-  const localSampleReviews: Record<string, LocalSampleReview> | undefined = localSample ? Object.fromEntries(localSample.reviews.map((fieldKey) => [fieldKey, { reviewed: localSampleReviewed[fieldKey] === true, onConfirm: () => confirmLocalSampleField(fieldKey) }])) : undefined;
-  const localSampleValue = (fieldKey: string) => fieldKey in values ? values[fieldKey as keyof PropertyFormValues] : businessFields[fieldKey] ?? "";
-  const confirmLocalSampleGroup = () => {
-    if (!localSample) return;
-    setLocalSampleReviewed((current) => {
+  const reviewSourceKeys = [...new Set((localSample?.reviews ?? entryAppliedFields).map(normalizePropertyReviewKey).filter(Boolean))];
+  const reviewValue = (fieldKey: string): string => {
+    const normalized = normalizePropertyReviewKey(fieldKey);
+    const field = findPropertyReviewField(normalized);
+    if (field) return propertyBusinessFieldValue(field, businessFields, { name: values.name, roomNumber: values.roomNumber, address: values.address, sizeSqm: values.sizeSqm });
+    return propertyEntryFieldKeys.has(normalized as keyof PropertyFormValues) ? values[normalized as keyof PropertyFormValues] : "";
+  };
+  const reviewKeysByGroup: Record<string, string[]> = Object.fromEntries(PROPERTY_BUSINESS_GROUPS.map((group) => [
+    group.id,
+    reviewSourceKeys.filter((fieldKey) => {
+      const field = findPropertyReviewField(fieldKey);
+      return field?.groupId === group.id || (!field && group.id === localSampleBusinessGroupId && propertyEntryFieldKeys.has(fieldKey as keyof PropertyFormValues));
+    }),
+  ]));
+  const displayKeysByGroup: Record<string, string[]> = Object.fromEntries(PROPERTY_BUSINESS_GROUPS.map((group) => {
+    const directoryKeys = PROPERTY_BUSINESS_FIELDS
+      .filter((field) => field.groupId === group.id && !field.duplicateOf)
+      .map((field) => field.legacyKey ?? field.key);
+    const compatibilityKeys = group.id === localSampleBusinessGroupId ? ["postalCode", "area", "furigana", "usage"] : [];
+    return [group.id, [...new Set([...directoryKeys, ...compatibilityKeys])]];
+  }));
+  const isGroupLocked = (groupId: string) => businessGroupLocks[groupId] === true;
+  const confirmReviewField = (fieldKey: string) => setBusinessReviewState((current) => ({ ...current, [fieldKey]: true }));
+  const confirmReviewGroup = (groupId: string) => {
+    const groupKeys = reviewKeysByGroup[groupId] ?? [];
+    if (!groupKeys.length) return;
+    setBusinessReviewState((current) => {
       const next = { ...current };
-      for (const fieldKey of localSample.reviews) {
-        if (isFilledValue(localSampleValue(fieldKey))) next[fieldKey] = true;
+      for (const fieldKey of groupKeys) {
+        if (isFilledValue(reviewValue(fieldKey))) next[fieldKey] = true;
       }
       return next;
     });
   };
-  const localSampleSummary = localSample ? (() => {
-    const reviewKeys = [...localSample.reviews];
-    const filledKeys = [...reviewKeys, "roomNumber"];
-    const filled = filledKeys.filter((fieldKey) => isFilledValue(localSampleValue(fieldKey))).length;
-    const reviewed = reviewKeys.filter((fieldKey) => localSampleReviewed[fieldKey] === true).length;
-    const remaining = reviewKeys.filter((fieldKey) => isFilledValue(localSampleValue(fieldKey)) && localSampleReviewed[fieldKey] !== true).length;
-    return { filled, filledTotal: filledKeys.length, reviewed, reviewTotal: reviewKeys.length, remaining };
-  })() : undefined;
+  const reviewControlsByGroup: Record<string, Record<string, LocalSampleReview>> = Object.fromEntries(PROPERTY_BUSINESS_GROUPS.map((group) => [
+    group.id,
+    Object.fromEntries((reviewKeysByGroup[group.id] ?? []).filter((fieldKey) => isFilledValue(reviewValue(fieldKey))).map((fieldKey) => [fieldKey, { reviewed: businessReviewState[fieldKey] === true, onConfirm: () => confirmReviewField(fieldKey) }])),
+  ]));
+  const reviewSummaryByGroup: Record<string, { filled: number; filledTotal: number; reviewed: number; reviewTotal: number; remaining: number } | undefined> = Object.fromEntries(PROPERTY_BUSINESS_GROUPS.map((group) => {
+    const groupKeys = reviewKeysByGroup[group.id] ?? [];
+    const displayKeys = displayKeysByGroup[group.id] ?? [];
+    if (!groupKeys.length) return [group.id, undefined];
+    const filledKeys = groupKeys.filter((fieldKey) => isFilledValue(reviewValue(fieldKey)));
+    const filledDisplayKeys = displayKeys.filter((fieldKey) => isFilledValue(reviewValue(fieldKey)));
+    const reviewed = filledKeys.filter((fieldKey) => businessReviewState[fieldKey] === true).length;
+    return [group.id, {
+      filled: filledDisplayKeys.length,
+      filledTotal: displayKeys.length,
+      reviewed,
+      reviewTotal: filledKeys.length,
+      remaining: filledKeys.filter((fieldKey) => businessReviewState[fieldKey] !== true).length,
+    }];
+  }));
+  const basicGroupLocked = isGroupLocked(localSampleBusinessGroupId);
   const renderLocalSampleReview = (fieldKey: string, children: ReactNode) => {
-    const review = localSampleReviews?.[fieldKey];
-    return review ? <LocalSampleReviewControl locale={locale} locked={localSampleLocked} {...review}>{children}</LocalSampleReviewControl> : <div className="mt-2">{children}</div>;
+    const review = reviewControlsByGroup[localSampleBusinessGroupId]?.[normalizePropertyReviewKey(fieldKey)];
+    return review ? <LocalSampleReviewControl locale={locale} locked={basicGroupLocked} {...review}>{children}</LocalSampleReviewControl> : <div className="mt-2">{children}</div>;
   };
 
   return (
@@ -673,24 +743,27 @@ export function PropertyResponsiveForm({ action, locale, initialValues, initialB
           const fields = PROPERTY_BUSINESS_FIELDS.filter((field) => field.groupId === group.id && !field.duplicateOf);
           const hasValue = fields.some((field) => propertyBusinessFieldValue(field, businessFields, { name: values.name, roomNumber: values.roomNumber, address: values.address, sizeSqm: values.sizeSqm }).trim());
           const basicCompatibility = index === 0 ? (
-            <div className={`mb-6 grid max-w-5xl gap-x-6 gap-y-6 rounded-lg border px-0 py-3 md:grid-cols-2 ${localSampleLocked ? "border-slate-300 bg-slate-200/80" : "border-blue-100 bg-blue-50/50"}`}>
+            <div className={`mb-6 grid max-w-5xl gap-x-6 gap-y-6 rounded-lg border px-0 py-3 md:grid-cols-2 ${basicGroupLocked ? "border-slate-300 bg-slate-200/80" : "border-blue-100 bg-blue-50/50"}`}>
               <div className="min-w-0 md:col-span-2"><p className="text-xs font-bold uppercase tracking-wide text-slate-500">{locale === "zh" ? "物件基本信息" : locale === "ko" ? "매물 기본 정보" : "物件の基本情報"}</p></div>
               <div className="min-w-0 space-y-0">
                 <label htmlFor="property-postalCode" className="block text-sm font-semibold text-slate-700">{text.postalCode}</label>
                 {renderLocalSampleReview("postalCode", <>
                   <div className="grid grid-cols-[minmax(0,1fr)_auto] gap-2">
-                    <input {...fieldProps("postalCode", "property-postalCode", localSampleLocked)} onChange={(event) => { if (!localSampleLocked) { updateValue("postalCode", event.target.value); setPostalLookupStatus("idle"); } }} onBlur={() => { if (!localSampleLocked && values.postalCode && !isValidJapanesePostalCode(values.postalCode)) setPostalLookupStatus("invalid"); }} inputMode="numeric" autoComplete="postal-code" className={`${inputClass} ${localSampleLocked ? "!bg-slate-100" : ""}`} />
-                    <button type="button" onClick={() => void lookupPostalCode(values.postalCode)} disabled={localSampleLocked || postalLookupStatus === "loading"} className={`min-h-11 rounded-lg border px-3 text-sm font-bold disabled:cursor-not-allowed ${localSampleLocked ? "border-slate-300 bg-slate-200 text-slate-500" : "border-slate-300 bg-white text-slate-700 hover:bg-slate-50"}`}>{text.postalSearch}</button>
+                    <input {...fieldProps("postalCode", "property-postalCode", basicGroupLocked)} onChange={(event) => { if (!basicGroupLocked) { updateValue("postalCode", event.target.value); setPostalLookupStatus("idle"); } }} onBlur={() => { if (!basicGroupLocked && values.postalCode && !isValidJapanesePostalCode(values.postalCode)) setPostalLookupStatus("invalid"); }} inputMode="numeric" autoComplete="postal-code" className={`${inputClass} ${basicGroupLocked ? "!bg-slate-100" : ""}`} />
+                    <button type="button" onClick={() => void lookupPostalCode(values.postalCode)} disabled={basicGroupLocked || postalLookupStatus === "loading"} className={`min-h-11 rounded-lg border px-3 text-sm font-bold disabled:cursor-not-allowed ${basicGroupLocked ? "border-slate-300 bg-slate-200 text-slate-500" : "border-slate-300 bg-white text-slate-700 hover:bg-slate-50"}`}>{text.postalSearch}</button>
                   </div>
                   {postalLookupStatus === "loading" ? <p role="status" className="text-xs font-semibold text-slate-600">{text.postalLookupLoading}</p> : postalLookupStatus === "found" ? <p role="status" className="text-xs font-semibold text-emerald-700">{text.postalLookup}</p> : postalLookupStatus === "not_found" ? <p role="status" className="text-xs font-semibold text-amber-700">{text.postalLookupNotFound}</p> : (postalLookupStatus === "unavailable" || postalLookupStatus === "error") ? <p role="alert" className="text-xs font-semibold text-amber-700">{text.postalLookupUnavailable}</p> : postalLookupStatus === "invalid" ? <p role="alert" className="text-xs font-semibold text-rose-700">{text.postalLookupInvalid}</p> : null}
                 </>)}
               </div>
-              <div className="min-w-0 space-y-0"><label htmlFor="property-area" className="block text-sm font-semibold text-slate-700">{text.area}</label>{renderLocalSampleReview("area", <input {...fieldProps("area", "property-area", localSampleLocked)} className={`${inputClass} ${localSampleLocked ? "!bg-slate-100" : ""}`} />)}</div>
-              <div className="min-w-0 space-y-0"><label htmlFor="property-furigana" className="block text-sm font-semibold text-slate-700">{text.furigana}</label>{renderLocalSampleReview("furigana", <input {...fieldProps("furigana", "property-furigana", localSampleLocked)} className={`${inputClass} ${localSampleLocked ? "!bg-slate-100" : ""}`} />)}</div>
-              <div className="min-w-0 space-y-0"><label htmlFor="property-usage" className="block text-sm font-semibold text-slate-700">{text.usage}</label>{renderLocalSampleReview("usage", <input {...fieldProps("usage", "property-usage", localSampleLocked)} className={`${inputClass} ${localSampleLocked ? "!bg-slate-100" : ""}`} />)}</div>
+              <div className="min-w-0 space-y-0"><label htmlFor="property-area" className="block text-sm font-semibold text-slate-700">{text.area}</label>{renderLocalSampleReview("area", <input {...fieldProps("area", "property-area", basicGroupLocked)} className={`${inputClass} ${basicGroupLocked ? "!bg-slate-100" : ""}`} />)}</div>
+              <div className="min-w-0 space-y-0"><label htmlFor="property-furigana" className="block text-sm font-semibold text-slate-700">{text.furigana}</label>{renderLocalSampleReview("furigana", <input {...fieldProps("furigana", "property-furigana", basicGroupLocked)} className={`${inputClass} ${basicGroupLocked ? "!bg-slate-100" : ""}`} />)}</div>
+              <div className="min-w-0 space-y-0"><label htmlFor="property-usage" className="block text-sm font-semibold text-slate-700">{text.usage}</label>{renderLocalSampleReview("usage", <input {...fieldProps("usage", "property-usage", basicGroupLocked)} className={`${inputClass} ${basicGroupLocked ? "!bg-slate-100" : ""}`} />)}</div>
             </div>
           ) : null;
-          return <PropertyBusinessSection key={group.id} group={group} fields={fields} values={businessFields} legacy={{ name: values.name, roomNumber: values.roomNumber, address: values.address, sizeSqm: values.sizeSqm }} locale={locale} initialExpanded={index === 0 || hasValue} beforeFields={basicCompatibility} localSampleReviews={index === 0 ? localSampleReviews : undefined} localSampleSummary={index === 0 ? localSampleSummary : undefined} onConfirmLocalSampleGroup={index === 0 && localSampleSummary?.remaining ? confirmLocalSampleGroup : undefined} localSampleLocked={index === 0 ? localSampleLocked : undefined} onToggleLocalSampleLock={index === 0 ? toggleLocalSampleLock : undefined} legacyErrors={{ name: fieldError("name"), roomNumber: fieldError("roomNumber"), address: fieldError("address"), sizeSqm: fieldError("sizeSqm") }} onBusinessChange={updateBusinessValue} onLegacyChange={updateLegacyValue} />;
+          const groupSummary = reviewSummaryByGroup[group.id];
+          const groupLockLabel = group.id === localSampleBusinessGroupId ? copy[locale].localSampleLock : copy[locale].localSampleLockGroup(group.label);
+          const groupUnlockLabel = group.id === localSampleBusinessGroupId ? copy[locale].localSampleUnlock : copy[locale].localSampleUnlockGroup(group.label);
+          return <PropertyBusinessSection key={group.id} group={group} fields={fields} values={businessFields} legacy={{ name: values.name, roomNumber: values.roomNumber, address: values.address, sizeSqm: values.sizeSqm }} locale={locale} initialExpanded={index === 0 || hasValue} beforeFields={basicCompatibility} localSampleReviews={reviewControlsByGroup[group.id]} localSampleSummary={groupSummary} onConfirmLocalSampleGroup={groupSummary?.remaining ? () => confirmReviewGroup(group.id) : undefined} localSampleLocked={isGroupLocked(group.id)} onToggleLocalSampleLock={() => toggleBusinessGroupLock(group.id)} localSampleLockLabel={groupLockLabel} localSampleUnlockLabel={groupUnlockLabel} legacyErrors={{ name: fieldError("name"), roomNumber: fieldError("roomNumber"), address: fieldError("address"), sizeSqm: fieldError("sizeSqm") }} onBusinessChange={updateBusinessValue} onLegacyChange={updateLegacyValue} />;
         })}
       </section>
 
