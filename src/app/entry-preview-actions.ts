@@ -1,6 +1,6 @@
 "use server";
 
-import { requireTenantSession } from "@/lib/tenant-session";
+import { requireTenantSession, TenantSessionError } from "@/lib/tenant-session";
 import { getLocale } from "@/lib/locale";
 import type { Locale } from "@/lib/locale";
 import { validateEntryUploads } from "@/lib/entry-upload-validation";
@@ -73,12 +73,28 @@ function readerFailureMessage(locale: Locale, errorCode: string) {
 
 /** Ephemeral suggestions only: this action never creates a record, job, or attachment. */
 export async function previewEntryDocumentsAction(formData: FormData): Promise<EntryPreviewState> {
-  const session = await requireTenantSession({ permission: "source.upload" });
-  const locale = await getLocale();
   const requestId = randomUUID();
   const startedAt = Date.now();
   const kind = String(formData.get("previewKind") ?? "");
   const caseContext = formData.get("previewContext") === "case";
+  logOperationalEvent({ event: "entry_preview_invoked", requestId, detail: { kind, context: caseContext ? "case" : "entry" } });
+  let session;
+  try {
+    session = await requireTenantSession({ permission: "source.upload" });
+  } catch (error) {
+    logOperationalEvent({
+      event: "entry_preview_rejected",
+      requestId,
+      outcome: "failed",
+      detail: {
+        durationMs: Date.now() - startedAt,
+        failureStage: "tenant_session",
+        failureCode: error instanceof TenantSessionError ? `tenant_${error.code}` : "tenant_session_failed",
+      },
+    });
+    throw error;
+  }
+  const locale = await getLocale();
   const rawFiles = formData.getAll("uploadFile").filter((value): value is File => value instanceof File && value.size > 0);
   let files = rawFiles;
   try {
