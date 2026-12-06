@@ -36,7 +36,7 @@ export async function buildEntryRequestPayloadDigest(input: {
   }
   const volatileFields = new Set([
     "uploadFile", "caseUploadFile", "entryStagedFiles", "entryReadProofs", "entryReadFileKeys",
-    "entryPreviewDecisions", "entryPreviewFileIndex", "entryPreviewChunkIndex", "entryPreviewChunkProofs", "entryIntentId", "entryRequestKey", "entryPayloadDigest", "entryClaimToken", "caseDraftReturn", "returnTo",
+    "entryPreviewDecisions", "entryIntentId", "entryRequestKey", "entryPayloadDigest", "entryClaimToken", "caseDraftReturn", "returnTo",
     "submitReturnTo", "afterSave",
   ]);
   const formValues = input.formData
@@ -77,27 +77,6 @@ export function readEntryPreviewDecisions(formData: FormData): Record<string, "c
   } catch { return {}; }
 }
 
-export async function verifyEntryPreviewProofToken(input: {
-  token: string;
-  fileKey: string;
-  file: File;
-  session: PreviewSession;
-  kind?: "customer" | "property";
-  context: "entry" | "case";
-}): Promise<EntryPreviewProofPayload> {
-  if (typeof input.token !== "string" || input.token.length > 200_000) throw new Error("entry_preview_proof_invalid");
-  const [encoded, supplied, extra] = input.token.split(".");
-  if (!encoded || !supplied || extra) throw new Error("entry_preview_proof_invalid");
-  const expected = signature(encoded);
-  const actual = Buffer.from(supplied, "base64url");
-  if (actual.length !== expected.length || !timingSafeEqual(expected, actual)) throw new Error("entry_preview_proof_invalid");
-  let payload: EntryPreviewProofPayload;
-  try { payload = JSON.parse(Buffer.from(encoded, "base64url").toString("utf8")); } catch { throw new Error("entry_preview_proof_invalid"); }
-  if (payload.tenantId !== input.session.tenant.id || payload.userId !== input.session.user.id || payload.context !== input.context || (input.kind && payload.kind !== input.kind) || payload.fileKey !== input.fileKey || payload.expiresAt <= Date.now() || !Array.isArray(payload.candidates)) throw new Error("entry_preview_proof_invalid");
-  if (entryFileKey(input.file) !== input.fileKey || createHash("sha256").update(Buffer.from(await input.file.arrayBuffer())).digest("hex") !== payload.digest) throw new Error("entry_preview_proof_invalid");
-  return payload;
-}
-
 /** Validate automatic and explicit candidate decisions against signed proofs. */
 export function validateEntryPreviewDecisions(formData: FormData, proofs: ReadonlyMap<string, EntryPreviewProofPayload>): boolean {
   if (formData.get("entryAutoSave") !== "1") return true;
@@ -123,9 +102,17 @@ export async function verifyEntryPreviewProofs(input: { formData: FormData; file
   try { raw = JSON.parse(String(input.formData.get("entryReadProofs") ?? "{}")); } catch { throw new Error("entry_preview_proof_invalid"); }
   if (!raw || typeof raw !== "object" || Array.isArray(raw)) throw new Error("entry_preview_proof_invalid");
   for (const [fileKey, token] of Object.entries(raw)) {
+    if (typeof token !== "string" || token.length > 200_000) throw new Error("entry_preview_proof_invalid");
+    const [encoded, supplied, extra] = token.split(".");
+    if (!encoded || !supplied || extra) throw new Error("entry_preview_proof_invalid");
+    const expected = signature(encoded);
+    const actual = Buffer.from(supplied, "base64url");
+    if (actual.length !== expected.length || !timingSafeEqual(expected, actual)) throw new Error("entry_preview_proof_invalid");
+    let payload: EntryPreviewProofPayload;
+    try { payload = JSON.parse(Buffer.from(encoded, "base64url").toString("utf8")); } catch { throw new Error("entry_preview_proof_invalid"); }
+    if (payload.tenantId !== input.session.tenant.id || payload.userId !== input.session.user.id || payload.context !== input.context || (input.kind && payload.kind !== input.kind) || payload.fileKey !== fileKey || payload.expiresAt <= Date.now() || !Array.isArray(payload.candidates)) throw new Error("entry_preview_proof_invalid");
     const matching = input.files.filter((file) => entryFileKey(file) === fileKey);
-    if (matching.length !== 1) throw new Error("entry_preview_proof_invalid");
-    const payload = await verifyEntryPreviewProofToken({ token: String(token), fileKey, file: matching[0], session: input.session, kind: input.kind, context: input.context });
+    if (matching.length !== 1 || createHash("sha256").update(Buffer.from(await matching[0].arrayBuffer())).digest("hex") !== payload.digest) throw new Error("entry_preview_proof_invalid");
     result.set(fileKey, payload);
   }
   // A browser cannot replace a signed proof with a bare filename claim.

@@ -115,18 +115,11 @@ Module._load = function(request, parent, ...rest) {
     ] };
     return { documentType: "identity_passport", pages: page(["Name: Synthetic Person"]), candidates: [{ ...shared, fieldKey: "applicant.name" }, { ...shared, fieldKey: "applicant.residenceCardNumber", value: "DO_NOT_MAP" }] };
   } };
-  if (request === "@/lib/openai-object-reader") return { readObjectDocumentWithOpenAi: async ({ filename, documentType, chunkIndex }) => {
+  if (request === "@/lib/openai-object-reader") return { readObjectDocumentWithOpenAi: async ({ filename, documentType }) => {
     readerCalls += 1;
     objectDocumentType = documentType;
     if (filename === "object-fail.pdf") throw new ObjectReaderContractError("synthetic_object_reader_failure");
     const shared = { value: "Example", pageNumber: 2, sourceText: "Property: Example", uncertainty: "clear", subjectKey: "one", subjectLabel: "property" };
-    if (filename === "long-property.pdf") {
-      const index = Number(chunkIndex ?? 0);
-      return {
-        processingMetadata: { provider: "synthetic", chunking: { pageCount: 15, chunkCount: 3, chunkPages: 6, completedChunks: index + 1, failedChunks: 0, pendingChunks: 2 - index, chunkIndex: index, complete: index === 2 } },
-        candidates: [{ ...shared, value: `Chunk ${index + 1}`, pageNumber: index * 6 + 1, sourceText: `Property: Chunk ${index + 1}`, fieldKey: "property.name" }],
-      };
-    }
     return { candidates: [{ ...shared, fieldKey: "property.name" }, { ...shared, fieldKey: "property.listingPrice", value: "750-800 JPY" }, { ...shared, fieldKey: "lease.rent", value: "50000" }] };
   } };
   return originalLoad.call(this, request, parent, ...rest);
@@ -269,32 +262,6 @@ const propertyFailure = await previewEntryDocumentsAction(request("property", ["
 assert.equal(propertyFailure.status, "error");
 assert.equal(propertyFailure.errorCode, "object_reader_synthetic_object_reader_failure", "property reader contract failures must stay inside the per-file preview boundary");
 assert.equal(propertyFailure.candidates.length, 0);
-const longProperty = request("property", ["long-property.pdf"]);
-longProperty.set("entryPreviewFileIndex", "0");
-longProperty.set("entryPreviewChunkIndex", "0");
-longProperty.set("entryPreviewChunkProofs", "{}");
-const longChunk0 = await previewEntryDocumentsAction(longProperty);
-assert.equal(longChunk0.status, "ready");
-assert.equal(longChunk0.readFileKeys.length, 0, "an incomplete first chunk must not mark the source read");
-assert.equal(longChunk0.chunkProgress.complete, false);
-longProperty.set("entryPreviewChunkIndex", "1");
-longProperty.set("entryPreviewChunkProofs", JSON.stringify(longChunk0.chunkProofs));
-const longChunk1 = await previewEntryDocumentsAction(longProperty);
-assert.equal(longChunk1.status, "ready");
-assert.equal(longChunk1.chunkProgress.pendingChunks, undefined, "the action returns only public progress fields");
-assert.equal(longChunk1.readFileKeys.length, 0);
-longProperty.set("entryPreviewChunkIndex", "2");
-longProperty.set("entryPreviewChunkProofs", JSON.stringify(longChunk1.chunkProofs));
-const longChunk2 = await previewEntryDocumentsAction(longProperty);
-assert.equal(longChunk2.status, "ready");
-assert.deepEqual(longChunk2.readFileKeys, ["long-property.pdf:14"]);
-assert.deepEqual(longChunk2.candidates.map((candidate) => candidate.value), ["Chunk 1", "Chunk 2", "Chunk 3"]);
-const outOfOrder = request("property", ["long-property.pdf"]);
-outOfOrder.set("entryPreviewFileIndex", "0");
-outOfOrder.set("entryPreviewChunkIndex", "2");
-outOfOrder.set("entryPreviewChunkProofs", "{}");
-const outOfOrderResult = await previewEntryDocumentsAction(outOfOrder);
-assert.equal(outOfOrderResult.errorCode, "entry_preview_chunk_sequence_invalid", "a skipped chunk cannot be promoted to a complete read");
 const partial = await previewEntryDocumentsAction(request("customer", ["good.pdf", "fail.pdf"]));
 assert.equal(partial.status, "error");
 assert.equal(partial.candidates.length, 1);

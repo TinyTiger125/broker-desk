@@ -290,8 +290,6 @@ export async function persistObjectReaderJobExtraction(input: {
   if (!content?.length) throw new Error("object_import_source_attachment_unreadable");
   const sourceFileHash = createHash("sha256").update(content).digest("hex");
   const attribution = selectSingleObjectReaderCandidates(input.response.candidates);
-  const partialRead = input.response.processingMetadata?.chunking?.complete === false
-    || Boolean(input.response.processingMetadata?.chunking?.failedChunks);
   // An empty model response is also a no-readable-fields result. It must not
   // be classified as an attribution conflict or later reported as mapped.
   const allNotFound = input.response.candidates.length === 0 || input.response.candidates.every((field) => field.uncertainty === "not_found");
@@ -324,24 +322,14 @@ export async function persistObjectReaderJobExtraction(input: {
     userId: input.userId,
     id: target.id,
     status: "processing",
-    ...(partialRead
-      ? { errorCode: "object_reader_partial", errorSummary: "部分页面已读取，但仍有页面未完成；候选仅供人工核对，未按完整资料自动处理。" }
-      : { errorCode: undefined, errorSummary: undefined }),
+    errorCode: undefined,
+    errorSummary: undefined,
     documentType: input.response.documentType,
     processingMetadata: input.response.processingMetadata,
   });
   const candidates = await persistObjectReaderExtraction({ target: { ...target, sourceAttachmentId: target.sourceAttachmentId }, sourceFileHash, fields: extracted });
   const hasReadableCandidate = extracted.some((field) => field.uncertainty !== "not_found" && field.value.trim());
-  await updateObjectImportTarget({
-    tenantId: input.tenantId,
-    userId: input.userId,
-    id: target.id,
-    status: candidates.length && hasReadableCandidate ? "needs_review" : "failed",
-    errorCode: candidates.length && hasReadableCandidate ? partialRead ? "object_reader_partial" : undefined : "object_reader_no_readable_fields",
-    errorSummary: candidates.length && hasReadableCandidate
-      ? partialRead ? "部分页面已读取，但仍有页面未完成；候选仅供人工核对，未按完整资料自动处理。" : undefined
-      : "No readable object fields were extracted.",
-  });
+  await updateObjectImportTarget({ tenantId: input.tenantId, userId: input.userId, id: target.id, status: candidates.length && hasReadableCandidate ? "needs_review" : "failed", errorCode: candidates.length && hasReadableCandidate ? undefined : "object_reader_no_readable_fields", errorSummary: candidates.length && hasReadableCandidate ? undefined : "No readable object fields were extracted." });
   return { target: await getObjectImportTargetByJob({ ...input, importJobId: input.job.id }), candidates, attribution: attribution.status };
 }
 
