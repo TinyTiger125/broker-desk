@@ -67,6 +67,17 @@ export type ObjectReaderProcessingMetadata = {
   taskId?: string;
   reasoningEffort?: string;
   usage?: Record<string, unknown>;
+  /** Safe aggregate metadata for bounded multi-request PDF reads. */
+  chunking?: {
+    pageCount: number;
+    chunkCount: number;
+    chunkPages: number;
+    completedChunks: number;
+    failedChunks: number;
+    pendingChunks?: number;
+    chunkIndex?: number;
+    complete?: boolean;
+  };
 };
 
 /**
@@ -242,12 +253,40 @@ function parseProcessingMetadata(value: unknown): ObjectReaderProcessingMetadata
       ? raw.usage as Record<string, unknown>
       : null;
   if (usage === null) throw new ObjectReaderContractError("invalid processing usage");
+  const rawChunking = raw.chunking;
+  let chunking: ObjectReaderProcessingMetadata["chunking"];
+  if (rawChunking !== undefined) {
+    if (!rawChunking || typeof rawChunking !== "object" || Array.isArray(rawChunking)) throw new ObjectReaderContractError("invalid processing chunking");
+    const chunk = rawChunking as Record<string, unknown>;
+    const numeric = ["pageCount", "chunkCount", "chunkPages", "completedChunks", "failedChunks"];
+    if (chunk.pendingChunks !== undefined && (!Number.isInteger(chunk.pendingChunks) || Number(chunk.pendingChunks) < 0)) throw new ObjectReaderContractError("invalid processing chunking");
+    if (numeric.some((key) => !Number.isInteger(chunk[key]) || Number(chunk[key]) < 0)) throw new ObjectReaderContractError("invalid processing chunking");
+    if (Number(chunk.pageCount) < 1 || Number(chunk.chunkCount) < 1 || Number(chunk.chunkPages) < 1
+      || Number(chunk.completedChunks) + Number(chunk.failedChunks) + Number(chunk.pendingChunks ?? 0) !== Number(chunk.chunkCount)) {
+      throw new ObjectReaderContractError("invalid processing chunking");
+    }
+    if (chunk.chunkIndex !== undefined && (!Number.isInteger(chunk.chunkIndex) || Number(chunk.chunkIndex) < 0 || Number(chunk.chunkIndex) >= Number(chunk.chunkCount))) {
+      throw new ObjectReaderContractError("invalid processing chunking");
+    }
+    if (chunk.complete !== undefined && typeof chunk.complete !== "boolean") throw new ObjectReaderContractError("invalid processing chunking");
+    chunking = {
+      pageCount: Number(chunk.pageCount),
+      chunkCount: Number(chunk.chunkCount),
+      chunkPages: Number(chunk.chunkPages),
+      completedChunks: Number(chunk.completedChunks),
+      failedChunks: Number(chunk.failedChunks),
+      ...(chunk.pendingChunks === undefined ? {} : { pendingChunks: Number(chunk.pendingChunks) }),
+      ...(chunk.chunkIndex === undefined ? {} : { chunkIndex: Number(chunk.chunkIndex) }),
+      ...(chunk.complete === undefined ? {} : { complete: Boolean(chunk.complete) }),
+    };
+  }
   return {
     provider: raw.provider.trim(),
     ...(model ? { model } : {}),
     ...(taskId ? { taskId } : {}),
     ...(reasoningEffort ? { reasoningEffort } : {}),
     ...(usage ? { usage } : {}),
+    ...(chunking ? { chunking } : {}),
   };
 }
 

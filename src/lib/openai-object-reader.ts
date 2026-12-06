@@ -18,9 +18,22 @@ import {
 const OBJECT_READER_TIMEOUT_MS = 50_000;
 const OBJECT_READER_MAX_OUTPUT_TOKENS = 12_000;
 
+/**
+ * Keep each provider request bounded for long important-matters PDFs. The
+ * browser submits these page windows sequentially as separate actions, while
+ * each response still has a small, page-indexed evidence window.
+ */
+export const OBJECT_READER_PDF_CHUNK_PAGES = 6;
+/** Keep the established 64-page reader ceiling while allowing every legal page count. */
+export const OBJECT_READER_MAX_PDF_CHUNKS = Math.ceil(OBJECT_READER_MAX_PAGES / OBJECT_READER_PDF_CHUNK_PAGES);
+
 export type ObjectReaderDiagnostics = {
   requestId?: string;
   fileIndex?: number;
+  chunkIndex?: number;
+  chunkCount?: number;
+  pageStart?: number;
+  pageEnd?: number;
 };
 export const OBJECT_READER_FIELD_KEYS = [
   "property.furigana", "property.name", "property.roomNumber", "property.postalCode", "property.address", "property.usage",
@@ -126,7 +139,7 @@ export function buildOpenAiObjectReaderInput(buffer: Buffer, filename: string, d
   }];
 }
 
-export async function readObjectDocumentWithOpenAi(input: { buffer: Buffer; filename: string; documentType?: PropertyDocumentType; signal?: AbortSignal; diagnostics?: ObjectReaderDiagnostics }): Promise<ObjectReaderResponse> {
+async function readObjectDocumentWithOpenAiSingle(input: { buffer: Buffer; filename: string; documentType?: PropertyDocumentType; signal?: AbortSignal; diagnostics?: ObjectReaderDiagnostics }): Promise<ObjectReaderResponse> {
   const controller = new AbortController();
   const timer = setTimeout(() => controller.abort(), OBJECT_READER_TIMEOUT_MS);
   const signal = input.signal ? AbortSignal.any([input.signal, controller.signal]) : controller.signal;
@@ -238,4 +251,141 @@ export async function readObjectDocumentWithOpenAi(input: { buffer: Buffer; file
   } finally {
     clearTimeout(timer);
   }
+}
+
+export type ObjectReaderPdfChunk = {
+  buffer: Buffer;
+  pageStart: number;
+  pageEnd: number;
+};
+
+/** Split only PDFs; images and already-small PDFs keep the single-call path. */
+export async function splitObjectReaderPdf(buffer: Buffer): Promise<ObjectReaderPdfChunk[]> {
+  let source: PDFDocument;
+  try {
+    source = await PDFDocument.load(buffer, { ignoreEncryption: true });
+  } catch {
+    throw new ObjectReaderContractError("invalid_pdf");
+  }
+  const pageCount = source.getPageCount();
+  if (!Number.isInteger(pageCount) || pageCount < 1 || pageCount > OBJECT_READER_MAX_PAGES) {
+    throw new ObjectReaderContractError("too many pages");
+  }
+  const chunkCount = Math.ceil(pageCount / OBJECT_READER_PDF_CHUNK_PAGES);
+  if (chunkCount > OBJECT_READER_MAX_PDF_CHUNKS) {
+    throw new ObjectReaderContractError("too many_pdf_chunks");
+  }
+  if (chunkCount === 1) return [{ buffer, pageStart: 1, pageEnd: pageCount }];
+  const chunks: ObjectReaderPdfChunk[] = [];
+  for (let start = 0; start < pageCount; start += OBJECT_READER_PDF_CHUNK_PAGES) {
+    const end = Math.min(start + OBJECT_READER_PDF_CHUNK_PAGES, pageCount);
+    const chunk = await PDFDocument.create();
+    const pages = await chunk.copyPages(source, Array.from({ length: end - start }, (_, index) => start + index));
+    for (const page of pages) chunk.addPage(page);
+    chunks.push({ buffer: Buffer.from(await chunk.save()), pageStart: start + 1, pageEnd: end });
+  }
+  return chunks;
+}
+
+function offsetObjectReaderResponse(response: ObjectReaderResponse, pageOffset: number): ObjectReaderResponse {
+  return {
+    ...response,
+    pages: response.pages.map((page) => ({ ...page, pageNumber: page.pageNumber + pageOffset })),
+    candidates: response.candidates.map((candidate) => ({
+      ...candidate,
+      ...(candidate.pageNumber > 0 ? { pageNumber: candidate.pageNumber + pageOffset } : {}),
+    })),
+  };
+}
+
+/**
+ * Read one bounded PDF window. For a long PDF, the caller must send one
+ * `chunkIndex` per request; this function deliberately refuses to fan out all
+ * windows inside one Server Action, because that would restore the original
+ * single-request timeout ceiling.
+ */
+export async function readObjectDocumentWithOpenAi(input: { buffer: Buffer; filename: string; documentType?: PropertyDocumentType; signal?: AbortSignal; diagnostics?: ObjectReaderDiagnostics; chunkIndex?: number }): Promise<ObjectReaderResponse> {
+  if (!input.filename.toLowerCase().endsWith(".pdf")) return readObjectDocumentWithOpenAiSingle(input);
+
+  const chunks = await splitObjectReaderPdf(input.buffer);
+  if (chunks.length <= 1) return readObjectDocumentWithOpenAiSingle(input);
+
+  if (input.chunkIndex !== undefined) {
+    if (!Number.isInteger(input.chunkIndex) || input.chunkIndex < 0 || input.chunkIndex >= chunks.length) {
+      throw new ObjectReaderContractError("invalid_pdf_chunk_index");
+    }
+    const chunk = chunks[input.chunkIndex];
+    const response = await readObjectDocumentWithOpenAiSingle({
+      ...input,
+      buffer: chunk.buffer,
+      diagnostics: {
+        ...input.diagnostics,
+        chunkIndex: input.chunkIndex,
+        chunkCount: chunks.length,
+        pageStart: chunk.pageStart,
+        pageEnd: chunk.pageEnd,
+      },
+    });
+    return {
+      ...offsetObjectReaderResponse(response, chunk.pageStart - 1),
+      processingMetadata: {
+        ...(response.processingMetadata ?? { provider: "openai_responses" }),
+        chunking: {
+          pageCount: chunks[chunks.length - 1].pageEnd,
+          chunkCount: chunks.length,
+          chunkPages: OBJECT_READER_PDF_CHUNK_PAGES,
+          completedChunks: input.chunkIndex + 1,
+          failedChunks: 0,
+          pendingChunks: chunks.length - input.chunkIndex - 1,
+          chunkIndex: input.chunkIndex,
+          complete: input.chunkIndex === chunks.length - 1,
+        },
+      },
+    };
+  }
+  throw new ObjectReaderContractError("pdf_chunk_request_required");
+}
+
+/**
+ * Durable import workers already run outside the interactive Server Action.
+ * Keep their existing job contract by processing the same bounded windows
+ * sequentially; incomplete windows are returned as review-only metadata and
+ * never promoted to a complete import.
+ */
+export async function readObjectDocumentWithOpenAiForWorker(input: { buffer: Buffer; filename: string; documentType?: PropertyDocumentType; signal?: AbortSignal; diagnostics?: ObjectReaderDiagnostics }): Promise<ObjectReaderResponse> {
+  if (!input.filename.toLowerCase().endsWith(".pdf")) return readObjectDocumentWithOpenAi(input);
+  const chunks = await splitObjectReaderPdf(input.buffer);
+  if (chunks.length <= 1) return readObjectDocumentWithOpenAi(input);
+  const responses: ObjectReaderResponse[] = [];
+  let failedChunks = 0;
+  for (let chunkIndex = 0; chunkIndex < chunks.length; chunkIndex += 1) {
+    try {
+      responses.push(await readObjectDocumentWithOpenAi({ ...input, chunkIndex }));
+    } catch (error) {
+      failedChunks += 1;
+      logOperationalEvent({
+        event: "property_reader_worker_chunk_failed",
+        requestId: input.diagnostics?.requestId,
+        outcome: "failed",
+        detail: { chunkIndex, pageStart: chunks[chunkIndex].pageStart, pageEnd: chunks[chunkIndex].pageEnd, failureCode: error instanceof ObjectReaderContractError ? error.reason : "chunk_failed" },
+      });
+    }
+  }
+  if (!responses.length) throw new ObjectReaderContractError("all_pdf_chunks_failed");
+  const first = responses[0];
+  const chunking = {
+    pageCount: chunks[chunks.length - 1].pageEnd,
+    chunkCount: chunks.length,
+    chunkPages: OBJECT_READER_PDF_CHUNK_PAGES,
+    completedChunks: responses.length,
+    failedChunks,
+    pendingChunks: 0,
+    complete: failedChunks === 0,
+  };
+  return {
+    documentType: first.documentType,
+    pages: responses.flatMap((response) => response.pages).sort((left, right) => left.pageNumber - right.pageNumber),
+    candidates: responses.flatMap((response) => response.candidates),
+    processingMetadata: { ...(first.processingMetadata ?? { provider: "openai_responses" }), chunking },
+  };
 }

@@ -19,7 +19,7 @@ import { extractIdentityDocumentsFromFiles } from "@/lib/identity-document-extra
 import type { InputFileExtractionResult } from "@/lib/input-file-extractor";
 import { ProductionReadinessError } from "@/lib/production-readiness";
 import { RemoteDocumentReaderError } from "@/lib/identity-reader-contract";
-import { readObjectDocumentWithOpenAi } from "@/lib/openai-object-reader";
+import { readObjectDocumentWithOpenAi, readObjectDocumentWithOpenAiForWorker } from "@/lib/openai-object-reader";
 import type { ObjectReaderResponse } from "@/lib/object-reader-contract";
 import { isStandaloneCustomerTarget } from "@/lib/customer-identity-field-catalog";
 import type { Client } from "@/lib/data.memory";
@@ -39,6 +39,10 @@ type IdentityImportPayload = {
   /** Bounded local history retained when an object source is explicitly retried. */
   objectReaderHistory?: Array<{ recordedAt: string; response: ObjectReaderResponse }>;
 };
+
+// Keep lightweight test/runtime adapters that only implement the original
+// reader export compatible while production workers use bounded PDF windows.
+const readObjectDocumentForWorker = readObjectDocumentWithOpenAiForWorker ?? readObjectDocumentWithOpenAi;
 
 const CUSTOMER_NAME_FIELD_KEYS = new Set(["name", "nameLatin", "nameKanji", "nameKatakana"]);
 
@@ -225,7 +229,7 @@ export async function processIdentityImportJob(input: {
     const previousPayload = parsePayload(job.notes);
     const objectImport = parseObjectImportNotes(job.notes);
     const objectReader = objectImport?.targetObjectType === "property"
-      ? await readObjectDocumentWithOpenAi({ buffer: readableSources[0].buffer, filename: readableSources[0].filename, documentType: objectTarget?.documentType })
+      ? await readObjectDocumentForWorker({ buffer: readableSources[0].buffer, filename: readableSources[0].filename, documentType: objectTarget?.documentType })
       : undefined;
     const inputExtraction = objectReader ? undefined : await extractIdentityDocumentsFromFiles(readableSources, {
       requireModel: objectTarget?.targetType === "party" && !objectTarget.caseId,

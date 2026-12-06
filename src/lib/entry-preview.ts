@@ -28,6 +28,8 @@ export type EntryPreviewState = {
   candidates: EntryPreviewCandidate[];
   readFileKeys: string[];
   readProofs?: Record<string, string>;
+  chunkProofs?: Record<string, string[]>;
+  chunkProgress?: { fileIndex: number; chunkIndex: number; chunkCount: number; complete: boolean };
   errorCode?: string;
   message?: string;
 };

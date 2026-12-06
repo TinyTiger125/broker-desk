@@ -127,7 +127,7 @@ const copy = {
   },
 } as const;
 
-export function buildEntryPreviewFormData(files: readonly File[], kind: EntryPreviewKind, context?: "entry" | "case", stagedFiles: readonly EntryUploadStagedFileRef[] = []) {
+export function buildEntryPreviewFormData(files: readonly File[], kind: EntryPreviewKind, context?: "entry" | "case", stagedFiles: readonly EntryUploadStagedFileRef[] = [], chunk?: { fileIndex: number; chunkIndex: number; chunkProofs: Record<string, string[]> }) {
   const formData = new FormData();
   formData.set("previewKind", kind);
   if (context) formData.set("previewContext", context);
@@ -136,6 +136,11 @@ export function buildEntryPreviewFormData(files: readonly File[], kind: EntryPre
     if (!stagedByKey.has(entryFileKey(file))) formData.append("uploadFile", file);
   });
   if (stagedFiles.length) formData.set("entryStagedFiles", JSON.stringify(stagedFiles));
+  if (chunk) {
+    formData.set("entryPreviewFileIndex", String(chunk.fileIndex));
+    formData.set("entryPreviewChunkIndex", String(chunk.chunkIndex));
+    formData.set("entryPreviewChunkProofs", JSON.stringify(chunk.chunkProofs));
+  }
   return formData;
 }
 
@@ -152,11 +157,14 @@ export function mergeEntryPreviewStates(previous: EntryPreviewState | undefined,
   for (const candidate of previous?.candidates ?? []) candidates.set(candidate.id, candidate);
   for (const candidate of incoming.candidates) candidates.set(candidate.id, candidate);
   const readProofs = { ...(previous?.readProofs ?? {}), ...(incoming.readProofs ?? {}) };
+  const chunkProofs = { ...(previous?.chunkProofs ?? {}), ...(incoming.chunkProofs ?? {}) };
   return {
     ...incoming,
     candidates: [...candidates.values()],
     readFileKeys: [...new Set([...(previous?.readFileKeys ?? []), ...incoming.readFileKeys])],
     ...(Object.keys(readProofs).length > 0 ? { readProofs } : {}),
+    ...(Object.keys(chunkProofs).length > 0 ? { chunkProofs } : {}),
+    ...(incoming.chunkProgress ? { chunkProgress: incoming.chunkProgress } : previous?.chunkProgress ? { chunkProgress: previous.chunkProgress } : {}),
   };
 }
 
@@ -207,13 +215,12 @@ export function EntryPreview({ files, kind, context, locale, compact = false, on
     onStagingPending?.(true);
     startTransition(() => {
       void (async () => {
-        // Customer entry is the normal user-facing path that must avoid the
-        // Vercel Function multipart body cap. Property/case flows retain their
-        // existing upload protocol for this incremental migration.
+        // Stage every entry kind before reading. The reader then receives only
+        // short, one-chunk Server Action requests; the browser keeps the
+        // staged bytes private and submits the next chunk only after the
+        // previous chunk proof has been verified by the server.
         const existingStagedKeys = new Set(stagedFilesRef.current.map((ref) => `${ref.fileName}:${ref.fileSizeBytes}`));
-        const filesToStage = kind === "customer"
-          ? filesToRead.filter((file) => !existingStagedKeys.has(entryFileKey(file)))
-          : [];
+        const filesToStage = filesToRead.filter((file) => !existingStagedKeys.has(entryFileKey(file)));
         const staged = filesToStage.length ? await stageEntryUploadFiles(filesToStage) : [];
         if (staged.length) {
           const byKey = new Map(stagedFilesRef.current.map((ref) => [`${ref.fileName}:${ref.fileSizeBytes}`, ref]));
@@ -222,8 +229,24 @@ export function EntryPreview({ files, kind, context, locale, compact = false, on
           onStagedFiles?.(stagedFilesRef.current);
         }
         const refsForRequest = stagedFilesRef.current.filter((ref) => filesToRead.some((file) => entryFileKey(file) === `${ref.fileName}:${ref.fileSizeBytes}`));
-        const formData = buildEntryPreviewFormData(filesToRead, kind, context, refsForRequest);
-        return previewEntryDocumentsAction(formData);
+        let workingState = previous;
+        for (let fileIndex = 0; fileIndex < filesToRead.length; fileIndex += 1) {
+          let chunkIndex = 0;
+          while (true) {
+            const formData = buildEntryPreviewFormData(filesToRead, kind, context, refsForRequest, {
+              fileIndex,
+              chunkIndex,
+              chunkProofs: workingState?.chunkProofs ?? {},
+            });
+            const result = await previewEntryDocumentsAction(formData);
+            workingState = mergeEntryPreviewStates(workingState, result);
+            if (result.status === "error") return workingState;
+            const progress = result.chunkProgress;
+            if (!progress || progress.fileIndex !== fileIndex || progress.complete) break;
+            chunkIndex = progress.chunkIndex + 1;
+          }
+        }
+        return workingState ?? { status: "error", candidates: [], readFileKeys: [], message: text.failed };
       })().then((result) => {
         if (requestId !== requestIdRef.current) return;
         const merged = mergeEntryPreviewStates(previous, result);
