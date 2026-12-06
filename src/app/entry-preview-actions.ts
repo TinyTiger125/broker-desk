@@ -72,7 +72,7 @@ function readerFailureMessage(locale: Locale, errorCode: string) {
 }
 
 /** Ephemeral suggestions only: this action never creates a record, job, or attachment. */
-export async function previewEntryDocumentsAction(formData: FormData): Promise<EntryPreviewState> {
+async function previewEntryDocumentsActionImpl(formData: FormData): Promise<EntryPreviewState> {
   const requestId = randomUUID();
   const startedAt = Date.now();
   const kind = String(formData.get("previewKind") ?? "");
@@ -247,4 +247,41 @@ export async function previewEntryDocumentsAction(formData: FormData): Promise<E
     : crossFileIdentityReviewRequired ? locale === "zh" ? "多份资料无法确认属于同一人。候选仅供人工核对，不会自动合并或建档；请手动填写或重新选择同一人的资料。" : locale === "ko" ? "여러 자료가 같은 사람의 것인지 확인할 수 없습니다. 후보는 수동 확인용으로만 보관되며 자동 병합·저장되지 않습니다. 직접 입력하거나 같은 사람의 자료만 다시 선택해 주세요." : "複数資料が同一人物のものか確認できません。候補は手動確認用に保持し、自動統合・登録しません。手入力するか、同一人物の資料だけを選び直してください。" : validityReviewRequired ? locale === "zh" ? "证件有效期无法确认或已过期。候选仅供人工核对，不会自动保存；请核对原件后手动处理。" : locale === "ko" ? "문서의 유효기간을 확인할 수 없거나 만료되었습니다. 후보는 수동 확인용으로만 보관되며 자동 저장되지 않습니다. 원본을 확인해 직접 처리해 주세요." : "証明書の有効期限を確認できないか、期限切れです。候補は手動確認用に保持し、自動保存しません。原本を確認して手動で処理してください。" : candidates.length === 0 ? locale === "zh" ? "没有可确认的现有字段候选，或资料对象归属不明确。请手动填写；原件将在最终保存时归档。" : locale === "ko" ? "확인 가능한 기존 항목이 없거나 대상이 불명확합니다. 직접 입력해 주세요. 원본은 최종 저장 시 보관됩니다." : "確認できる既存項目がないか、対象が不明確です。手入力してください。原本は最終保存時に保管します。" : undefined;
   logOperationalEvent({ event: "entry_preview_completed", requestId, tenantId: session.tenant.id, userId: session.user.id, outcome: failed ? "failed" : "ready", detail: { durationMs: Date.now() - startedAt, candidateCount: candidates.length, filesRead: readFileKeys.length, failedFiles, ...(failureCode ? { failureCode } : {}) } });
   return { status: failed ? "error" : "ready", candidates, readFileKeys, readProofs, ...(failureCode ? { errorCode: failureCode } : {}), message };
+}
+
+function safePreviewBoundaryErrorCode(error: unknown) {
+  if (error instanceof TenantSessionError) return `tenant_${error.code}`;
+  if (error instanceof ObjectReaderContractError) {
+    const reason = error.reason.toLowerCase().replace(/[^a-z0-9_]+/g, "_").replace(/^_+|_+$/g, "").slice(0, 80);
+    return reason ? `object_reader_${reason}` : "object_reader_failed";
+  }
+  return "entry_preview_boundary_failed";
+}
+
+/**
+ * Keep unexpected Server Action failures observable without exposing provider
+ * bodies or document values. The client receives a safe code in the state so
+ * QA can distinguish a returned per-file failure from a thrown boundary error.
+ */
+export async function previewEntryDocumentsAction(formData: FormData): Promise<EntryPreviewState> {
+  const requestId = randomUUID();
+  const startedAt = Date.now();
+  try {
+    return await previewEntryDocumentsActionImpl(formData);
+  } catch (error) {
+    const errorCode = safePreviewBoundaryErrorCode(error);
+    logOperationalEvent({
+      event: "entry_preview_boundary_failed",
+      requestId,
+      outcome: "failed",
+      detail: { durationMs: Date.now() - startedAt, failureStage: "server_action_boundary", failureCode: errorCode },
+    });
+    return {
+      status: "error",
+      candidates: [],
+      readFileKeys: [],
+      errorCode,
+      message: "資料を読み取れませんでした。ファイルを確認して再試行してください。",
+    };
+  }
 }

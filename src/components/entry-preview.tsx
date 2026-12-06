@@ -276,7 +276,7 @@ export function EntryPreview({ files, kind, context, locale, compact = false, on
       <button type="button" onClick={read} disabled={pending || allFilesRead} className="min-h-11 rounded-lg bg-indigo-700 px-4 py-2 text-sm font-bold text-white hover:bg-indigo-800 disabled:cursor-wait disabled:opacity-60">
         {pending ? <span role="status" className="inline-flex items-center gap-2"><span aria-hidden="true" className="inline-block h-4 w-4 animate-spin rounded-full border-2 border-white/40 border-t-white" />{text.reading}</span> : allFilesRead ? text.readComplete : activePreview?.status === "error" && activePreview.readFileKeys.length > 0 ? text.retry : text.read}
       </button>
-      {activePreview?.message ? <p role={activePreview.status === "error" ? "alert" : "status"} className={`text-xs font-bold ${activePreview.status === "error" ? "text-rose-700" : "text-amber-700"}`}>{activePreview.message}</p> : null}
+      {activePreview?.message ? <p role={activePreview.status === "error" ? "alert" : "status"} data-error-code={activePreview.status === "error" ? activePreview.errorCode : undefined} className={`text-xs font-bold ${activePreview.status === "error" ? "text-rose-700" : "text-amber-700"}`}>{activePreview.message}</p> : null}
       {propertyReview && activePreview && (activePreview.status === "ready" || activePreview.candidates.length > 0) ? (
         <PropertyEntryCandidateReview candidates={activePreview.candidates} appliedCandidateIds={appliedPropertyCandidateIds} locale={locale} onApply={(key, value, source) => {
           if (!onApplyPropertyCandidate?.(key, value)) return false;
