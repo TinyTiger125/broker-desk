@@ -63,7 +63,10 @@ requireText(form, "legacyMoneyHint", "legacy non-integer yen amounts must explai
 for (const field of ["legacyAnnualIncomeYen", "legacyBudgetMinYen", "legacyBudgetMaxYen"]) forbidText(form, `name=\"${field}\"`, `client form must not submit an untrusted ${field} hidden baseline`);
 requireText(form, "text.man", "money fields must display 万円");
 requireText(form, "/api/postal-codes/lookup", "client postal input must use the official lookup route");
-requireText(form, "onBlur={() => void lookupCurrentPostalCode()}", "client postal lookup must be explicit on blur");
+// Postal lookup is an explicit button action in the current shared form. Keep
+// the route and handler contract here without requiring the older blur-only
+// implementation.
+requireText(form, "onClick={() => void lookupCurrentPostalCode()}", "client postal lookup must expose an explicit action");
 requireText(form, "postalLookupNotFound", "client postal lookup must expose a clear not-found state");
 requireText(form, "postalLookupUnavailable", "client postal lookup must expose an unavailable-index state");
 requireText(form, "formatJapanesePhone", "client phone fields must use the shared mobile/landline formatter");
