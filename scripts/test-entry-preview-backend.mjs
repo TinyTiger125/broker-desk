@@ -30,6 +30,7 @@ require.extensions[".ts"] = (module, filename) => {
 const originalLoad = Module._load;
 let readerCalls = 0;
 const { RemoteDocumentReaderError } = require(resolve(root, "src/lib/identity-reader-contract.ts"));
+const { ObjectReaderContractError } = require(resolve(root, "src/lib/object-reader-contract.ts"));
 const session = { tenant: { id: "tenant_test" }, user: { id: "user_test" } };
 Module._load = function(request, parent, ...rest) {
   if (request === "@/lib/tenant-session") return { requireTenantSession: async (input) => { assert.equal(input.permission, "source.upload"); return session; } };
@@ -113,8 +114,9 @@ Module._load = function(request, parent, ...rest) {
     ] };
     return { documentType: "identity_passport", pages: page(["Name: Synthetic Person"]), candidates: [{ ...shared, fieldKey: "applicant.name" }, { ...shared, fieldKey: "applicant.residenceCardNumber", value: "DO_NOT_MAP" }] };
   } };
-  if (request === "@/lib/openai-object-reader") return { readObjectDocumentWithOpenAi: async () => {
+  if (request === "@/lib/openai-object-reader") return { readObjectDocumentWithOpenAi: async ({ filename }) => {
     readerCalls += 1;
+    if (filename === "object-fail.pdf") throw new ObjectReaderContractError("synthetic_object_reader_failure");
     const shared = { value: "Example", pageNumber: 2, sourceText: "Property: Example", uncertainty: "clear", subjectKey: "one", subjectLabel: "property" };
     return { candidates: [{ ...shared, fieldKey: "property.name" }, { ...shared, fieldKey: "property.listingPrice", value: "750-800 JPY" }, { ...shared, fieldKey: "lease.rent", value: "50000" }] };
   } };
@@ -253,6 +255,10 @@ person.set("entryReadFileKeys", JSON.stringify(customerResult.readFileKeys));
 assert.equal((await verifyEntryPreviewProofs({ formData: person, files: person.getAll("uploadFile"), session, kind: "customer", context: "entry" })).size, 1);
 const propertyResult = await previewEntryDocumentsAction(request("property"));
 assert.deepEqual(propertyResult.candidates.map((field) => field.key), ["c3_001"], "standalone property preview must expose the canonical C3 name while excluding lease fields and numeric candidates that cannot fill the form");
+const propertyFailure = await previewEntryDocumentsAction(request("property", ["object-fail.pdf"]));
+assert.equal(propertyFailure.status, "error");
+assert.equal(propertyFailure.errorCode, "object_reader_failed", "property reader contract failures must stay inside the per-file preview boundary");
+assert.equal(propertyFailure.candidates.length, 0);
 const partial = await previewEntryDocumentsAction(request("customer", ["good.pdf", "fail.pdf"]));
 assert.equal(partial.status, "error");
 assert.equal(partial.candidates.length, 1);

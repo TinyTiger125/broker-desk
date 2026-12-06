@@ -19,6 +19,7 @@ import { CASE_FIELD_KEY_SET, getCaseFieldLabel } from "@/lib/case-field-catalog"
 import { createHash } from "node:crypto";
 import { signEntryPreviewProof } from "@/lib/entry-preview-proof";
 import { RemoteDocumentReaderError } from "@/lib/identity-reader-contract";
+import { ObjectReaderContractError } from "@/lib/object-reader-contract";
 import { parseEntryUploadStagedRefs, readEntryUploadStagedFiles } from "@/lib/entry-upload-staging";
 import { assessIdentityDocumentValidity } from "@/lib/identity-document-validity";
 import { localPropertyReaderFixture } from "@/lib/local-property-reader-fixture";
@@ -200,6 +201,11 @@ export async function previewEntryDocumentsAction(formData: FormData): Promise<E
     } catch (error) {
       failed = true;
       if (error instanceof RemoteDocumentReaderError) failureCode ??= `remote_document_reader_${error.code}`;
+      // The property reader uses its own contract error for provider failures
+      // and malformed/over-budget structured output. Keep that failure inside
+      // the per-file preview boundary so one bad property read cannot reject
+      // the whole server action and erase the explicit no-record state.
+      if (error instanceof ObjectReaderContractError) failureCode ??= "object_reader_failed";
     }
   }
   // Multiple sources may disagree; preserve all alternatives for explicit review.
