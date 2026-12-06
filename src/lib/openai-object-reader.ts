@@ -1,5 +1,7 @@
 import { AiResponseError, AiRuntimeUnavailableError, createAiResponse } from "@/lib/ai/responses-client";
+import { resolveAiRuntimeConfig, resolveAiTaskRoute } from "@/lib/ai/model-routing";
 import { PDFDocument } from "pdf-lib";
+import { logOperationalEvent } from "@/lib/operational-logging";
 import {
   ObjectReaderContractError,
   normalizeObjectReaderPageIndex,
@@ -11,8 +13,15 @@ import {
   type ObjectReaderResponse,
 } from "@/lib/object-reader-contract";
 
-const OBJECT_READER_TIMEOUT_MS = 60_000;
+// Leave headroom inside the 60s Server Action/page ceiling for request
+// parsing, diagnostics and the final structured result serialization.
+const OBJECT_READER_TIMEOUT_MS = 50_000;
 const OBJECT_READER_MAX_OUTPUT_TOKENS = 12_000;
+
+export type ObjectReaderDiagnostics = {
+  requestId?: string;
+  fileIndex?: number;
+};
 export const OBJECT_READER_FIELD_KEYS = [
   "property.furigana", "property.name", "property.roomNumber", "property.postalCode", "property.address", "property.usage",
   "lease.contractType", "lease.contractStartDate", "lease.contractEndDate", "lease.moveInDate", "lease.rent",
@@ -117,10 +126,18 @@ export function buildOpenAiObjectReaderInput(buffer: Buffer, filename: string, d
   }];
 }
 
-export async function readObjectDocumentWithOpenAi(input: { buffer: Buffer; filename: string; documentType?: PropertyDocumentType; signal?: AbortSignal }): Promise<ObjectReaderResponse> {
+export async function readObjectDocumentWithOpenAi(input: { buffer: Buffer; filename: string; documentType?: PropertyDocumentType; signal?: AbortSignal; diagnostics?: ObjectReaderDiagnostics }): Promise<ObjectReaderResponse> {
   const controller = new AbortController();
   const timer = setTimeout(() => controller.abort(), OBJECT_READER_TIMEOUT_MS);
   const signal = input.signal ? AbortSignal.any([input.signal, controller.signal]) : controller.signal;
+  const startedAt = Date.now();
+  const diagnostics = input.diagnostics;
+  const baseDetail = {
+    ...(diagnostics?.fileIndex === undefined ? {} : { fileIndex: diagnostics.fileIndex }),
+    documentType: input.documentType ?? "unknown_property_document",
+    sourceBytes: input.buffer.byteLength,
+  };
+  logOperationalEvent({ event: "property_reader_started", requestId: diagnostics?.requestId, detail: baseDetail });
   try {
     // Reject an oversized PDF before the paid provider call. The response
     // parser remains defensive, but it must never be the first page bound.
@@ -129,20 +146,74 @@ export async function readObjectDocumentWithOpenAi(input: { buffer: Buffer; file
       try {
         pageCount = (await PDFDocument.load(input.buffer, { ignoreEncryption: true })).getPageCount();
       } catch {
+        logOperationalEvent({ event: "property_reader_pdf_rejected", requestId: diagnostics?.requestId, outcome: "failed", detail: { ...baseDetail, failureStage: "pdf_parse", failureCode: "invalid_pdf" } });
         throw new ObjectReaderContractError("invalid_pdf");
       }
+      logOperationalEvent({ event: "property_reader_pdf_validated", requestId: diagnostics?.requestId, outcome: "accepted", detail: { ...baseDetail, pageCount } });
       if (!Number.isInteger(pageCount) || pageCount < 1 || pageCount > OBJECT_READER_MAX_PAGES) {
+        logOperationalEvent({ event: "property_reader_pdf_rejected", requestId: diagnostics?.requestId, outcome: "failed", detail: { ...baseDetail, pageCount, failureStage: "pdf_page_limit" } });
         throw new ObjectReaderContractError("too many pages");
       }
     }
-    const response = await createAiResponse<ObjectReaderResponse>({
-      taskId: "property_lease_document_extraction_assist",
-      input: buildOpenAiObjectReaderInput(input.buffer, input.filename, input.documentType),
-      jsonSchema: { name: "property_lease_reader", schema: OBJECT_READER_SCHEMA, strict: true },
-      maxOutputTokens: OBJECT_READER_MAX_OUTPUT_TOKENS,
-      metadata: { brokerDeskReaderVersion: "openai_object_v1" },
-    }, { signal });
-    const parsed = parseObjectReaderResponse(await completePdfPageIndex(response.parsed, input.buffer));
+    const aiConfig = resolveAiRuntimeConfig();
+    const route = resolveAiTaskRoute("property_lease_document_extraction_assist", aiConfig);
+    const readerInput = buildOpenAiObjectReaderInput(input.buffer, input.filename, input.documentType);
+    const inputBytes = Buffer.byteLength(JSON.stringify(readerInput));
+    logOperationalEvent({
+      event: "property_reader_provider_started",
+      requestId: diagnostics?.requestId,
+      detail: {
+        ...baseDetail,
+        inputBytes,
+        aiEnabled: aiConfig.enabled,
+        hasApiKey: aiConfig.hasApiKey,
+        ...(aiConfig.disabledReason ? { disabledReason: aiConfig.disabledReason } : {}),
+        model: route.model,
+        maxOutputTokens: OBJECT_READER_MAX_OUTPUT_TOKENS,
+      },
+    });
+    let response;
+    try {
+      response = await createAiResponse<ObjectReaderResponse>({
+        taskId: "property_lease_document_extraction_assist",
+        input: readerInput,
+        jsonSchema: { name: "property_lease_reader", schema: OBJECT_READER_SCHEMA, strict: true },
+        maxOutputTokens: OBJECT_READER_MAX_OUTPUT_TOKENS,
+        metadata: { brokerDeskReaderVersion: "openai_object_v1" },
+      }, { signal });
+      logOperationalEvent({
+        event: "property_reader_provider_completed",
+        requestId: diagnostics?.requestId,
+        outcome: "ready",
+        detail: {
+          durationMs: Date.now() - startedAt,
+          outputChars: response.outputText.length,
+          parsed: Boolean(response.parsed),
+          model: response.model,
+        },
+      });
+    } catch (error) {
+      const failureCode = error instanceof AiResponseError
+        ? `openai_http_${error.status}`
+        : error instanceof AiRuntimeUnavailableError
+          ? error.reason ?? "ai_runtime_unavailable"
+          : error instanceof DOMException && error.name === "AbortError"
+            ? "timeout"
+            : error instanceof SyntaxError
+              ? "structured_output_invalid"
+              : "request_failed";
+      logOperationalEvent({ event: "property_reader_provider_failed", requestId: diagnostics?.requestId, outcome: "failed", detail: { durationMs: Date.now() - startedAt, failureStage: "provider_request_or_response", failureCode } });
+      throw error;
+    }
+    let parsed;
+    try {
+      parsed = parseObjectReaderResponse(await completePdfPageIndex(response.parsed, input.buffer));
+      logOperationalEvent({ event: "property_reader_output_accepted", requestId: diagnostics?.requestId, outcome: "ready", detail: { durationMs: Date.now() - startedAt, pageCount: parsed.pages.length, candidateCount: parsed.candidates.length } });
+    } catch (error) {
+      const failureCode = error instanceof ObjectReaderContractError ? error.reason : "invalid_object_reader_response";
+      logOperationalEvent({ event: "property_reader_output_rejected", requestId: diagnostics?.requestId, outcome: "failed", detail: { durationMs: Date.now() - startedAt, failureStage: "structured_output_validation", failureCode } });
+      throw error;
+    }
     const raw = response.raw && typeof response.raw === "object" ? response.raw as Record<string, unknown> : {};
     const usage = raw.usage && typeof raw.usage === "object" ? raw.usage as Record<string, unknown> : undefined;
     return {
@@ -156,11 +227,14 @@ export async function readObjectDocumentWithOpenAi(input: { buffer: Buffer; file
       },
     };
   } catch (error) {
-    if (error instanceof ObjectReaderContractError) throw error;
+    if (error instanceof ObjectReaderContractError) {
+      logOperationalEvent({ event: "property_reader_failed", requestId: diagnostics?.requestId, outcome: "failed", detail: { durationMs: Date.now() - startedAt, failureStage: "reader", failureCode: error.reason } });
+      throw error;
+    }
     if (error instanceof AiResponseError) throw new ObjectReaderContractError(`openai_http_${error.status}`);
-    if (error instanceof AiRuntimeUnavailableError) throw new ObjectReaderContractError("ai_runtime_unavailable");
+    if (error instanceof AiRuntimeUnavailableError) throw new ObjectReaderContractError(error.reason ?? "ai_runtime_unavailable");
     if (error instanceof DOMException && error.name === "AbortError") throw new ObjectReaderContractError("timeout");
-    throw new ObjectReaderContractError("request_failed");
+    throw new ObjectReaderContractError(error instanceof SyntaxError ? "structured_output_invalid" : "request_failed");
   } finally {
     clearTimeout(timer);
   }

@@ -34,6 +34,8 @@ const mapping = load(path.join(root, "src/lib/object-reader-mapping.ts"), {
 const readerSource = fs.readFileSync(path.join(root, "src/lib/openai-object-reader.ts"), "utf8");
 const routingSource = fs.readFileSync(path.join(root, "src/lib/ai/model-routing.ts"), "utf8");
 const reader = load(path.join(root, "src/lib/openai-object-reader.ts"), {
+  "@/lib/ai/model-routing": load(path.join(root, "src/lib/ai/model-routing.ts")),
+  "@/lib/operational-logging": { logOperationalEvent: () => undefined },
   "@/lib/ai/responses-client": {
     AiResponseError: class AiResponseError extends Error {},
     AiRuntimeUnavailableError: class AiRuntimeUnavailableError extends Error {},

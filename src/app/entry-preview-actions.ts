@@ -16,13 +16,14 @@ import { OBJECT_READER_FIELD_LABELS, objectReaderCandidateFieldKey, isObjectRead
 import { readExcelWorkbook } from "@/lib/excel-workbook";
 import { extractInputFileFromWorkbook } from "@/lib/input-file-extractor";
 import { CASE_FIELD_KEY_SET, getCaseFieldLabel } from "@/lib/case-field-catalog";
-import { createHash } from "node:crypto";
+import { createHash, randomUUID } from "node:crypto";
 import { signEntryPreviewProof } from "@/lib/entry-preview-proof";
 import { RemoteDocumentReaderError } from "@/lib/identity-reader-contract";
-import { ObjectReaderContractError } from "@/lib/object-reader-contract";
+import { inferPropertyDocumentType, ObjectReaderContractError } from "@/lib/object-reader-contract";
 import { parseEntryUploadStagedRefs, readEntryUploadStagedFiles } from "@/lib/entry-upload-staging";
 import { assessIdentityDocumentValidity } from "@/lib/identity-document-validity";
 import { localPropertyReaderFixture } from "@/lib/local-property-reader-fixture";
+import { logOperationalEvent } from "@/lib/operational-logging";
 
 const PROPERTY_NUMERIC_PREVIEW_KEYS = new Set(["sizeSqm", "listingPrice", "listingRent", "listingCommonFee", "managementFee", "repairFee"]);
 
@@ -74,6 +75,8 @@ function readerFailureMessage(locale: Locale, errorCode: string) {
 export async function previewEntryDocumentsAction(formData: FormData): Promise<EntryPreviewState> {
   const session = await requireTenantSession({ permission: "source.upload" });
   const locale = await getLocale();
+  const requestId = randomUUID();
+  const startedAt = Date.now();
   const kind = String(formData.get("previewKind") ?? "");
   const caseContext = formData.get("previewContext") === "case";
   const rawFiles = formData.getAll("uploadFile").filter((value): value is File => value instanceof File && value.size > 0);
@@ -92,10 +95,14 @@ export async function previewEntryDocumentsAction(formData: FormData): Promise<E
   const readProofs: Record<string, string> = {};
   const invalid = locale === "zh" ? "请选择有效的 PDF、PNG、JPEG 或单独一份 XLSX。尚未创建档案。" : locale === "ko" ? "유효한 PDF, PNG, JPEG 또는 XLSX 한 개를 선택해 주세요. 아직 기록을 만들지 않았습니다." : "有効な PDF・PNG・JPEG、または XLSX を単独で選択してください。記録はまだ作成されていません。";
   if (new Set(files.map(entryFileKey)).size !== files.length) return { status: "error", candidates, readFileKeys, message: locale === "zh" ? "本次资料中存在同名且同大小的文件，请重命名后重新选择。尚未读取或创建档案。" : locale === "ko" ? "이름과 크기가 같은 파일이 있습니다. 이름을 바꾸고 다시 선택해 주세요. 읽기나 기록 생성은 시작되지 않았습니다." : "同名・同サイズのファイルがあります。名前を変更して選び直してください。読取や記録作成はまだ行っていません。" };
-  if (!["customer", "property"].includes(kind) || files.length === 0 || !(await validateEntryUploads(files))) return { status: "error", candidates, readFileKeys, message: invalid };
+  const uploadsValid = ["customer", "property"].includes(kind) && files.length > 0 && await validateEntryUploads(files);
+  logOperationalEvent({ event: "entry_preview_upload_validation", requestId, detail: { kind, fileCount: files.length, totalBytes: files.reduce((total, file) => total + file.size, 0), valid: uploadsValid } });
+  if (!uploadsValid) return { status: "error", candidates, readFileKeys, errorCode: "entry_upload_invalid", message: invalid };
   let failed = false;
+  let failedFiles = 0;
   let failureCode: string | undefined;
-  for (const file of files) {
+  logOperationalEvent({ event: "entry_preview_started", requestId, tenantId: session.tenant.id, userId: session.user.id, detail: { kind, context: caseContext ? "case" : "entry", fileCount: files.length, totalBytes: files.reduce((total, file) => total + file.size, 0) } });
+  for (const [fileIndex, file] of files.entries()) {
     try {
       const buffer = Buffer.from(await file.arrayBuffer());
       let fields: Array<{ fieldKey: string; value: string; confidence?: number; pageNumber?: number; sourceText?: string; pageEvidenceVerified?: boolean; uncertainty: "clear" | "unclear" | "conflict" | "not_found"; reviewOnly?: boolean }>;
@@ -133,7 +140,7 @@ export async function previewEntryDocumentsAction(formData: FormData): Promise<E
         const localFixture = localPropertyReaderFixture(buffer, file.name);
         if (localFixture) fields = localFixture;
         else {
-          const result = await readObjectDocumentWithOpenAi({ buffer, filename: file.name });
+          const result = await readObjectDocumentWithOpenAi({ buffer, filename: file.name, documentType: inferPropertyDocumentType(file.name), diagnostics: { requestId, fileIndex } });
           fields = selectSingleObjectReaderCandidates(result.candidates).candidates;
         }
       }
@@ -198,14 +205,19 @@ export async function previewEntryDocumentsAction(formData: FormData): Promise<E
       }
       readFileKeys.push(entryFileKey(file));
       readProofs[entryFileKey(file)] = signEntryPreviewProof({ tenantId: session.tenant.id, userId: session.user.id, fileKey: entryFileKey(file), digest: createHash("sha256").update(buffer).digest("hex"), kind: kind as "customer" | "property", context: caseContext ? "case" : "entry", candidates: candidates.filter((candidate) => candidate.id.startsWith(`${entryFileKey(file)}:`)) });
+      logOperationalEvent({ event: "entry_preview_file_completed", requestId, tenantId: session.tenant.id, userId: session.user.id, outcome: "ready", detail: { fileIndex, sourceBytes: buffer.byteLength, candidateCount: fields.length } });
     } catch (error) {
       failed = true;
+      failedFiles += 1;
       if (error instanceof RemoteDocumentReaderError) failureCode ??= `remote_document_reader_${error.code}`;
-      // The property reader uses its own contract error for provider failures
-      // and malformed/over-budget structured output. Keep that failure inside
-      // the per-file preview boundary so one bad property read cannot reject
-      // the whole server action and erase the explicit no-record state.
-      if (error instanceof ObjectReaderContractError) failureCode ??= "object_reader_failed";
+      // Keep provider/contract failures inside the per-file preview boundary.
+      // Only low-cardinality codes are returned/logged; provider bodies and
+      // document values never cross this diagnostic boundary.
+      if (error instanceof ObjectReaderContractError) {
+        const reason = error.reason.toLowerCase().replace(/[^a-z0-9_]+/g, "_").replace(/^_+|_+$/g, "").slice(0, 80);
+        failureCode ??= reason ? `object_reader_${reason}` : "object_reader_failed";
+      }
+      logOperationalEvent({ event: "entry_preview_file_failed", requestId, tenantId: session.tenant.id, userId: session.user.id, outcome: "failed", detail: { fileIndex, sourceBytes: file.size, failureStage: error instanceof ObjectReaderContractError ? "property_reader" : error instanceof RemoteDocumentReaderError ? "identity_reader" : "preview_action", failureCode: failureCode ?? "preview_failed" } });
     }
   }
   // Multiple sources may disagree; preserve all alternatives for explicit review.
@@ -217,5 +229,6 @@ export async function previewEntryDocumentsAction(formData: FormData): Promise<E
   const message = failed
     ? (failureCode ? readerFailureMessage(locale, failureCode) : undefined) ?? (locale === "zh" ? "部分或全部资料未能读取。已完成的候选保留；未创建档案，可重试失败资料或继续手动填写。" : locale === "ko" ? "일부 자료를 읽지 못했습니다. 완료된 후보는 보존되며 기록은 생성되지 않았습니다. 실패한 자료를 다시 읽거나 직접 입력하세요." : "一部の資料を読み取れませんでした。完了した候補は保持され、記録はまだ作成されていません。失敗した資料を再試行するか手入力してください。")
     : crossFileIdentityReviewRequired ? locale === "zh" ? "多份资料无法确认属于同一人。候选仅供人工核对，不会自动合并或建档；请手动填写或重新选择同一人的资料。" : locale === "ko" ? "여러 자료가 같은 사람의 것인지 확인할 수 없습니다. 후보는 수동 확인용으로만 보관되며 자동 병합·저장되지 않습니다. 직접 입력하거나 같은 사람의 자료만 다시 선택해 주세요." : "複数資料が同一人物のものか確認できません。候補は手動確認用に保持し、自動統合・登録しません。手入力するか、同一人物の資料だけを選び直してください。" : validityReviewRequired ? locale === "zh" ? "证件有效期无法确认或已过期。候选仅供人工核对，不会自动保存；请核对原件后手动处理。" : locale === "ko" ? "문서의 유효기간을 확인할 수 없거나 만료되었습니다. 후보는 수동 확인용으로만 보관되며 자동 저장되지 않습니다. 원본을 확인해 직접 처리해 주세요." : "証明書の有効期限を確認できないか、期限切れです。候補は手動確認用に保持し、自動保存しません。原本を確認して手動で処理してください。" : candidates.length === 0 ? locale === "zh" ? "没有可确认的现有字段候选，或资料对象归属不明确。请手动填写；原件将在最终保存时归档。" : locale === "ko" ? "확인 가능한 기존 항목이 없거나 대상이 불명확합니다. 직접 입력해 주세요. 원본은 최종 저장 시 보관됩니다." : "確認できる既存項目がないか、対象が不明確です。手入力してください。原本は最終保存時に保管します。" : undefined;
+  logOperationalEvent({ event: "entry_preview_completed", requestId, tenantId: session.tenant.id, userId: session.user.id, outcome: failed ? "failed" : "ready", detail: { durationMs: Date.now() - startedAt, candidateCount: candidates.length, filesRead: readFileKeys.length, failedFiles, ...(failureCode ? { failureCode } : {}) } });
   return { status: failed ? "error" : "ready", candidates, readFileKeys, readProofs, ...(failureCode ? { errorCode: failureCode } : {}), message };
 }

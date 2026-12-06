@@ -210,6 +210,18 @@ export function normalizeObjectReaderPageIndex(value: unknown, pageCount: number
 
 export class ObjectReaderContractError extends Error {
   readonly code = "invalid_object_reader_response";
+
+  /**
+   * Low-cardinality internal reason for diagnostics. This is never populated
+   * from a provider response body; callers may safely log only this code.
+   */
+  readonly reason: string;
+
+  constructor(reason = "invalid_object_reader_response") {
+    super(reason);
+    this.name = "ObjectReaderContractError";
+    this.reason = reason;
+  }
 }
 
 function parseProcessingMetadata(value: unknown): ObjectReaderProcessingMetadata | undefined {

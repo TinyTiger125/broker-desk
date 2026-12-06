@@ -19,6 +19,7 @@ import { buildObjectVersionFingerprint } from "@/lib/object-import-contract";
 import { buildEntryDraftKey } from "@/lib/entry-draft-key";
 
 export const dynamic = "force-dynamic";
+export const maxDuration = 60;
 
 type EditPropertyPageProps = {
   params: Promise<{ id: string }>;

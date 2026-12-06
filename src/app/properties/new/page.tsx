@@ -11,6 +11,10 @@ import { emptyPropertyBusinessFields, PROPERTY_BUSINESS_FIELDS, PROPERTY_BUSINES
 import { getPropertyFieldSemantics } from "@/lib/property-business-semantics";
 
 export const dynamic = "force-dynamic";
+// The property preview invokes a bounded external reader. Keep the Server
+// Action above the non-fluid Hobby default while the reader owns its own
+// shorter abort deadline.
+export const maxDuration = 60;
 
 type NewPropertyPageProps = {
   searchParams?: Promise<{ returnTo?: string; from?: string; sample?: string }>;
