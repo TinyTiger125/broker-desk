@@ -141,11 +141,12 @@ export function validateObjectImportReview(input: Omit<ObjectImportReviewInput, 
       return { ok: false, reason: "invalid_value" };
     }
     if (numericKey) {
-      const isBusinessArea = key === "sizeSqm" || key === "c3_016";
+      const isBusinessNumber = isPropertyBusinessNumberFieldKey(key);
       const validNumber = /^\d+(?:\.\d+)?$/.test(value) && Number.isFinite(numericValue) && numericValue >= 0 && numericValue <= 2_147_483_647;
-      const validSize = isBusinessArea && validNumber && numericValue > 0 && numericValue <= 1_000_000;
-      const validMoney = !isBusinessArea && validNumber && (key === "listingPrice" ? numericValue > 0 : true);
-      if (!(validSize || validMoney)) return { ok: false, reason: "invalid_value" };
+      const validBusinessNumber = isBusinessNumber && validNumber;
+      const validSize = !isBusinessNumber && key === "sizeSqm" && validNumber && numericValue > 0 && numericValue <= 1_000_000;
+      const validMoney = !isBusinessNumber && key !== "sizeSqm" && /^\d+$/.test(value) && Number.isSafeInteger(numericValue) && numericValue <= 2_147_483_647 && (key === "listingPrice" ? numericValue > 0 : true);
+      if (!(validBusinessNumber || validSize || validMoney)) return { ok: false, reason: "invalid_value" };
     }
   }
   return { ok: true, scope: "object", key, value, recordValue };
