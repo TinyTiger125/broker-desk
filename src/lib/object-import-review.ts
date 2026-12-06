@@ -219,9 +219,16 @@ export function isSafeModelAutoSave(field: ObjectImportCandidateRecord): boolean
   const candidateValue = field.candidateValue?.trim() ?? "";
   return field.status === "draft" && field.provenance.uncertainty === "clear"
     && (field.confidence ?? 0) >= 0.8 && Boolean(candidateValue)
+    // A candidate is only eligible for the automatic materializer after the
+    // reader has explicitly marked the same normalized value as a model
+    // draft. Evidence-only/partial worker results deliberately omit these
+    // fields; without this guard they would still pass the older
+    // status/confidence predicate and write into the formal record.
+    && field.finalSource === "model_draft"
+    && typeof field.finalValue === "string"
+    && field.finalValue.trim() === candidateValue
     && field.fieldKey !== "currentAddress" && field.fieldKey !== "applicant.currentAddress"
-    && !(field.fieldKey === "currentAddress" && /^(?:住所|住居地)?(?:未定|未確認|不明|なし|n\/a|-)$/i.test(candidateValue.replace(/\s+/g, "")))
-    && field.finalSource !== "human";
+    && !(field.fieldKey === "currentAddress" && /^(?:住所|住居地)?(?:未定|未確認|不明|なし|n\/a|-)$/i.test(candidateValue.replace(/\s+/g, "")));
 }
 
 export function isEmptyModelDestination(key: string, current: unknown): boolean {

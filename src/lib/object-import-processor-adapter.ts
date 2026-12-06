@@ -330,7 +330,7 @@ export async function persistObjectReaderJobExtraction(input: {
     documentType: input.response.documentType,
     processingMetadata: input.response.processingMetadata,
   });
-  const candidates = await persistObjectReaderExtraction({ target: { ...target, sourceAttachmentId: target.sourceAttachmentId }, sourceFileHash, fields: extracted });
+  const candidates = await persistObjectReaderExtraction({ target: { ...target, sourceAttachmentId: target.sourceAttachmentId }, sourceFileHash, fields: extracted, partialRead });
   const hasReadableCandidate = extracted.some((field) => field.uncertainty !== "not_found" && field.value.trim());
   await updateObjectImportTarget({
     tenantId: input.tenantId,
@@ -349,6 +349,7 @@ async function persistObjectReaderExtraction(input: {
   target: { id: string; tenantId: string; sourceAttachmentId: string };
   sourceFileHash: string;
   fields: Array<ExtractedObjectReaderField & { normalizedValue: string; confidence: number; method: string }>;
+  partialRead?: boolean;
   repository?: Pick<ObjectImportRepository, "upsertCandidate">;
 }) {
   const grouped = new Map<string, typeof input.fields>();
@@ -392,11 +393,14 @@ async function persistObjectReaderExtraction(input: {
       ...(first.sourceLocation ? { sourceLocation: first.sourceLocation } : {}),
       ...(fields.length > 1 ? { alternatives } : {}),
     },
-    finalValue: first.normalizedValue || undefined,
+    // A worker response with any missing PDF window is evidence-only. Keep
+    // candidates durable for human review, but never expose a model draft as a
+    // formal destination value that a later auto-save/materializer could use.
+    ...(input.partialRead ? {} : { finalValue: first.normalizedValue || undefined }),
     // Absence is terminal evidence, not a failed model attempt and not a
     // human confirmation. Keep final_source NULL so the review record says
     // exactly what happened without inventing a value.
-    ...(status === "not_found" ? {} : { finalSource: "model_draft" as const }),
+    ...(status === "not_found" || input.partialRead ? {} : { finalSource: "model_draft" as const }),
     status,
     };
   });

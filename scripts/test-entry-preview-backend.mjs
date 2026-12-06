@@ -123,8 +123,16 @@ Module._load = function(request, parent, ...rest) {
     if (filename === "long-property.pdf") {
       const index = Number(chunkIndex ?? 0);
       return {
-        processingMetadata: { provider: "synthetic", chunking: { pageCount: 15, chunkCount: 3, chunkPages: 6, completedChunks: index + 1, failedChunks: 0, pendingChunks: 2 - index, chunkIndex: index, complete: index === 2 } },
+        processingMetadata: { provider: "synthetic", chunking: { pageCount: 15, chunkCount: 3, chunkPages: 6, completedChunks: index + 1, failedChunks: 0, pendingChunks: 2 - index, chunkIndex: index, pageStart: index * 6 + 1, pageEnd: Math.min((index + 1) * 6, 15), complete: index === 2 } },
         candidates: [{ ...shared, value: `Chunk ${index + 1}`, pageNumber: index * 6 + 1, sourceText: `Property: Chunk ${index + 1}`, fieldKey: "property.name" }],
+      };
+    }
+    if (filename === "long-property-subject-mismatch.pdf") {
+      const index = Number(chunkIndex ?? 0);
+      const subjectKey = index === 1 ? "two" : "one";
+      return {
+        processingMetadata: { provider: "synthetic", chunking: { pageCount: 15, chunkCount: 3, chunkPages: 6, completedChunks: index + 1, failedChunks: 0, pendingChunks: 2 - index, chunkIndex: index, pageStart: index * 6 + 1, pageEnd: Math.min((index + 1) * 6, 15), complete: index === 2 } },
+        candidates: [{ ...shared, subjectKey, value: `Chunk ${index + 1}`, pageNumber: index * 6 + 1, sourceText: `Property: Chunk ${index + 1}`, fieldKey: "property.name" }],
       };
     }
     return { candidates: [{ ...shared, fieldKey: "property.name" }, { ...shared, fieldKey: "property.listingPrice", value: "750-800 JPY" }, { ...shared, fieldKey: "lease.rent", value: "50000" }] };
@@ -136,8 +144,9 @@ const { verifyEntryPreviewProofs } = require(resolve(root, "src/lib/entry-previe
 const { fillAutoSavedEntryForm, fillSelectedEntryCandidateForm, hasClientNameEntryPreviewConflict, requiresCrossFileIdentityReview, safeEntryPreviewCandidates, selectableEntryPreviewCandidates } = require(resolve(root, "src/lib/entry-preview.ts"));
 const { validateEntryPreviewDecisions } = require(resolve(root, "src/lib/entry-preview-proof.ts"));
 const { visibleClientNameFieldFromEvidence } = require(resolve(root, "src/lib/client-name-representation.ts"));
-function request(kind, names = ["source.pdf"]) {
+function request(kind, names = ["source.pdf"], context) {
   const fd = new FormData(); fd.set("previewKind", kind);
+  if (context) fd.set("previewContext", context);
   for (const name of names) fd.append("uploadFile", new File(["%PDF-synthetic"], name, { type: "application/pdf" }));
   return fd;
 }
@@ -277,6 +286,7 @@ const longChunk0 = await previewEntryDocumentsAction(longProperty);
 assert.equal(longChunk0.status, "ready");
 assert.equal(longChunk0.readFileKeys.length, 0, "an incomplete first chunk must not mark the source read");
 assert.equal(longChunk0.chunkProgress.complete, false);
+assert.equal(longChunk0.candidates[0].reviewOnly, true, "an incomplete chunk candidate must remain review-only");
 longProperty.set("entryPreviewChunkIndex", "1");
 longProperty.set("entryPreviewChunkProofs", JSON.stringify(longChunk0.chunkProofs));
 const longChunk1 = await previewEntryDocumentsAction(longProperty);
@@ -289,6 +299,54 @@ const longChunk2 = await previewEntryDocumentsAction(longProperty);
 assert.equal(longChunk2.status, "ready");
 assert.deepEqual(longChunk2.readFileKeys, ["long-property.pdf:14"]);
 assert.deepEqual(longChunk2.candidates.map((candidate) => candidate.value), ["Chunk 1", "Chunk 2", "Chunk 3"]);
+assert.equal(longChunk2.chunkProofs, undefined, "a completed file must not return stale chunk proofs to the browser");
+assert.equal(longChunk2.candidates.some((candidate) => candidate.reviewOnly), false, "only the complete, single-subject document may leave review-only mode");
+const completedProofPayload = JSON.parse(Buffer.from(Object.values(longChunk2.readProofs)[0].split(".")[0], "base64url").toString("utf8"));
+assert.deepEqual(completedProofPayload.chunkManifest.map((chunk) => [chunk.chunkIndex, chunk.pageStart, chunk.pageEnd, chunk.subjectKey]), [[0, 1, 6, "one"], [1, 7, 12, "one"], [2, 13, 15, "one"]], "the final proof must sign every chunk and its exact page range under one subject");
+const longFileKey = Object.keys(longChunk0.chunkProofs)[0];
+const incompleteProofForm = request("property", ["long-property.pdf"]);
+incompleteProofForm.set("entryReadProofs", JSON.stringify({ [longFileKey]: longChunk0.chunkProofs[longFileKey][0] }));
+incompleteProofForm.set("entryReadFileKeys", JSON.stringify([longFileKey]));
+await assert.rejects(
+  verifyEntryPreviewProofs({ formData: incompleteProofForm, files: incompleteProofForm.getAll("uploadFile"), session, kind: "property", context: "entry" }),
+  /entry_preview_proof_incomplete/,
+  "an intermediate long-property chunk proof must never be accepted as a complete read proof",
+);
+const mismatchedSubject = request("property", ["long-property-subject-mismatch.pdf"]);
+mismatchedSubject.set("entryPreviewFileIndex", "0");
+mismatchedSubject.set("entryPreviewChunkIndex", "0");
+mismatchedSubject.set("entryPreviewChunkProofs", "{}");
+const mismatchChunk0 = await previewEntryDocumentsAction(mismatchedSubject);
+assert.equal(mismatchChunk0.status, "ready");
+mismatchedSubject.set("entryPreviewChunkIndex", "1");
+mismatchedSubject.set("entryPreviewChunkProofs", JSON.stringify(mismatchChunk0.chunkProofs));
+const mismatchChunk1 = await previewEntryDocumentsAction(mismatchedSubject);
+assert.equal(mismatchChunk1.status, "error");
+assert.equal(mismatchChunk1.errorCode, "object_reader_chunk_subject_mismatch", "a subject change across chunks must fail closed before any candidate is promoted");
+const caseLongProperty = request("property", ["long-property.pdf"], "case");
+caseLongProperty.set("entryPreviewFileIndex", "0");
+caseLongProperty.set("entryPreviewChunkIndex", "0");
+caseLongProperty.set("entryPreviewChunkProofs", "{}");
+const caseChunk0 = await previewEntryDocumentsAction(caseLongProperty);
+assert.equal(caseChunk0.status, "ready");
+assert.equal(caseChunk0.candidates[0].reviewOnly, true, "case long-property chunks remain review-only until all pages are signed");
+assert.ok(caseChunk0.chunkProofs?.[Object.keys(caseChunk0.chunkProofs)[0]]?.length === 1, "case long-property reads must retain the verified first chunk proof");
+caseLongProperty.set("entryPreviewChunkIndex", "1");
+caseLongProperty.set("entryPreviewChunkProofs", JSON.stringify(caseChunk0.chunkProofs));
+const caseChunk1 = await previewEntryDocumentsAction(caseLongProperty);
+assert.equal(caseChunk1.status, "ready");
+caseLongProperty.set("entryPreviewChunkIndex", "2");
+caseLongProperty.set("entryPreviewChunkProofs", JSON.stringify(caseChunk1.chunkProofs));
+const caseChunk2 = await previewEntryDocumentsAction(caseLongProperty);
+assert.equal(caseChunk2.status, "ready");
+assert.deepEqual(caseChunk2.readFileKeys, ["long-property.pdf:14"]);
+assert.equal(caseChunk2.chunkProofs, undefined, "a completed case file must not return stale chunk proofs to the browser");
+assert.equal(caseChunk2.candidates.some((candidate) => candidate.reviewOnly), false, "case candidates may leave review-only mode only after the complete manifest");
+const caseProofFileKey = Object.keys(caseChunk2.readProofs)[0];
+const caseProofForm = request("property", ["long-property.pdf"], "case");
+caseProofForm.set("entryReadProofs", JSON.stringify({ [caseProofFileKey]: caseChunk2.readProofs[caseProofFileKey] }));
+caseProofForm.set("entryReadFileKeys", JSON.stringify([caseProofFileKey]));
+assert.equal((await verifyEntryPreviewProofs({ formData: caseProofForm, files: caseProofForm.getAll("uploadFile"), session, kind: "property", context: "case" })).size, 1, "a complete case proof must verify with case context");
 const outOfOrder = request("property", ["long-property.pdf"]);
 outOfOrder.set("entryPreviewFileIndex", "0");
 outOfOrder.set("entryPreviewChunkIndex", "2");

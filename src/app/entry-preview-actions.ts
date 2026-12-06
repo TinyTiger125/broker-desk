@@ -17,7 +17,7 @@ import { readExcelWorkbook } from "@/lib/excel-workbook";
 import { extractInputFileFromWorkbook } from "@/lib/input-file-extractor";
 import { CASE_FIELD_KEY_SET, getCaseFieldLabel } from "@/lib/case-field-catalog";
 import { createHash, randomUUID } from "node:crypto";
-import { signEntryPreviewProof, verifyEntryPreviewProofToken } from "@/lib/entry-preview-proof";
+import { signEntryPreviewProof, verifyEntryPreviewProofToken, type EntryPreviewChunkManifestItem } from "@/lib/entry-preview-proof";
 import { RemoteDocumentReaderError } from "@/lib/identity-reader-contract";
 import { inferPropertyDocumentType, ObjectReaderContractError } from "@/lib/object-reader-contract";
 import { parseEntryUploadStagedRefs, readEntryUploadStagedFiles } from "@/lib/entry-upload-staging";
@@ -137,16 +137,23 @@ async function previewEntryDocumentsActionImpl(formData: FormData): Promise<Entr
   }
   const chunkProofTokens = parseEntryPreviewChunkProofs(formData.get("entryPreviewChunkProofs"));
   const priorCandidatesByFile = new Map<string, EntryPreviewCandidate[]>();
+  const priorChunkManifestByFile = new Map<string, EntryPreviewChunkManifestItem[]>();
   try {
     for (const [fileKey, tokens] of Object.entries(chunkProofTokens)) {
       const matching = files.filter((file) => entryFileKey(file) === fileKey);
       if (matching.length !== 1) throw new Error("entry_preview_chunk_proof_invalid");
       const prior: EntryPreviewCandidate[] = [];
+      const priorChunks: EntryPreviewChunkManifestItem[] = [];
       for (const token of tokens) {
         const proof = await verifyEntryPreviewProofToken({ token, fileKey, file: matching[0], session, kind: kind as "customer" | "property", context: caseContext ? "case" : "entry" });
         prior.push(...proof.candidates);
+        if (proof.chunk) priorChunks.push(proof.chunk);
+      }
+      if (kind === "property" && (priorChunks.length !== tokens.length || priorChunks.some((chunk, index) => chunk.chunkIndex !== index))) {
+        throw new Error("entry_preview_chunk_manifest_invalid");
       }
       priorCandidatesByFile.set(fileKey, prior);
+      if (priorChunks.length) priorChunkManifestByFile.set(fileKey, priorChunks);
     }
   } catch {
     return { status: "error", candidates: [], readFileKeys: [], errorCode: "entry_preview_chunk_proof_invalid", message: "资料读取分片的核验信息已失效，请重新选择资料。" };
@@ -176,9 +183,12 @@ async function previewEntryDocumentsActionImpl(formData: FormData): Promise<Entr
     if (hasChunkRequest && fileIndex !== requestedFileIndex) continue;
     try {
       const buffer = Buffer.from(await file.arrayBuffer());
-      let fields: Array<{ fieldKey: string; value: string; confidence?: number; pageNumber?: number; sourceText?: string; pageEvidenceVerified?: boolean; uncertainty: "clear" | "unclear" | "conflict" | "not_found"; reviewOnly?: boolean }>;
+      let fields: Array<{ fieldKey: string; value: string; confidence?: number; pageNumber?: number; sourceText?: string; pageEvidenceVerified?: boolean; subjectKey?: string; subjectLabel?: string; uncertainty: "clear" | "unclear" | "conflict" | "not_found"; reviewOnly?: boolean }>;
       let readerChunking: NonNullable<EntryPreviewState["chunkProgress"]> | undefined;
       let readerChunkingIncomplete = false;
+      let readerSubjectKey: string | undefined;
+      let readerSubjectLabel: string | undefined;
+      let readerChunkManifestItem: EntryPreviewChunkManifestItem | undefined;
       let validityReviewRequired = false;
       if (file.name.toLowerCase().endsWith(".xlsx")) {
         const extracted = extractInputFileFromWorkbook(await readExcelWorkbook(buffer), file.name);
@@ -236,11 +246,40 @@ async function previewEntryDocumentsActionImpl(formData: FormData): Promise<Entr
           }
           readerChunkingIncomplete = result.processingMetadata?.chunking?.complete === false;
           if (result.processingMetadata?.chunking?.chunkIndex !== undefined) {
+            const chunking = result.processingMetadata.chunking;
+            const chunkIndex = chunking.chunkIndex;
+            if (chunkIndex === undefined) throw new ObjectReaderContractError("chunk_metadata_missing");
+            if (kind === "property") {
+              const selected = selectSingleObjectReaderCandidates(result.candidates);
+              if (selected.status !== "single_object" || !selected.subjectKey) throw new ObjectReaderContractError("ambiguous_subject");
+              readerSubjectKey = selected.subjectKey;
+              readerSubjectLabel = result.candidates.find((candidate) => candidate.subjectKey === selected.subjectKey)?.subjectLabel;
+              readerChunkManifestItem = {
+                pageCount: chunking.pageCount,
+                chunkCount: chunking.chunkCount,
+                chunkPages: chunking.chunkPages,
+                chunkIndex,
+                pageStart: chunking.pageStart ?? 0,
+                pageEnd: chunking.pageEnd ?? 0,
+                subjectKey: readerSubjectKey,
+                ...(readerSubjectLabel ? { subjectLabel: readerSubjectLabel } : {}),
+              };
+              const priorChunks = priorChunkManifestByFile.get(entryFileKey(file)) ?? [];
+              if (priorChunks.some((chunk) => chunk.pageCount !== readerChunkManifestItem?.pageCount
+                || chunk.chunkCount !== readerChunkManifestItem?.chunkCount
+                || chunk.chunkPages !== readerChunkManifestItem?.chunkPages
+                || chunk.subjectKey !== readerSubjectKey)) {
+                throw new ObjectReaderContractError("chunk_subject_mismatch");
+              }
+            }
             readerChunking = {
               fileIndex,
-              chunkIndex: result.processingMetadata.chunking.chunkIndex,
-              chunkCount: result.processingMetadata.chunking.chunkCount,
-              complete: result.processingMetadata.chunking.complete === true,
+              chunkIndex,
+              chunkCount: chunking.chunkCount,
+              pageCount: chunking.pageCount,
+              pageStart: chunking.pageStart ?? 0,
+              pageEnd: chunking.pageEnd ?? 0,
+              complete: chunking.complete === true,
             };
             chunkProgress = readerChunking;
           }
@@ -304,21 +343,40 @@ async function previewEntryDocumentsActionImpl(formData: FormData): Promise<Entr
           pageNumber: field.pageNumber,
           sourceText: field.sourceText,
           ...(kind === "customer" ? { pageEvidenceVerified: field.pageEvidenceVerified } : {}),
+          ...(kind === "property" ? { subjectKey: field.subjectKey, subjectLabel: field.subjectLabel } : {}),
           uncertainty,
-          ...(field.reviewOnly ? { reviewOnly: true } : {}),
+          ...(field.reviewOnly || (kind === "property" && readerChunkingIncomplete) ? { reviewOnly: true } : {}),
         });
         currentCandidateIds.push(candidateId);
       }
       const fileKey = entryFileKey(file);
-      const fileCandidates = candidates.filter((candidate) => candidate.id.startsWith(`${fileKey}:`));
+      let fileCandidates = candidates.filter((candidate) => candidate.fileKey === fileKey);
+      const propertyLongPdf = kind === "property" && readerChunkManifestItem !== undefined;
       if (readerChunkingIncomplete) {
-        if (readerChunking && !readerChunking.complete) {
-          const chunkProof = signEntryPreviewProof({ tenantId: session.tenant.id, userId: session.user.id, fileKey, digest: createHash("sha256").update(buffer).digest("hex"), kind: kind as "customer" | "property", context: caseContext ? "case" : "entry", candidates: fileCandidates.filter((candidate) => currentCandidateIds.includes(candidate.id)) });
+        if (readerChunking && !readerChunking.complete && readerChunkManifestItem) {
+          const chunkProof = signEntryPreviewProof({ tenantId: session.tenant.id, userId: session.user.id, fileKey, digest: createHash("sha256").update(buffer).digest("hex"), kind: kind as "customer" | "property", context: caseContext ? "case" : "entry", candidates: fileCandidates.filter((candidate) => currentCandidateIds.includes(candidate.id)), chunk: readerChunkManifestItem, subjectKey: readerSubjectKey, subjectLabel: readerSubjectLabel });
           nextChunkProofTokens[fileKey] = [...(nextChunkProofTokens[fileKey] ?? []), chunkProof];
         }
       } else {
+        if (propertyLongPdf) {
+          const manifest = [...(priorChunkManifestByFile.get(fileKey) ?? []), readerChunkManifestItem!];
+          if (manifest.length !== readerChunkManifestItem!.chunkCount || manifest.some((chunk, index) => chunk.chunkIndex !== index)) {
+            throw new ObjectReaderContractError("chunk_manifest_incomplete");
+          }
+          // Only a complete, single-subject document can leave review-only mode.
+          fileCandidates = fileCandidates.map((candidate) => ({ ...candidate, reviewOnly: false }));
+          for (const candidate of candidates) {
+            if (candidate.fileKey === fileKey) {
+              candidate.reviewOnly = false;
+              candidate.subjectKey = readerSubjectKey;
+              candidate.subjectLabel = readerSubjectLabel;
+            }
+          }
+          readProofs[fileKey] = signEntryPreviewProof({ tenantId: session.tenant.id, userId: session.user.id, fileKey, digest: createHash("sha256").update(buffer).digest("hex"), kind: kind as "customer" | "property", context: caseContext ? "case" : "entry", candidates: fileCandidates, chunkManifest: manifest, subjectKey: readerSubjectKey, subjectLabel: readerSubjectLabel });
+        } else {
+          readProofs[fileKey] = signEntryPreviewProof({ tenantId: session.tenant.id, userId: session.user.id, fileKey, digest: createHash("sha256").update(buffer).digest("hex"), kind: kind as "customer" | "property", context: caseContext ? "case" : "entry", candidates: fileCandidates });
+        }
         readFileKeys.push(fileKey);
-        readProofs[fileKey] = signEntryPreviewProof({ tenantId: session.tenant.id, userId: session.user.id, fileKey, digest: createHash("sha256").update(buffer).digest("hex"), kind: kind as "customer" | "property", context: caseContext ? "case" : "entry", candidates: fileCandidates });
         delete nextChunkProofTokens[fileKey];
       }
       logOperationalEvent({ event: "entry_preview_file_completed", requestId, tenantId: session.tenant.id, userId: session.user.id, outcome: "ready", detail: { fileIndex, sourceBytes: buffer.byteLength, candidateCount: fields.length } });

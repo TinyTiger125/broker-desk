@@ -6,6 +6,16 @@ import { createRequestContext } from "@/lib/visibility-resolver";
 import { resolveObjectImportTarget } from "@/lib/object-import-target-service";
 
 type PreviewSession = Pick<TenantSession, "tenant" | "user">;
+export type EntryPreviewChunkManifestItem = {
+  pageCount: number;
+  chunkCount: number;
+  chunkPages: number;
+  chunkIndex: number;
+  pageStart: number;
+  pageEnd: number;
+  subjectKey?: string;
+  subjectLabel?: string;
+};
 export type EntryPreviewProofPayload = {
   tenantId: string;
   userId: string;
@@ -15,6 +25,10 @@ export type EntryPreviewProofPayload = {
   context: "entry" | "case";
   expiresAt: number;
   candidates: EntryPreviewCandidate[];
+  chunk?: EntryPreviewChunkManifestItem;
+  chunkManifest?: EntryPreviewChunkManifestItem[];
+  subjectKey?: string;
+  subjectLabel?: string;
 };
 
 /**
@@ -69,6 +83,32 @@ export function signEntryPreviewProof(input: Omit<EntryPreviewProofPayload, "exp
   return `${payload}.${signature(payload).toString("base64url")}`;
 }
 
+function isValidChunkItem(item: unknown): item is EntryPreviewChunkManifestItem {
+  if (!item || typeof item !== "object") return false;
+  const candidate = item as EntryPreviewChunkManifestItem;
+  if (![candidate.pageCount, candidate.chunkCount, candidate.chunkPages, candidate.chunkIndex, candidate.pageStart, candidate.pageEnd]
+    .every((value) => Number.isInteger(value))) return false;
+  if (candidate.pageCount < 1 || candidate.chunkCount < 2 || candidate.chunkPages < 1
+    || candidate.chunkIndex < 0 || candidate.chunkIndex >= candidate.chunkCount
+    || candidate.pageStart < 1 || candidate.pageEnd < candidate.pageStart || candidate.pageEnd > candidate.pageCount
+    || Math.ceil(candidate.pageCount / candidate.chunkPages) !== candidate.chunkCount) return false;
+  if (candidate.pageStart !== candidate.chunkIndex * candidate.chunkPages + 1
+    || candidate.pageEnd !== Math.min((candidate.chunkIndex + 1) * candidate.chunkPages, candidate.pageCount)) return false;
+  return typeof candidate.subjectKey === "string" && candidate.subjectKey.trim().length > 0;
+}
+
+function isValidChunkManifest(value: unknown): value is EntryPreviewChunkManifestItem[] {
+  if (!Array.isArray(value) || value.length < 2) return false;
+  const first = value[0];
+  if (!isValidChunkItem(first) || value.length !== first.chunkCount) return false;
+  return value.every((item, index) => isValidChunkItem(item)
+    && item.pageCount === first.pageCount
+    && item.chunkCount === first.chunkCount
+    && item.chunkPages === first.chunkPages
+    && item.chunkIndex === index
+    && item.subjectKey === first.subjectKey);
+}
+
 export function readEntryPreviewDecisions(formData: FormData): Record<string, "confirmed" | "rejected" | "auto_saved"> {
   try {
     const parsed: unknown = JSON.parse(String(formData.get("entryPreviewDecisions") ?? "{}"));
@@ -95,6 +135,9 @@ export async function verifyEntryPreviewProofToken(input: {
   try { payload = JSON.parse(Buffer.from(encoded, "base64url").toString("utf8")); } catch { throw new Error("entry_preview_proof_invalid"); }
   if (payload.tenantId !== input.session.tenant.id || payload.userId !== input.session.user.id || payload.context !== input.context || (input.kind && payload.kind !== input.kind) || payload.fileKey !== input.fileKey || payload.expiresAt <= Date.now() || !Array.isArray(payload.candidates)) throw new Error("entry_preview_proof_invalid");
   if (entryFileKey(input.file) !== input.fileKey || createHash("sha256").update(Buffer.from(await input.file.arrayBuffer())).digest("hex") !== payload.digest) throw new Error("entry_preview_proof_invalid");
+  if (payload.chunk !== undefined && !isValidChunkItem(payload.chunk)) throw new Error("entry_preview_proof_invalid");
+  if (payload.chunkManifest !== undefined && !isValidChunkManifest(payload.chunkManifest)) throw new Error("entry_preview_proof_invalid");
+  if (payload.chunkManifest !== undefined && payload.chunk !== undefined) throw new Error("entry_preview_proof_invalid");
   return payload;
 }
 
@@ -126,6 +169,9 @@ export async function verifyEntryPreviewProofs(input: { formData: FormData; file
     const matching = input.files.filter((file) => entryFileKey(file) === fileKey);
     if (matching.length !== 1) throw new Error("entry_preview_proof_invalid");
     const payload = await verifyEntryPreviewProofToken({ token: String(token), fileKey, file: matching[0], session: input.session, kind: input.kind, context: input.context });
+    if (input.kind === "property" && payload.chunk !== undefined && payload.chunkManifest === undefined) {
+      throw new Error("entry_preview_proof_incomplete");
+    }
     result.set(fileKey, payload);
   }
   // A browser cannot replace a signed proof with a bare filename claim.
