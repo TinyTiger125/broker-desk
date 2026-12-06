@@ -233,6 +233,10 @@ async function previewEntryDocumentsActionImpl(formData: FormData): Promise<Entr
         const reason = error.reason.toLowerCase().replace(/[^a-z0-9_]+/g, "_").replace(/^_+|_+$/g, "").slice(0, 80);
         failureCode ??= reason ? `object_reader_${reason}` : "object_reader_failed";
       }
+      // Keep every per-file failure distinguishable at the safe client
+      // boundary, including unexpected provider/transport errors that do not
+      // implement one of the typed error contracts above.
+      failureCode ??= "preview_failed";
       logOperationalEvent({ event: "entry_preview_file_failed", requestId, tenantId: session.tenant.id, userId: session.user.id, outcome: "failed", detail: { fileIndex, sourceBytes: file.size, failureStage: error instanceof ObjectReaderContractError ? "property_reader" : error instanceof RemoteDocumentReaderError ? "identity_reader" : "preview_action", failureCode: failureCode ?? "preview_failed" } });
     }
   }
