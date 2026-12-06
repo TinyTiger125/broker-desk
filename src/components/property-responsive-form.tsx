@@ -459,29 +459,39 @@ export function PropertyResponsiveForm({ action, locale, initialValues, initialB
   }, []);
   useEffect(() => {
     if (!businessReviewStorageKey) {
-      setBusinessReviewStateHydrated(true);
       return;
     }
+    let active = true;
+    let restoredBusinessFields: Record<string, string> | undefined;
+    let restoredReviewState: Record<string, boolean> | undefined;
+    let restoredLocks: Record<string, boolean> = {};
     try {
       const raw = window.sessionStorage.getItem(businessReviewStorageKey);
       if (raw) {
         const parsed = JSON.parse(raw) as { seed?: string; businessFields?: Record<string, string>; reviewed?: Record<string, boolean>; locked?: boolean; lockedByGroup?: Record<string, boolean> };
         const matchesSampleSeed = !localSample || parsed.seed === initialBusinessSeed;
         if (matchesSampleSeed) {
-          if (parsed.businessFields && typeof parsed.businessFields === "object") setBusinessFields((current) => ({ ...current, ...parsed.businessFields }));
-          if (parsed.reviewed && typeof parsed.reviewed === "object") setBusinessReviewState(Object.fromEntries(Object.entries(parsed.reviewed).filter((entry): entry is [string, boolean] => typeof entry[1] === "boolean")));
+          if (parsed.businessFields && typeof parsed.businessFields === "object") restoredBusinessFields = parsed.businessFields;
+          if (parsed.reviewed && typeof parsed.reviewed === "object") restoredReviewState = Object.fromEntries(Object.entries(parsed.reviewed).filter((entry): entry is [string, boolean] => typeof entry[1] === "boolean"));
           const nextLocks = parsed.lockedByGroup && typeof parsed.lockedByGroup === "object"
             ? Object.fromEntries(Object.entries(parsed.lockedByGroup).filter((entry): entry is [string, boolean] => typeof entry[1] === "boolean"))
             : {};
           if (parsed.locked === true) nextLocks[localSampleBusinessGroupId] = true;
-          businessGroupLocksRef.current = nextLocks;
-          setBusinessGroupLocks(nextLocks);
+          restoredLocks = nextLocks;
         }
       }
     } catch {
       // A local preview must remain usable when sessionStorage is unavailable.
     }
-    setBusinessReviewStateHydrated(true);
+    queueMicrotask(() => {
+      if (!active) return;
+      if (restoredBusinessFields) setBusinessFields((current) => ({ ...current, ...restoredBusinessFields }));
+      if (restoredReviewState) setBusinessReviewState(restoredReviewState);
+      businessGroupLocksRef.current = restoredLocks;
+      setBusinessGroupLocks(restoredLocks);
+      setBusinessReviewStateHydrated(true);
+    });
+    return () => { active = false; };
   }, [businessReviewStorageKey, initialBusinessSeed, localSample]);
   useEffect(() => {
     if (!businessReviewStorageKey || !businessReviewStateHydrated) return;

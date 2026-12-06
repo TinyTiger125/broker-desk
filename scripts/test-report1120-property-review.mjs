@@ -72,10 +72,22 @@ assert.equal(localPropertyReaderFixture(c3FixtureBytes, "report1120-synthetic-a.
 delete process.env.BROKER_DESK_LOCAL_RUNTIME;
 delete process.env.BROKER_DESK_READER_FIXTURE;
 
+const c3ReviewCandidates = [
+  { id: "c3-name-1", key: "c3_001", label: "物件名", value: "C3合成レジデンス", fileName: "重要事項説明書.pdf", pageNumber: 1, uncertainty: "clear" },
+  { id: "c3-area-1", key: "c3_016", label: "壁芯面積", value: "42.10", fileName: "重要事項説明書.pdf", pageNumber: 2, uncertainty: "clear" },
+  { id: "c3-duplicate-1", key: "c3_022", label: "完成・未完成", value: "該当", fileName: "重要事項説明書.pdf", pageNumber: 3, uncertainty: "clear" },
+  { id: "c3-duplicate-2", key: "c3_022", label: "完成・未完成", value: "該当", fileName: "別資料.pdf", pageNumber: 1, uncertainty: "clear" },
+];
+assert.deepEqual(groupPropertyReviewCandidates(c3ReviewCandidates).map((row) => [row.key, row.options.length]), [["c3_001", 1], ["c3_016", 1], ["c3_022", 2]], "normal property review must expose canonical C3 rows once");
+assert.equal(validatePropertyReviewValue("c3_016", "42.10"), true, "C3 numeric candidates can be confirmed");
+assert.equal(validatePropertyReviewValue("c3_016", "not-a-number"), false, "invalid C3 numeric candidates stay pending");
+
 const collapsed = renderToStaticMarkup(React.createElement(PropertyEntryCandidateReview, { candidates, appliedCandidateIds: [], locale: "ja", onApply: () => true }));
 assert.match(collapsed, /未確認 3/);
 assert.match(collapsed, /aria-expanded="false"/);
 assert.doesNotMatch(collapsed, /資料間で不一致|競合|衝突/);
+const c3Collapsed = renderToStaticMarkup(React.createElement(PropertyEntryCandidateReview, { candidates: c3ReviewCandidates, appliedCandidateIds: [], locale: "ja", onApply: () => true }));
+assert.match(c3Collapsed, /未確認 3/, "canonical C3 candidates must be visible in the normal review panel");
 const afterOneApply = renderToStaticMarkup(React.createElement(PropertyEntryCandidateReview, { candidates, appliedCandidateIds: ["area-1", "area-2"], locale: "ja", onApply: () => true }));
 assert.match(afterOneApply, /未確認 2/);
 const afterRetry = renderToStaticMarkup(React.createElement(PropertyEntryCandidateReview, { candidates: [...candidates, { ...candidates[0], id: "area-3", value: "26.8", fileName: "追加資料.pdf" }], appliedCandidateIds: ["area-1", "area-2"], locale: "ja", onApply: () => true }));
