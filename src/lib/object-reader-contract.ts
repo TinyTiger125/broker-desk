@@ -76,8 +76,6 @@ export type ObjectReaderProcessingMetadata = {
     failedChunks: number;
     pendingChunks?: number;
     chunkIndex?: number;
-    pageStart?: number;
-    pageEnd?: number;
     complete?: boolean;
   };
 };

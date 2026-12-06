@@ -338,8 +338,6 @@ export async function readObjectDocumentWithOpenAi(input: { buffer: Buffer; file
           failedChunks: 0,
           pendingChunks: chunks.length - input.chunkIndex - 1,
           chunkIndex: input.chunkIndex,
-          pageStart: chunk.pageStart,
-          pageEnd: chunk.pageEnd,
           complete: input.chunkIndex === chunks.length - 1,
         },
       },

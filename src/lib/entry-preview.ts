@@ -19,9 +19,6 @@ export type EntryPreviewCandidate = {
   confidence?: number;
   /** Server-computed internal consistency check for sourceText/page lines. */
   pageEvidenceVerified?: boolean;
-  /** Reader object identity retained across bounded PDF windows. */
-  subjectKey?: string;
-  subjectLabel?: string;
   /** Candidate is evidence-only until a person reviews the batch identity. */
   reviewOnly?: boolean;
 };
@@ -32,15 +29,7 @@ export type EntryPreviewState = {
   readFileKeys: string[];
   readProofs?: Record<string, string>;
   chunkProofs?: Record<string, string[]>;
-  chunkProgress?: {
-    fileIndex: number;
-    chunkIndex: number;
-    chunkCount: number;
-    pageCount: number;
-    pageStart: number;
-    pageEnd: number;
-    complete: boolean;
-  };
+  chunkProgress?: { fileIndex: number; chunkIndex: number; chunkCount: number; complete: boolean };
   errorCode?: string;
   message?: string;
 };

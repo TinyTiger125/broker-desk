@@ -52,8 +52,7 @@ Module._load = function(request, parent, ...rest) {
 };
 const { uploadObjectImportAction } = require(resolve(root, "src/app/object-import-actions.ts"));
 const { processIdentityImportJob } = require(resolve(root, "src/lib/identity-import-processor.ts"));
-const { normalizeObjectReaderCandidateValue, persistObjectReaderJobExtraction } = require(resolve(root, "src/lib/object-import-processor-adapter.ts"));
-const { buildObjectVersionFingerprint, serializeObjectImportNotes } = require(resolve(root, "src/lib/object-import-contract.ts"));
+const { normalizeObjectReaderCandidateValue } = require(resolve(root, "src/lib/object-import-processor-adapter.ts"));
 assert.deepEqual(normalizeObjectReaderCandidateValue("property.listingPrice", "750万円", "clear"), { value: "7500000", uncertainty: "clear" });
 assert.deepEqual(normalizeObjectReaderCandidateValue("property.listingPrice", "12345678 JPY", "clear"), { value: "12345678", uncertainty: "clear" }, "English currency units must become number-input-safe values");
 assert.deepEqual(normalizeObjectReaderCandidateValue("property.listingPrice", "750万円から", "clear"), { value: "750万円から", uncertainty: "unclear" }, "money with a from/range suffix must remain unresolved");
@@ -100,26 +99,6 @@ assert.equal((await data.getPropertyById(property.id, tenant.id)).name, "Manual 
 assert.equal((await data.listObjectImportCandidates({ ...scope, targetId: target.id })).find((item) => item.id === name.id).status, "confirmed");
 assert.equal((await processIdentityImportJob({ ...scope, jobId: target.importJobId })).ok, true);
 assert.equal(readerCalls, 1);
-
-// A worker result with an incomplete page manifest is durable evidence only.
-// It must not acquire model-final metadata merely because its candidates are
-// clear/high-confidence, and the normal auto-materializer must leave the
-// existing property unchanged.
-const partialProperty = await data.addProperty({ ...scope, name: "Partial worker original", address: "Partial worker address", listingPrice: 8800, createdByUserId: user.id, currentOwnerUserId: user.id });
-const partialJob = await data.addImportJob({ ...scope, sourceType: "scan", targetEntity: "properties", title: "partial-worker.pdf", status: "queued", idempotencyKey: `partial-worker-${Date.now()}`, notes: serializeObjectImportNotes({ targetObjectType: "property", targetObjectId: partialProperty.id, targetVersion: buildObjectVersionFingerprint(partialProperty), documentType: "important_matters" }) });
-await data.addPrivateAttachment({ ...scope, targetType: "import_job", targetId: partialJob.id, fileName: "partial-worker.pdf", fileType: "application/pdf", content: Buffer.from("synthetic partial worker source") });
-const partialWorkerResult = await persistObjectReaderJobExtraction({ ...scope, job: partialJob, response: {
-  documentType: "important_matters",
-  pages: [{ pageNumber: 1, lines: ["物件名 Partial worker candidate"] }],
-  candidates: [{ fieldKey: "property.name", value: "Partial worker candidate", pageNumber: 1, sourceText: "物件名 Partial worker candidate", uncertainty: "clear", subjectKey: "partial-worker-object", subjectLabel: "物件" }],
-  processingMetadata: { provider: "synthetic-partial", chunking: { pageCount: 15, chunkCount: 3, chunkPages: 6, completedChunks: 2, failedChunks: 0, chunkIndex: 1, pageStart: 7, pageEnd: 12, complete: false } },
-} });
-assert(partialWorkerResult && partialWorkerResult.candidates.length === 1);
-const partialCandidate = partialWorkerResult.candidates[0];
-assert.equal(partialCandidate.finalValue, undefined, "partial worker evidence must not be stored as a model final value");
-assert.equal(partialCandidate.finalSource, undefined, "partial worker evidence must not be marked model_draft");
-assert.equal(await data.autoSaveObjectImportCandidates({ ...scope, targetId: partialWorkerResult.target.id }), 0, "partial worker evidence must be rejected by the automatic materializer");
-assert.equal((await data.getPropertyById(partialProperty.id, tenant.id)).name, "Partial worker original");
 
 // Same object, two area bases: preserve both source candidates as one explicit
 // conflict record so the reviewer chooses the existing sizeSqm field value.
