@@ -252,7 +252,7 @@ person.set("entryReadProofs", JSON.stringify(customerResult.readProofs));
 person.set("entryReadFileKeys", JSON.stringify(customerResult.readFileKeys));
 assert.equal((await verifyEntryPreviewProofs({ formData: person, files: person.getAll("uploadFile"), session, kind: "customer", context: "entry" })).size, 1);
 const propertyResult = await previewEntryDocumentsAction(request("property"));
-assert.deepEqual(propertyResult.candidates.map((field) => field.key), ["name"], "standalone property preview must exclude lease fields and numeric candidates that cannot fill the form");
+assert.deepEqual(propertyResult.candidates.map((field) => field.key), ["c3_001"], "standalone property preview must expose the canonical C3 name while excluding lease fields and numeric candidates that cannot fill the form");
 const partial = await previewEntryDocumentsAction(request("customer", ["good.pdf", "fail.pdf"]));
 assert.equal(partial.status, "error");
 assert.equal(partial.candidates.length, 1);
