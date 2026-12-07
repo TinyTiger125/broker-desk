@@ -82,8 +82,22 @@ assert.throws(() => contract.parseObjectReaderResponse({
 }), (error) => error?.code === "invalid_object_reader_response");
 const twentyTwoPages = Array.from({ length: 22 }, (_, index) => ({ pageNumber: index + 1, lines: [`page ${index + 1}`] }));
 assert.equal(contract.parseObjectReaderResponse({ documentType: "important_matters", pages: twentyTwoPages, candidates: [] }).pages.length, 22, "22-page important-matters source must not be truncated");
+const dense129 = Array.from({ length: 129 }, (_, index) => candidate("object_1", "物件", "property.name", `candidate-${index}`));
+assert.equal(contract.parseObjectReaderResponse({ documentType: "important_matters", pages: [{ pageNumber: 1, lines: dense129.map((item) => item.sourceText) }], candidates: dense129 }).candidates.length, 129, "129 evidenced candidates must not hit the old 128-item rejection");
 const denseEvidence = Array.from({ length: 159 }, (_, index) => candidate("object_1", "物件", "property.name", `evidence-${index}`));
 assert.equal(contract.parseObjectReaderResponse({ documentType: "important_matters", pages: [{ pageNumber: 1, lines: denseEvidence.map((item) => item.sourceText) }], candidates: denseEvidence }).candidates.length, 159, "dense checked/no evidence must remain below the reader safety bound");
+const overBoundEvidence = Array.from({ length: 257 }, (_, index) => candidate("object_1", "物件", "property.name", `over-bound-${index}`));
+assert.throws(() => contract.parseObjectReaderResponse({ documentType: "important_matters", pages: [{ pageNumber: 1, lines: overBoundEvidence.map((item) => item.sourceText) }], candidates: overBoundEvidence }), /invalid candidates/, "reader output remains bounded above the catalog size");
+const pageScoped = contract.parseObjectReaderResponse({
+  documentType: "important_matters",
+  pages: [{ pageNumber: 1, lines: ["page one evidence"] }, { pageNumber: 2, lines: ["page two evidence"] }],
+  candidates: [
+    { ...candidate("object_1", "物件", "property.name", "page one"), pageNumber: 1, sourceText: "page one evidence" },
+    { ...candidate("object_1", "物件", "property.notes", "page two"), pageNumber: 2, sourceText: "page two evidence" },
+  ],
+});
+assert.deepEqual(pageScoped.candidates.map((item) => item.pageNumber), [1, 2], "candidate evidence must remain bound to its original page");
+assert.throws(() => contract.parseObjectReaderResponse({ documentType: "important_matters", pages: [{ pageNumber: 1, lines: [""] }], candidates: [] }), /empty pages/, "blank/empty reads must fail closed");
 const sparseModelResponse = {
   documentType: "important_matters",
   pages: [{ pageNumber: 3, lines: ["面積 19.45㎡"] }],
@@ -201,6 +215,10 @@ assert(readerSource.includes("Omit an absent, unreadable, or unmapped field enti
 assert(readerSource.includes("sparse evidence index, not a transcription"), "object prompt must avoid repeating full-page text");
 assert(readerSource.includes("distinguish checked yes, checked no"), "object prompt must preserve checkbox ambiguity instead of guessing no");
 assert(readerSource.includes("input_file") && readerSource.includes("input_image"), "object adapter must support PDF and image inputs");
+const pdfReaderInput = reader.buildOpenAiObjectReaderInput(Buffer.from("%PDF-synthetic"), "source.pdf", "important_matters");
+const imageReaderInput = reader.buildOpenAiObjectReaderInput(Buffer.from("synthetic-image"), "scan.png", "important_matters");
+assert.equal(pdfReaderInput[0].content.find((item) => item.type === "input_file")?.filename, "source.pdf", "PDF input path must remain available");
+assert.equal(imageReaderInput[0].content.find((item) => item.type === "input_image")?.detail, "high", "pure-scan image input path must remain available");
 const schema = reader.OBJECT_READER_SCHEMA;
 const candidateSchema = schema.properties.candidates.items;
 assert.deepEqual(candidateSchema.required, ["fieldKey", "value", "pageNumber", "sourceText", "uncertainty", "subjectKey", "subjectLabel", "sourceLocation"], "strict response schema must require every candidate property");
