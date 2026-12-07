@@ -82,18 +82,19 @@ assert.throws(() => contract.parseObjectReaderResponse({
 }), (error) => error?.code === "invalid_object_reader_response");
 const twentyTwoPages = Array.from({ length: 22 }, (_, index) => ({ pageNumber: index + 1, lines: [`page ${index + 1}`] }));
 assert.equal(contract.parseObjectReaderResponse({ documentType: "important_matters", pages: twentyTwoPages, candidates: [] }).pages.length, 22, "22-page important-matters source must not be truncated");
+const denseEvidence = Array.from({ length: 159 }, (_, index) => candidate("object_1", "物件", "property.name", `evidence-${index}`));
+assert.equal(contract.parseObjectReaderResponse({ documentType: "important_matters", pages: [{ pageNumber: 1, lines: denseEvidence.map((item) => item.sourceText) }], candidates: denseEvidence }).candidates.length, 159, "dense checked/no evidence must remain below the reader safety bound");
 const sparseModelResponse = {
   documentType: "important_matters",
   pages: [{ pageNumber: 3, lines: ["面積 19.45㎡"] }],
   candidates: [
     { ...candidate("object_1", "物件", "property.sizeSqm", "19.45", "conflict"), pageNumber: 3, sourceText: "面積 19.45㎡" },
-    { fieldKey: "property.notes", value: "", pageNumber: 999, sourceText: "", uncertainty: "not_found", subjectKey: "object_1", subjectLabel: "物件" },
   ],
 };
 const completedSparse = contract.normalizeObjectReaderPageIndex(sparseModelResponse, 22);
 assert.equal(completedSparse.pages.length, 22, "sparse model page index must be completed to original PDF page count");
-assert.equal(completedSparse.candidates[1].pageNumber, 0, "missing candidates must carry no fake source page");
-assert.equal(contract.parseObjectReaderResponse(completedSparse).candidates[1].pageNumber, 0);
+assert.equal(completedSparse.pages[0].lines.length, 0, "server-completed pages remain blank when no evidence was returned");
+assert.equal(contract.parseObjectReaderResponse(completedSparse).candidates.length, 1, "sparse evidence-only responses remain writable candidates");
 assert.throws(() => contract.parseObjectReaderResponse({
   documentType: "registry",
   pages: [{ pageNumber: 1, lines: ["構造 鉄筋" ] }],
@@ -196,6 +197,9 @@ assert(readerSource.includes("Do not create registry"), "object adapter must rej
 assert(readerSource.includes("unique unit together with the building or land"), "object prompt must keep a unique unit and its containing context on one subject");
 assert(readerSource.includes("whole-building total area or a parcel area"), "object prompt must not map building or parcel totals to unit size");
 assert(readerSource.includes("independent units or objects"), "object prompt must block attribution for genuinely independent units");
+assert(readerSource.includes("Omit an absent, unreadable, or unmapped field entirely"), "object prompt must omit per-field not_found filler candidates");
+assert(readerSource.includes("sparse evidence index, not a transcription"), "object prompt must avoid repeating full-page text");
+assert(readerSource.includes("distinguish checked yes, checked no"), "object prompt must preserve checkbox ambiguity instead of guessing no");
 assert(readerSource.includes("input_file") && readerSource.includes("input_image"), "object adapter must support PDF and image inputs");
 const schema = reader.OBJECT_READER_SCHEMA;
 const candidateSchema = schema.properties.candidates.items;

@@ -181,7 +181,12 @@ const ALLOWED_FIELD_KEYS = new Set<ObjectReaderFieldKey>([
 export const OBJECT_READER_MAX_PAGES = 64;
 const MAX_LINES_PER_PAGE = 500;
 const MAX_LINE_LENGTH = 1_000;
-const MAX_CANDIDATES = 128;
+// A verified 15-page important-matters source can contain more than 128
+// independently evidenced values once explicit unchecked/no marks and
+// ambiguous marks are retained. Keep the bound above the 211-row catalog
+// (while still bounding provider output) so a valid dense response is not
+// rejected as a whole.
+const MAX_CANDIDATES = 256;
 
 /** Complete the original page-number index without fabricating page text. */
 export function normalizeObjectReaderPageIndex(value: unknown, pageCount: number): unknown {
