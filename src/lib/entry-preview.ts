@@ -21,6 +21,18 @@ export type EntryPreviewCandidate = {
   pageEvidenceVerified?: boolean;
   /** Candidate is evidence-only until a person reviews the batch identity. */
   reviewOnly?: boolean;
+  /** All source occurrences when equivalent values were merged across pages/files. */
+  sourceAlternatives?: readonly EntryPreviewSourceEvidence[];
+};
+
+export type EntryPreviewSourceEvidence = {
+  value: string;
+  rawValue?: string;
+  fileName: string;
+  fileKey?: string;
+  pageNumber?: number;
+  sourceText?: string;
+  uncertainty?: string;
 };
 
 export type EntryPreviewState = {

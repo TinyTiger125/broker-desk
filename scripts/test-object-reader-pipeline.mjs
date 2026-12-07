@@ -52,7 +52,7 @@ Module._load = function(request, parent, ...rest) {
 };
 const { uploadObjectImportAction } = require(resolve(root, "src/app/object-import-actions.ts"));
 const { processIdentityImportJob } = require(resolve(root, "src/lib/identity-import-processor.ts"));
-const { normalizeObjectReaderCandidateValue } = require(resolve(root, "src/lib/object-import-processor-adapter.ts"));
+const { normalizeObjectReaderCandidateIdentityValue, normalizeObjectReaderCandidateValue, sameObjectReaderCandidateValue } = require(resolve(root, "src/lib/object-import-processor-adapter.ts"));
 assert.deepEqual(normalizeObjectReaderCandidateValue("property.listingPrice", "750万円", "clear"), { value: "7500000", uncertainty: "clear" });
 assert.deepEqual(normalizeObjectReaderCandidateValue("property.listingPrice", "12345678 JPY", "clear"), { value: "12345678", uncertainty: "clear" }, "English currency units must become number-input-safe values");
 assert.deepEqual(normalizeObjectReaderCandidateValue("property.listingPrice", "750万円から", "clear"), { value: "750万円から", uncertainty: "unclear" }, "money with a from/range suffix must remain unresolved");
@@ -64,6 +64,12 @@ assert.deepEqual(normalizeObjectReaderCandidateValue("property.sizeSqm", "19.45�
 assert.deepEqual(normalizeObjectReaderCandidateValue("property.sizeSqm", "１５：３４㎡", "clear"), { value: "15.34", uncertainty: "unclear" }, "colon area convention must be explicit low-confidence normalization");
 assert.deepEqual(normalizeObjectReaderCandidateValue("c3_016", "床面積（壁芯） 42.10㎡", "clear"), { value: "42.1", uncertainty: "clear" }, "C3 wall-core area must become number-input-safe without changing its field key");
 assert.deepEqual(normalizeObjectReaderCandidateValue("c3_017", "床面積（登記簿） 39.80㎡", "clear"), { value: "39.8", uncertainty: "clear" }, "C3 registry area must remain a separate number-input-safe candidate");
+assert.equal(normalizeObjectReaderCandidateIdentityValue("c3_031", "1,234.50㎡"), "number:1234.5", "C3 decimal areas with thousands separators must have one comparable identity");
+assert.equal(sameObjectReaderCandidateValue("c3_031", "1,234.50㎡", "1234.5"), true, "same area printed on two pages must merge by numeric meaning");
+assert.equal(sameObjectReaderCandidateValue("c3_031", "1234.5", "1234.6"), false, "different numeric values must remain distinct");
+assert.equal(normalizeObjectReaderCandidateIdentityValue("c3_105", "持分 100,000 分の 172"), "ratio:43/25000", "Japanese B分のA ratios must compare by reduced fraction, not first-number extraction");
+assert.equal(sameObjectReaderCandidateValue("c3_105", "100000分の172", "43/25000"), true, "equivalent Japanese and slash ratios must merge");
+assert.equal(normalizeObjectReaderCandidateValue("c3_176", "専有部分の床面積の割合による; 管理規約10条参照", "clear").uncertainty, "unclear", "clauses must not be reduced to an unrelated first number");
 const form = new FormData(); form.set("caseId", brokerageCase.id); form.set("targetType", "property"); form.set("targetId", property.id); form.set("uploadFile", new File(["%PDF-synthetic"], "lease.pdf", { type: "application/pdf" }));
 await assert.rejects(uploadObjectImportAction(form), /REDIRECT:/);
 const scope = { tenantId: tenant.id, userId: user.id };

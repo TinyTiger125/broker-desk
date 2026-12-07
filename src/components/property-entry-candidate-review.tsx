@@ -42,7 +42,8 @@ export function PropertyEntryCandidateReview({ candidates, appliedCandidateIds, 
             const choice = selected[row.key] ?? (multiple ? "" : row.options[0].id);
             const source = row.options.find((option) => option.id === choice);
             const value = edited[row.key] ?? (row.key === "postalCode" ? formatJapanesePostalCode(source?.value ?? "") : source?.value ?? "");
-            const sourceLabel = source ? `${source.fileName}${source.pageNumber == null ? "" : ` · ${source.pageNumber} ${locale === "zh" ? "页" : locale === "ko" ? "쪽" : "ページ"}`}` : "";
+            const sourceCount = source?.sourceAlternatives?.length ?? 0;
+            const sourceLabel = source ? `${source.fileName}${source.pageNumber == null ? "" : ` · ${source.pageNumber} ${locale === "zh" ? "页" : locale === "ko" ? "쪽" : "ページ"}`}${sourceCount > 1 ? ` · ${sourceCount}件の同値根拠` : ""}` : "";
             return <li key={row.key} className={`grid gap-1 rounded-md border p-2 text-xs sm:grid-cols-[minmax(7rem,0.3fr)_minmax(0,1fr)_2.5rem] sm:items-center ${multiple ? "border-amber-300 bg-amber-50/60" : "border-slate-200"}`}>
               <span className="font-bold text-slate-950">{row.label}{multiple ? <span className="mt-0.5 block text-[10px] font-semibold text-amber-900">{text.multiple}</span> : null}</span>
               <span className="min-w-0 space-y-1">

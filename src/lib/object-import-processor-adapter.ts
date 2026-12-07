@@ -4,7 +4,7 @@ import type { ImportJob } from "@/lib/data";
 import type { ObjectImportCandidateRecord, ObjectImportRepository } from "@/lib/object-import-repository";
 import { parseObjectImportNotes, normalizeObjectImportFieldKey } from "@/lib/object-import-contract";
 import { selectSingleObjectReaderCandidates } from "@/lib/object-reader-attribution";
-import { isPropertyBusinessNumberFieldKey, type ObjectReaderResponse, type ObjectReaderSourceLocation } from "@/lib/object-reader-contract";
+import { isPropertyBusinessNumberFieldKey, normalizeObjectReaderFieldKey, type ObjectReaderResponse, type ObjectReaderSourceLocation } from "@/lib/object-reader-contract";
 import { customerIdentityFieldKey, hasExactPrintedIdentityEvidence, isCustomerGenderValue, isCustomerNameFieldKey, isCustomerNameRepresentationValue, isStandaloneCustomerTarget, normalizeCustomerIdentityValue } from "@/lib/customer-identity-field-catalog";
 import { visibleClientNameFieldFromEvidence } from "@/lib/client-name-representation";
 import type { InputFieldEvidenceAlternative, InputFieldUncertainty } from "@/lib/input-file-extractor";
@@ -80,9 +80,80 @@ function normalizeMoneyCandidate(value: string): string | null {
 function normalizeBusinessNumberCandidate(value: string): string | null {
   const text = normalizeJapaneseDigits(value).trim();
   if (/[~〜～\-−:：/]/.test(text)) return null;
+  // A single number embedded in a legal clause is not a numeric field value
+  // (for example, "管理規約10条参照"). Do not extract that first/only number.
+  if (!/^\d[\d,]*(?:\.\d+)?$/.test(text) && /(?:条|参照|規約|による|の場合|内容|条項)/.test(text)) return null;
   const matches = [...text.matchAll(/\d[\d,]*(?:\.\d+)?/g)];
   if (matches.length !== 1) return null;
   return normalizedDecimal(matches[0][0]);
+}
+
+function gcd(left: bigint, right: bigint): bigint {
+  let a = left < BigInt(0) ? -left : left;
+  let b = right < BigInt(0) ? -right : right;
+  while (b !== BigInt(0)) {
+    const remainder = a % b;
+    a = b;
+    b = remainder;
+  }
+  return a || BigInt(1);
+}
+
+/**
+ * Return a stable identity for printed ratios without pretending that a
+ * repeating fraction is safe for an HTML number input. Japanese "B 分の A"
+ * means A/B; both that spelling and A/B therefore compare as the same value.
+ * The original text remains the candidate value and stays review-only unless
+ * the destination control can represent it safely.
+ */
+function normalizeRatioIdentity(value: string): string | null {
+  const text = normalizeJapaneseDigits(value).normalize("NFKC").trim();
+  const tokens = [...text.matchAll(/\d[\d,]*/g)].map((match) => match[0].replaceAll(",", ""));
+  let numerator: bigint;
+  let denominator: bigint;
+  if (text.includes("分の") && tokens.length === 2) {
+    denominator = BigInt(tokens[0]);
+    numerator = BigInt(tokens[1]);
+  } else if (/^\s*\d[\d,]*\s*\/\s*\d[\d,]*\s*$/.test(text) && tokens.length === 2) {
+    numerator = BigInt(tokens[0]);
+    denominator = BigInt(tokens[1]);
+  } else {
+    return null;
+  }
+  if (denominator === BigInt(0)) return null;
+  const divisor = gcd(numerator, denominator);
+  return `ratio:${numerator / divisor}/${denominator / divisor}`;
+}
+
+function canonicalCandidateText(value: string): string {
+  return normalizeJapaneseDigits(value)
+    .normalize("NFKC")
+    .replace(/\u00a0/g, " ")
+    .trim()
+    .replace(/\s+/g, " ");
+}
+
+/**
+ * Compare reader values by meaning, not by page-specific formatting. This is
+ * deliberately narrower than fuzzy matching: only canonical numeric values,
+ * explicit fractions, and Unicode/whitespace normalization are accepted.
+ */
+export function normalizeObjectReaderCandidateIdentityValue(fieldKey: string, value: string): string {
+  const text = canonicalCandidateText(value);
+  const ratio = normalizeRatioIdentity(text);
+  if (ratio) return ratio;
+  const canonicalKey = normalizeObjectReaderFieldKey(fieldKey);
+  if (isPropertyBusinessNumberFieldKey(canonicalKey)) {
+    const normalized = normalizeObjectReaderCandidateValue(fieldKey, value, "clear").value;
+    if (/^\d+(?:\.\d+)?$/.test(normalized)) {
+      return `number:${normalizedDecimal(normalized) ?? normalized}`;
+    }
+  }
+  return text;
+}
+
+export function sameObjectReaderCandidateValue(fieldKey: string, left: string, right: string): boolean {
+  return normalizeObjectReaderCandidateIdentityValue(fieldKey, left) === normalizeObjectReaderCandidateIdentityValue(fieldKey, right);
 }
 
 function normalizeAreaCandidate(value: string): { value: string; ambiguous: boolean } | null {
@@ -351,7 +422,10 @@ async function persistObjectReaderExtraction(input: {
       uncertainty: field.uncertainty,
       sourceLocation: field.sourceLocation,
     }));
-    const distinctValues = new Set(fields.map((field) => field.normalizedValue.trim()).filter(Boolean));
+    const distinctValues = new Set(fields
+      .map((field) => field.normalizedValue.trim())
+      .filter(Boolean)
+      .map((value) => normalizeObjectReaderCandidateIdentityValue(fieldKey, value)));
     const hasConflict = distinctValues.size > 1 || fields.some((field) => field.uncertainty === "conflict");
     const status = hasConflict
       ? "conflict"
