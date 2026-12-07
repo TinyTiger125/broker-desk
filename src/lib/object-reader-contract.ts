@@ -1,6 +1,7 @@
 import { PROPERTY_BUSINESS_FIELDS, type PropertyBusinessField } from "@/lib/property-business-field-catalog";
 
 export type ObjectReaderUncertainty = "clear" | "unclear" | "conflict" | "not_found";
+export type ObjectReaderMode = "legacy" | "sparse_evidence";
 
 /**
  * The C3 business catalog is the source of truth for the property fields that
@@ -181,12 +182,11 @@ const ALLOWED_FIELD_KEYS = new Set<ObjectReaderFieldKey>([
 export const OBJECT_READER_MAX_PAGES = 64;
 const MAX_LINES_PER_PAGE = 500;
 const MAX_LINE_LENGTH = 1_000;
-// A verified 15-page important-matters source can contain more than 128
-// independently evidenced values once explicit unchecked/no marks and
-// ambiguous marks are retained. Keep the bound above the 211-row catalog
-// (while still bounding provider output) so a valid dense response is not
-// rejected as a whole.
-const MAX_CANDIDATES = 256;
+// The legacy reader bound remains unchanged for the default path. The
+// server-side sparse-evidence canary opts into the higher bound only after
+// its authenticated subject has passed the allowlist gate.
+export const OBJECT_READER_LEGACY_MAX_CANDIDATES = 128;
+export const OBJECT_READER_SPARSE_MAX_CANDIDATES = 256;
 
 /** Complete the original page-number index without fabricating page text. */
 export function normalizeObjectReaderPageIndex(value: unknown, pageCount: number): unknown {
@@ -286,7 +286,7 @@ function parsePages(value: unknown) {
   return pages;
 }
 
-export function parseObjectReaderResponse(value: unknown): ObjectReaderResponse {
+export function parseObjectReaderResponse(value: unknown, options: { maxCandidates?: number } = {}): ObjectReaderResponse {
   if (!value || typeof value !== "object") throw new ObjectReaderContractError("response must be an object");
   const pages = parsePages(value);
   const raw = value as { documentType?: unknown; candidates?: unknown };
@@ -297,7 +297,8 @@ export function parseObjectReaderResponse(value: unknown): ObjectReaderResponse 
   if (typeof raw.documentType !== "string" || !allowedDocumentTypes.has(raw.documentType as PropertyDocumentType)) {
     throw new ObjectReaderContractError("invalid document type");
   }
-  if (!Array.isArray(raw.candidates) || raw.candidates.length > MAX_CANDIDATES) {
+  const maxCandidates = options.maxCandidates ?? OBJECT_READER_LEGACY_MAX_CANDIDATES;
+  if (!Number.isInteger(maxCandidates) || maxCandidates < 0 || !Array.isArray(raw.candidates) || raw.candidates.length > maxCandidates) {
     throw new ObjectReaderContractError("invalid candidates");
   }
   const candidates = raw.candidates.map((candidate) => {

@@ -30,9 +30,11 @@ require.extensions[".ts"] = (module, filename) => {
 const originalLoad = Module._load;
 let readerCalls = 0;
 let objectDocumentType;
+const objectReaderModes = [];
 const { RemoteDocumentReaderError } = require(resolve(root, "src/lib/identity-reader-contract.ts"));
 const { ObjectReaderContractError } = require(resolve(root, "src/lib/object-reader-contract.ts"));
-const session = { tenant: { id: "tenant_test" }, user: { id: "user_test" } };
+const session = { tenant: { id: "tenant_test" }, user: { id: "user_test" }, externalAuthSubject: "auth_subject_test_only" };
+const { OBJECT_READER_CANARY_ENABLED_ENV, OBJECT_READER_CANARY_SUBJECT_ALLOWLIST_ENV } = require(resolve(root, "src/lib/object-reader-canary.ts"));
 Module._load = function(request, parent, ...rest) {
   if (request === "@/lib/tenant-session") return { requireTenantSession: async (input) => { assert.equal(input.permission, "source.upload"); return session; } };
   if (request === "@/lib/locale") return { getLocale: async () => "zh" };
@@ -115,9 +117,10 @@ Module._load = function(request, parent, ...rest) {
     ] };
     return { documentType: "identity_passport", pages: page(["Name: Synthetic Person"]), candidates: [{ ...shared, fieldKey: "applicant.name" }, { ...shared, fieldKey: "applicant.residenceCardNumber", value: "DO_NOT_MAP" }] };
   } };
-  if (request === "@/lib/openai-object-reader") return { readObjectDocumentWithOpenAi: async ({ filename, documentType }) => {
+  if (request === "@/lib/openai-object-reader") return { readObjectDocumentWithOpenAi: async ({ filename, documentType, mode }) => {
     readerCalls += 1;
     objectDocumentType = documentType;
+    objectReaderModes.push(mode);
     if (filename === "object-fail.pdf") throw new ObjectReaderContractError("synthetic_object_reader_failure");
     const shared = { value: "Example", pageNumber: 2, sourceText: "Property: Example", uncertainty: "clear", subjectKey: "one", subjectLabel: "property" };
     return { candidates: [{ ...shared, fieldKey: "property.name" }, { ...shared, fieldKey: "property.listingPrice", value: "750-800 JPY" }, { ...shared, fieldKey: "lease.rent", value: "50000" }] };
@@ -258,6 +261,21 @@ assert.equal((await verifyEntryPreviewProofs({ formData: person, files: person.g
 const propertyResult = await previewEntryDocumentsAction(request("property", ["重要事項説明書.pdf"]));
 assert.deepEqual(propertyResult.candidates.map((field) => field.key), ["c3_001"], "standalone property preview must expose the canonical C3 name while excluding lease fields and numeric candidates that cannot fill the form");
 assert.equal(objectDocumentType, "important_matters", "important-matters filenames must route the reader with the source category");
+assert.equal(objectReaderModes.at(-1), "legacy", "missing canary configuration must use the legacy reader on the real property preview path");
+const previousCanaryEnabled = process.env[OBJECT_READER_CANARY_ENABLED_ENV];
+const previousCanarySubjects = process.env[OBJECT_READER_CANARY_SUBJECT_ALLOWLIST_ENV];
+process.env[OBJECT_READER_CANARY_ENABLED_ENV] = "true";
+process.env[OBJECT_READER_CANARY_SUBJECT_ALLOWLIST_ENV] = "auth_subject_test_only";
+const canaryPropertyResult = await previewEntryDocumentsAction(request("property", ["重要事項説明書-canary.pdf"]));
+assert.equal(canaryPropertyResult.status, "ready");
+assert.equal(objectReaderModes.at(-1), "sparse_evidence", "the authenticated allowlisted subject may use the candidate reader through the normal property route");
+session.externalAuthSubject = "wrong_subject";
+const wrongSubjectPropertyResult = await previewEntryDocumentsAction(request("property", ["重要事項説明書-wrong-subject.pdf"]));
+assert.equal(wrongSubjectPropertyResult.status, "ready");
+assert.equal(objectReaderModes.at(-1), "legacy", "a wrong authenticated subject must remain on the legacy reader");
+session.externalAuthSubject = "auth_subject_test_only";
+if (previousCanaryEnabled === undefined) delete process.env[OBJECT_READER_CANARY_ENABLED_ENV]; else process.env[OBJECT_READER_CANARY_ENABLED_ENV] = previousCanaryEnabled;
+if (previousCanarySubjects === undefined) delete process.env[OBJECT_READER_CANARY_SUBJECT_ALLOWLIST_ENV]; else process.env[OBJECT_READER_CANARY_SUBJECT_ALLOWLIST_ENV] = previousCanarySubjects;
 const propertyFailure = await previewEntryDocumentsAction(request("property", ["object-fail.pdf"]));
 assert.equal(propertyFailure.status, "error");
 assert.equal(propertyFailure.errorCode, "object_reader_synthetic_object_reader_failure", "property reader contract failures must stay inside the per-file preview boundary");

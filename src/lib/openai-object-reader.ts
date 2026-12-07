@@ -7,8 +7,11 @@ import {
   normalizeObjectReaderPageIndex,
   parseObjectReaderResponse,
   OBJECT_READER_MAX_PAGES,
+  OBJECT_READER_LEGACY_MAX_CANDIDATES,
+  OBJECT_READER_SPARSE_MAX_CANDIDATES,
   PROPERTY_BUSINESS_FIELD_KEYS,
   PROPERTY_BUSINESS_FIELD_PROMPT,
+  type ObjectReaderMode,
   type PropertyDocumentType,
   type ObjectReaderResponse,
 } from "@/lib/object-reader-contract";
@@ -98,9 +101,26 @@ async function completePdfPageIndex(value: unknown, buffer: Buffer): Promise<unk
     : value;
 }
 
-export function buildOpenAiObjectReaderInput(buffer: Buffer, filename: string, documentType: PropertyDocumentType = "unknown_property_document") {
+export function buildOpenAiObjectReaderInput(
+  buffer: Buffer,
+  filename: string,
+  documentType: PropertyDocumentType = "unknown_property_document",
+  mode: ObjectReaderMode = "legacy",
+) {
   const mimeType = mimeTypeForFilename(filename);
   const dataUrl = `data:${mimeType};base64,${buffer.toString("base64")}`;
+  const evidenceInstructions = mode === "sparse_evidence"
+    ? [
+      "Do not guess. Omit an absent, unreadable, or unmapped field entirely; do not emit one not_found candidate per catalog row. Never emit clear or unclear with an empty value.",
+      "Use a real original page number (1 or greater) for every visible candidate. The server fills the complete page index after the response, so do not emit blank pages merely to enumerate the document.",
+      "The pages array is a sparse evidence index, not a transcription. Include only pages and exact source lines needed by at least one clear, unclear, or conflict candidate, and include each identical evidence line once. For every such candidate, copy sourceText character-for-character from one line in the cited page's lines array; do not paraphrase, normalize whitespace, synthesize labels, or cite a line that is not present. If you cannot copy an exact line excerpt, omit that candidate.",
+      "Preserve visible checkbox and option state exactly: distinguish checked yes, checked no, unmarked, not-applicable and ambiguous marks when the source supports that distinction. Never infer a no from an unmarked or unreadable box; use unclear/conflict or omit the candidate when the state cannot be established.",
+    ]
+    : [
+      "Do not guess. For an absent field, emit value=\"\", sourceText=\"\", uncertainty=not_found. Never emit clear or unclear with an empty value.",
+      "Use pageNumber=0 for not_found candidates because they have no source page; use a real original page number (1 or greater) for every visible candidate.",
+      "The pages array is the only evidence index. For every clear, unclear, or conflict candidate, copy sourceText character-for-character from one line in the cited page's lines array; do not paraphrase, normalize whitespace, synthesize labels, or cite a line that is not present. If you cannot copy an exact line excerpt, emit not_found.",
+    ];
   const instructions = [
     `Read this Japanese property document as an assistive extraction step. The uploaded source category is ${documentType}.`,
     "Return only the requested structured schema and never write business facts.",
@@ -112,10 +132,7 @@ export function buildOpenAiObjectReaderInput(buffer: Buffer, filename: string, d
     "When the source presents one unique unit together with the building or land that contains and contextualizes that unit, use one shared subjectKey for that unit and its containing building/land context; preserve each fact's original source wording and do not merge genuinely independent units.",
     "Never map a whole-building total area or a parcel area to the unit's property.sizeSqm. Only map property.sizeSqm from the unique unit or exclusive-area basis; keep other area bases as source evidence without inventing a field. If the source clearly describes two or more independent units or objects, keep separate subjectKeys and leave attribution ambiguous so automatic mapping is blocked.",
     "subjectLabel must identify the visible object as 物件, 物件1, property, or building; lease terms for that object must reuse its subjectKey.",
-    "Do not guess. Omit an absent, unreadable, or unmapped field entirely; do not emit one not_found candidate per catalog row. Never emit clear or unclear with an empty value.",
-    "Use a real original page number (1 or greater) for every visible candidate. The server fills the complete page index after the response, so do not emit blank pages merely to enumerate the document.",
-    "The pages array is a sparse evidence index, not a transcription. Include only pages and exact source lines needed by at least one clear, unclear, or conflict candidate, and include each identical evidence line once. For every such candidate, copy sourceText character-for-character from one line in the cited page's lines array; do not paraphrase, normalize whitespace, synthesize labels, or cite a line that is not present. If you cannot copy an exact line excerpt, omit that candidate.",
-    "Preserve visible checkbox and option state exactly: distinguish checked yes, checked no, unmarked, not-applicable and ambiguous marks when the source supports that distinction. Never infer a no from an unmarked or unreadable box; use unclear/conflict or omit the candidate when the state cannot be established.",
+    ...evidenceInstructions,
     "Only propose property.listingPrice when the source clearly identifies a property price; it is still a review candidate and must not be treated as proof of a contract price or payment. For property.sizeSqm, preserve the source basis in source evidence and mark candidates unclear or conflict when the basis is not explicit; never silently choose between area bases.",
     "Facts without a matching existing key remain in the original source document. Do not create registry, transaction, disclosure, structure, parcel, date, or area-basis fields.",
     "When the source visibly gives a page region, include sourceLocation; otherwise set sourceLocation to null. Preserve conflicts as separate candidates with uncertainty=conflict rather than choosing one silently.",
@@ -132,7 +149,7 @@ export function buildOpenAiObjectReaderInput(buffer: Buffer, filename: string, d
   }];
 }
 
-export async function readObjectDocumentWithOpenAi(input: { buffer: Buffer; filename: string; documentType?: PropertyDocumentType; signal?: AbortSignal; diagnostics?: ObjectReaderDiagnostics }): Promise<ObjectReaderResponse> {
+export async function readObjectDocumentWithOpenAi(input: { buffer: Buffer; filename: string; documentType?: PropertyDocumentType; signal?: AbortSignal; diagnostics?: ObjectReaderDiagnostics; mode?: ObjectReaderMode }): Promise<ObjectReaderResponse> {
   const controller = new AbortController();
   const timer = setTimeout(() => controller.abort(), OBJECT_READER_TIMEOUT_MS);
   const signal = input.signal ? AbortSignal.any([input.signal, controller.signal]) : controller.signal;
@@ -163,7 +180,8 @@ export async function readObjectDocumentWithOpenAi(input: { buffer: Buffer; file
     }
     const aiConfig = resolveAiRuntimeConfig();
     const route = resolveAiTaskRoute("property_lease_document_extraction_assist", aiConfig);
-    const readerInput = buildOpenAiObjectReaderInput(input.buffer, input.filename, input.documentType);
+    const mode = input.mode ?? "legacy";
+    const readerInput = buildOpenAiObjectReaderInput(input.buffer, input.filename, input.documentType, mode);
     const inputBytes = Buffer.byteLength(JSON.stringify(readerInput));
     logOperationalEvent({
       event: "property_reader_provider_started",
@@ -176,7 +194,7 @@ export async function readObjectDocumentWithOpenAi(input: { buffer: Buffer; file
         ...(aiConfig.disabledReason ? { disabledReason: aiConfig.disabledReason } : {}),
         model: route.model,
         maxOutputTokens: OBJECT_READER_MAX_OUTPUT_TOKENS,
-        outputMode: "sparse_evidence",
+        ...(mode === "sparse_evidence" ? { outputMode: "sparse_evidence" } : {}),
       },
     });
     let response;
@@ -186,7 +204,7 @@ export async function readObjectDocumentWithOpenAi(input: { buffer: Buffer; file
         input: readerInput,
         jsonSchema: { name: "property_lease_reader", schema: OBJECT_READER_SCHEMA, strict: true },
         maxOutputTokens: OBJECT_READER_MAX_OUTPUT_TOKENS,
-        metadata: { brokerDeskReaderVersion: "openai_object_v2_sparse_evidence" },
+        metadata: { brokerDeskReaderVersion: mode === "sparse_evidence" ? "openai_object_v2_sparse_evidence" : "openai_object_v1" },
       }, { signal });
       logOperationalEvent({
         event: "property_reader_provider_completed",
@@ -214,7 +232,9 @@ export async function readObjectDocumentWithOpenAi(input: { buffer: Buffer; file
     }
     let parsed;
     try {
-      parsed = parseObjectReaderResponse(await completePdfPageIndex(response.parsed, input.buffer));
+      parsed = parseObjectReaderResponse(await completePdfPageIndex(response.parsed, input.buffer), {
+        maxCandidates: mode === "sparse_evidence" ? OBJECT_READER_SPARSE_MAX_CANDIDATES : OBJECT_READER_LEGACY_MAX_CANDIDATES,
+      });
       logOperationalEvent({ event: "property_reader_output_accepted", requestId: diagnostics?.requestId, outcome: "ready", detail: { durationMs: Date.now() - startedAt, pageCount: parsed.pages.length, candidateCount: parsed.candidates.length } });
     } catch (error) {
       const failureCode = error instanceof ObjectReaderContractError ? error.reason : "invalid_object_reader_response";

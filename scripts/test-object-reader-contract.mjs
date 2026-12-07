@@ -83,11 +83,13 @@ assert.throws(() => contract.parseObjectReaderResponse({
 const twentyTwoPages = Array.from({ length: 22 }, (_, index) => ({ pageNumber: index + 1, lines: [`page ${index + 1}`] }));
 assert.equal(contract.parseObjectReaderResponse({ documentType: "important_matters", pages: twentyTwoPages, candidates: [] }).pages.length, 22, "22-page important-matters source must not be truncated");
 const dense129 = Array.from({ length: 129 }, (_, index) => candidate("object_1", "物件", "property.name", `candidate-${index}`));
-assert.equal(contract.parseObjectReaderResponse({ documentType: "important_matters", pages: [{ pageNumber: 1, lines: dense129.map((item) => item.sourceText) }], candidates: dense129 }).candidates.length, 129, "129 evidenced candidates must not hit the old 128-item rejection");
+const dense129Response = { documentType: "important_matters", pages: [{ pageNumber: 1, lines: dense129.map((item) => item.sourceText) }], candidates: dense129 };
+assert.throws(() => contract.parseObjectReaderResponse(dense129Response), /invalid candidates/, "legacy parser must retain the old 128-item bound");
+assert.equal(contract.parseObjectReaderResponse(dense129Response, { maxCandidates: contract.OBJECT_READER_SPARSE_MAX_CANDIDATES }).candidates.length, 129, "sparse canary parser must accept 129 evidenced candidates");
 const denseEvidence = Array.from({ length: 159 }, (_, index) => candidate("object_1", "物件", "property.name", `evidence-${index}`));
-assert.equal(contract.parseObjectReaderResponse({ documentType: "important_matters", pages: [{ pageNumber: 1, lines: denseEvidence.map((item) => item.sourceText) }], candidates: denseEvidence }).candidates.length, 159, "dense checked/no evidence must remain below the reader safety bound");
+assert.equal(contract.parseObjectReaderResponse({ documentType: "important_matters", pages: [{ pageNumber: 1, lines: denseEvidence.map((item) => item.sourceText) }], candidates: denseEvidence }, { maxCandidates: contract.OBJECT_READER_SPARSE_MAX_CANDIDATES }).candidates.length, 159, "dense checked/no evidence must remain below the canary safety bound");
 const overBoundEvidence = Array.from({ length: 257 }, (_, index) => candidate("object_1", "物件", "property.name", `over-bound-${index}`));
-assert.throws(() => contract.parseObjectReaderResponse({ documentType: "important_matters", pages: [{ pageNumber: 1, lines: overBoundEvidence.map((item) => item.sourceText) }], candidates: overBoundEvidence }), /invalid candidates/, "reader output remains bounded above the catalog size");
+assert.throws(() => contract.parseObjectReaderResponse({ documentType: "important_matters", pages: [{ pageNumber: 1, lines: overBoundEvidence.map((item) => item.sourceText) }], candidates: overBoundEvidence }, { maxCandidates: contract.OBJECT_READER_SPARSE_MAX_CANDIDATES }), /invalid candidates/, "reader output remains bounded above the catalog size");
 const pageScoped = contract.parseObjectReaderResponse({
   documentType: "important_matters",
   pages: [{ pageNumber: 1, lines: ["page one evidence"] }, { pageNumber: 2, lines: ["page two evidence"] }],
@@ -217,8 +219,13 @@ assert(readerSource.includes("distinguish checked yes, checked no"), "object pro
 assert(readerSource.includes("input_file") && readerSource.includes("input_image"), "object adapter must support PDF and image inputs");
 const pdfReaderInput = reader.buildOpenAiObjectReaderInput(Buffer.from("%PDF-synthetic"), "source.pdf", "important_matters");
 const imageReaderInput = reader.buildOpenAiObjectReaderInput(Buffer.from("synthetic-image"), "scan.png", "important_matters");
+const sparseReaderInput = reader.buildOpenAiObjectReaderInput(Buffer.from("%PDF-synthetic"), "source.pdf", "important_matters", "sparse_evidence");
 assert.equal(pdfReaderInput[0].content.find((item) => item.type === "input_file")?.filename, "source.pdf", "PDF input path must remain available");
 assert.equal(imageReaderInput[0].content.find((item) => item.type === "input_image")?.detail, "high", "pure-scan image input path must remain available");
+const legacyInstructions = pdfReaderInput[0].content.find((item) => item.type === "input_text")?.text ?? "";
+const sparseInstructions = sparseReaderInput[0].content.find((item) => item.type === "input_text")?.text ?? "";
+assert.equal(legacyInstructions.includes("sparse evidence index, not a transcription"), false, "legacy reader prompt must remain unchanged");
+assert.equal(sparseInstructions.includes("sparse evidence index, not a transcription"), true, "only the canary reader prompt may use sparse evidence output");
 const schema = reader.OBJECT_READER_SCHEMA;
 const candidateSchema = schema.properties.candidates.items;
 assert.deepEqual(candidateSchema.required, ["fieldKey", "value", "pageNumber", "sourceText", "uncertainty", "subjectKey", "subjectLabel", "sourceLocation"], "strict response schema must require every candidate property");

@@ -24,6 +24,7 @@ import { parseEntryUploadStagedRefs, readEntryUploadStagedFiles } from "@/lib/en
 import { assessIdentityDocumentValidity } from "@/lib/identity-document-validity";
 import { localPropertyReaderFixture } from "@/lib/local-property-reader-fixture";
 import { logOperationalEvent } from "@/lib/operational-logging";
+import { resolveObjectReaderModeForSubject } from "@/lib/object-reader-canary";
 
 const PROPERTY_NUMERIC_PREVIEW_KEYS = new Set(["sizeSqm", "listingPrice", "listingRent", "listingCommonFee", "managementFee", "repairFee"]);
 
@@ -94,6 +95,9 @@ async function previewEntryDocumentsActionImpl(formData: FormData): Promise<Entr
     });
     throw error;
   }
+  // The reader variant is resolved only from the authenticated server session.
+  // No form field, URL parameter or client state can enable the canary.
+  const objectReaderMode = resolveObjectReaderModeForSubject(session.externalAuthSubject);
   const locale = await getLocale();
   const rawFiles = formData.getAll("uploadFile").filter((value): value is File => value instanceof File && value.size > 0);
   let files = rawFiles;
@@ -156,7 +160,7 @@ async function previewEntryDocumentsActionImpl(formData: FormData): Promise<Entr
         const localFixture = localPropertyReaderFixture(buffer, file.name);
         if (localFixture) fields = localFixture;
         else {
-          const result = await readObjectDocumentWithOpenAi({ buffer, filename: file.name, documentType: inferPropertyDocumentType(file.name), diagnostics: { requestId, fileIndex } });
+          const result = await readObjectDocumentWithOpenAi({ buffer, filename: file.name, documentType: inferPropertyDocumentType(file.name), diagnostics: { requestId, fileIndex }, mode: objectReaderMode });
           fields = selectSingleObjectReaderCandidates(result.candidates).candidates;
         }
       }
