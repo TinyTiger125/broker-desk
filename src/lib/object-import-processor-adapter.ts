@@ -8,6 +8,9 @@ import { isPropertyBusinessNumberFieldKey, normalizeObjectReaderFieldKey, type O
 import { customerIdentityFieldKey, hasExactPrintedIdentityEvidence, isCustomerGenderValue, isCustomerNameFieldKey, isCustomerNameRepresentationValue, isStandaloneCustomerTarget, normalizeCustomerIdentityValue } from "@/lib/customer-identity-field-catalog";
 import { visibleClientNameFieldFromEvidence } from "@/lib/client-name-representation";
 import type { InputFieldEvidenceAlternative, InputFieldUncertainty } from "@/lib/input-file-extractor";
+import { PROPERTY_BUSINESS_FIELDS } from "@/lib/property-business-field-catalog";
+import { getPropertyFieldSemantics, isValidPropertyBooleanCandidate } from "@/lib/property-business-semantics";
+import { isValidPropertyShareValue } from "@/lib/property-entry-review";
 
 export type ExtractedObjectField = {
   fieldKey: string; value: string; normalizedValue?: string; rawValue?: string; confidence: number;
@@ -31,6 +34,7 @@ export type ExtractedObjectReaderField = {
 };
 
 const PROPERTY_MONEY_FIELDS = new Set(["property.listingPrice", "property.listingRent", "property.listingCommonFee", "property.managementFee", "property.repairFee"]);
+const PROPERTY_SHARE_RATIO_FIELDS = new Set(["c3_029", "c3_105"]);
 
 function normalizeJapaneseDigits(value: string) {
   return value
@@ -77,12 +81,35 @@ function normalizeMoneyCandidate(value: string): string | null {
  * candidate in provenance but expose a number-input-safe value to review. A
  * range, ratio or multiple numeric tokens is deliberately left unresolved.
  */
-function normalizeBusinessNumberCandidate(value: string): string | null {
+function expectedNumberUnit(fieldKey: string): string | undefined {
+  const field = PROPERTY_BUSINESS_FIELDS.find((candidate) => candidate.key === normalizeObjectReaderFieldKey(fieldKey));
+  return field ? getPropertyFieldSemantics(field.sourceRow).unit : undefined;
+}
+
+function normalizeBusinessNumberCandidate(value: string, fieldKey?: string): string | null {
   const text = normalizeJapaneseDigits(value).trim();
   if (/[~〜～\-−:：/]/.test(text)) return null;
   // A single number embedded in a legal clause is not a numeric field value
   // (for example, "管理規約10条参照"). Do not extract that first/only number.
   if (!/^\d[\d,]*(?:\.\d+)?$/.test(text) && /(?:条|参照|規約|による|の場合|内容|条項)/.test(text)) return null;
+  const expectedUnit = fieldKey ? expectedNumberUnit(fieldKey) : undefined;
+  if (expectedUnit && !/^\d[\d,]*(?:\.\d+)?$/.test(text)) {
+    const unitPattern = expectedUnit === "㎡"
+      ? /(?:㎡|m²|m2|sqm|square\s+met(?:er|re)s?)/i
+      : expectedUnit === "%"
+        ? /%|％/
+        : expectedUnit === "円"
+          ? /(?:円|万円?|億円?|JPY|yen)/i
+          : expectedUnit === "階"
+            ? /階/
+            : expectedUnit === "m"
+              ? /(?:m|メートル)/i
+              : expectedUnit === "持分"
+                ? /持分/
+                : undefined;
+    const explicitUnit = /(?:㎡|m²|m2|sqm|square\s+met(?:er|re)s?|%|％|円|万円?|億円?|JPY|yen|階|m|メートル|持分)/i.test(text);
+    if (explicitUnit && (!unitPattern || !unitPattern.test(text))) return null;
+  }
   const matches = [...text.matchAll(/\d[\d,]*(?:\.\d+)?/g)];
   if (matches.length !== 1) return null;
   return normalizedDecimal(matches[0][0]);
@@ -106,19 +133,24 @@ function gcd(left: bigint, right: bigint): bigint {
  * The original text remains the candidate value and stays review-only unless
  * the destination control can represent it safely.
  */
-function normalizeRatioIdentity(value: string): string | null {
+function normalizeRatioIdentity(fieldKey: string, value: string): string | null {
+  // Ratio equivalence is a legal meaning of the C3 "共有持分" field only.
+  // Room numbers, parcel numbers, IDs and arbitrary prose must never be
+  // collapsed merely because they contain two numbers separated by a slash
+  // or the Japanese phrase 分の.
+  if (!PROPERTY_SHARE_RATIO_FIELDS.has(normalizeObjectReaderFieldKey(fieldKey))) return null;
   const text = normalizeJapaneseDigits(value).normalize("NFKC").trim();
-  const tokens = [...text.matchAll(/\d[\d,]*/g)].map((match) => match[0].replaceAll(",", ""));
   let numerator: bigint;
   let denominator: bigint;
-  if (text.includes("分の") && tokens.length === 2) {
-    denominator = BigInt(tokens[0]);
-    numerator = BigInt(tokens[1]);
-  } else if (/^\s*\d[\d,]*\s*\/\s*\d[\d,]*\s*$/.test(text) && tokens.length === 2) {
-    numerator = BigInt(tokens[0]);
-    denominator = BigInt(tokens[1]);
+  const japanese = text.match(/^(?:(?:共有)?持分\s*[:：]?\s*)?(\d[\d,]*)\s*分の\s*(\d[\d,]*)$/);
+  if (japanese) {
+    denominator = BigInt(japanese[1].replaceAll(",", ""));
+    numerator = BigInt(japanese[2].replaceAll(",", ""));
   } else {
-    return null;
+    const slash = text.match(/^\s*(\d[\d,]*)\s*\/\s*(\d[\d,]*)\s*$/);
+    if (!slash) return null;
+    numerator = BigInt(slash[1].replaceAll(",", ""));
+    denominator = BigInt(slash[2].replaceAll(",", ""));
   }
   if (denominator === BigInt(0)) return null;
   const divisor = gcd(numerator, denominator);
@@ -140,9 +172,9 @@ function canonicalCandidateText(value: string): string {
  */
 export function normalizeObjectReaderCandidateIdentityValue(fieldKey: string, value: string): string {
   const text = canonicalCandidateText(value);
-  const ratio = normalizeRatioIdentity(text);
-  if (ratio) return ratio;
   const canonicalKey = normalizeObjectReaderFieldKey(fieldKey);
+  const ratio = normalizeRatioIdentity(canonicalKey, text);
+  if (ratio) return ratio;
   if (isPropertyBusinessNumberFieldKey(canonicalKey)) {
     const normalized = normalizeObjectReaderCandidateValue(fieldKey, value, "clear").value;
     if (/^\d+(?:\.\d+)?$/.test(normalized)) {
@@ -179,6 +211,30 @@ function normalizeAreaCandidate(value: string): { value: string; ambiguous: bool
 /** Keep the model value in provenance while normalizing only existing numeric fields. */
 export function normalizeObjectReaderCandidateValue(fieldKey: string, value: string, uncertainty: ReaderCandidateUncertainty): NormalizedReaderCandidate {
   if (!value || uncertainty === "not_found") return { value, uncertainty };
+  const canonicalKey = normalizeObjectReaderFieldKey(fieldKey);
+  if (!isValidPropertyBooleanCandidate(canonicalKey, value)) {
+    return { value, uncertainty: uncertainty === "conflict" ? "conflict" : "unclear" };
+  }
+  if ((canonicalKey === "c3_029" || canonicalKey === "c3_105") && isValidPropertyShareValue(value)) {
+    // Share-ratio fields are text controls by design: retain the printed fraction
+    // for provenance and form round-tripping instead of sending it through the
+    // generic numeric extractor, which sees two numbers and marks it unclear.
+    return { value: value.trim(), uncertainty };
+  }
+  if (canonicalKey === "c3_176") {
+    const text = canonicalCandidateText(value);
+    const verifiedRatioMethod = "各専有部分の面積の専有部分の合計床面積に対する割合による";
+    // The source sometimes abbreviates this exact choice on the printed row.
+    // Canonicalize only that anchored phrase; a clause containing the phrase
+    // or an unrelated neighboring note remains review-only and is never
+    // borrowed into the choice field.
+    if (text === "専有部分の床面積の割合による") return { value: verifiedRatioMethod, uncertainty };
+    const semantics = PROPERTY_BUSINESS_FIELDS.find((field) => field.key === canonicalKey);
+    const options = semantics ? getPropertyFieldSemantics(semantics.sourceRow).options : undefined;
+    const matchedOption = options?.find((option) => canonicalCandidateText(option) === text);
+    if (matchedOption) return { value: matchedOption, uncertainty };
+    return { value, uncertainty: uncertainty === "conflict" ? "conflict" : "unclear" };
+  }
   if (fieldKey === "property.sizeSqm") {
     const area = normalizeAreaCandidate(value);
     return area ? { value: area.value, uncertainty: area.ambiguous && uncertainty === "clear" ? "unclear" : uncertainty } : { value, uncertainty: "unclear" };
@@ -188,7 +244,7 @@ export function normalizeObjectReaderCandidateValue(fieldKey: string, value: str
     return amount ? { value: amount, uncertainty } : { value, uncertainty: "unclear" };
   }
   if (isPropertyBusinessNumberFieldKey(fieldKey)) {
-    const number = normalizeBusinessNumberCandidate(value);
+    const number = normalizeBusinessNumberCandidate(value, fieldKey);
     return number ? { value: number, uncertainty } : { value, uncertainty: "unclear" };
   }
   return { value, uncertainty };

@@ -1,3 +1,5 @@
+import { PROPERTY_BUSINESS_FIELDS } from "@/lib/property-business-field-catalog";
+
 /**
  * PDF-backed semantics for the 成果 catalog.
  *
@@ -221,4 +223,26 @@ const semantics: Record<number, PropertyFieldSemantics> = {
 
 export function getPropertyFieldSemantics(sourceRow: number): PropertyFieldSemantics {
   return semantics[sourceRow] ?? {};
+}
+
+function canonicalBooleanOption(value: string): string {
+  const text = value.normalize("NFKC").replace(/\s+/g, "").trim();
+  if (/^(?:有り|あり)$/.test(text)) return "有";
+  if (/^(?:無し|なし)$/.test(text)) return "無";
+  return text;
+}
+
+/**
+ * Boolean-looking catalog fields must receive an actual printed option, not
+ * an adjacent document label or explanatory noun. The catalog/semantics pair
+ * is the source of truth; no field key or sample-document word is hardcoded.
+ */
+export function isValidPropertyBooleanCandidate(fieldKey: string, value: string): boolean {
+  const canonicalKey = fieldKey.replace(/^businessFields\./, "").trim();
+  const field = PROPERTY_BUSINESS_FIELDS.find((candidate) => candidate.key === canonicalKey);
+  if (!field || field.kind !== "boolean") return true;
+  const options = getPropertyFieldSemantics(field.sourceRow).options;
+  if (!options?.some((option) => ["有", "無"].includes(canonicalBooleanOption(option)))) return true;
+  const candidate = canonicalBooleanOption(value);
+  return options.some((option) => canonicalBooleanOption(option) === candidate);
 }

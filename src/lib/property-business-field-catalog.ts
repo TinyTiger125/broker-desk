@@ -1527,7 +1527,7 @@ export const PROPERTY_BUSINESS_FIELDS: readonly PropertyBusinessField[] = [
     "sourceRow": 179,
     "groupId": "共有部分",
     "label": "共用部分持分の割合",
-    "kind": "number"
+    "kind": "text"
   },
   {
     "id": "c3_177",

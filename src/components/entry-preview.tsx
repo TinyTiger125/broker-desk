@@ -8,6 +8,8 @@ import type { Locale } from "@/lib/locale";
 import { stageEntryUploadFiles } from "@/lib/entry-upload-staging-client";
 import { PropertyEntryCandidateReview } from "@/components/property-entry-candidate-review";
 import type { EntryUploadStagedFileRef } from "@/lib/entry-upload-staging";
+import type { EntryPreviewReadDiagnostics } from "@/lib/entry-preview-diagnostics";
+import { aggregateEntryReaderDiagnostics } from "@/lib/entry-preview-diagnostics";
 
 export type EntryPreviewKind = "customer" | "property";
 export type EntryPreviewCandidate = EntryPreviewState["candidates"][number];
@@ -35,7 +37,7 @@ type EntryPreviewProps = {
   compact?: boolean;
   onConfirm: (candidate: EntryPreviewCandidate) => void;
   onApplyCandidate?: (candidate: EntryPreviewCandidate, preview: EntryPreviewState) => void;
-  onApplyPropertyCandidate?: (key: string, value: string) => boolean;
+  onApplyPropertyCandidate?: (key: string, value: string, source?: EntryPreviewCandidate, automatic?: boolean) => boolean;
   onLocateCandidate?: (candidate: EntryPreviewCandidate) => void;
   onReadFileKeys: (keys: string[]) => void;
   onStagedFiles?: (refs: EntryUploadStagedFileRef[]) => void;
@@ -70,6 +72,9 @@ const copy = {
     failed: "資料を読み取れませんでした。ファイルを確認して再試行してください。",
     stagingFailed: "一時アップロードに失敗しました。資料は正式記録に保存されていません。もう一度選択して再試行してください。",
     stagingFileTooLarge: "この保存先で扱える資料サイズを超えています。ファイルを小さくして再試行してください。",
+    partialRead: (pages: string, failed: string, empty: string) => `一部のページだけ内容を確認しました（読取済み: ${pages}）。${failed !== "—" ? `読み取れなかったページ: ${failed}。` : ""}${empty !== "—" ? `内容のないページ: ${empty}（失敗とは扱いません）。` : ""}読取済みの候補だけを保持し、失敗ページの値は使用していません。${failed !== "—" ? "未読資料を再試行できます。" : ""}`,
+    failedRead: "資料の読み取りに失敗しました。候補や旧値を補完には使っていません。資料を確認して再試行してください。",
+    emptyRead: "資料は読み取りましたが、確認できる内容はありませんでした。旧値や未選択を読み取り結果として使用していません。別の資料を選ぶか、手動で入力してください。",
   },
   zh: {
     title: "读取资料并保存正式记录",
@@ -97,6 +102,9 @@ const copy = {
     failed: "资料读取失败。请检查文件后重试。",
     stagingFailed: "临时上传失败。资料尚未保存到正式记录，请重新选择后重试。",
     stagingFileTooLarge: "文件超过当前保存方式允许的大小，请压缩文件后重试。",
+    partialRead: (pages: string, failed: string, empty: string) => `仅确认了部分页面内容（已读：${pages}）。${failed !== "—" ? `读取失败页：${failed}。` : ""}${empty !== "—" ? `无内容页：${empty}（不视为失败）。` : ""}只保留可读页候选，不使用失败页的旧值。${failed !== "—" ? "可以重试失败页。" : ""}`,
+    failedRead: "资料读取失败。没有使用候选或旧值进行补全，请检查资料后重试。",
+    emptyRead: "资料已读取，但没有可确认的内容。没有把旧值或未选择状态当作读取结果；请更换资料或手动填写。",
   },
   ko: {
     title: "자료를 읽고 정식 기록으로 저장",
@@ -124,8 +132,23 @@ const copy = {
     failed: "자료를 읽지 못했습니다. 파일을 확인한 뒤 다시 시도해 주세요.",
     stagingFailed: "임시 업로드에 실패했습니다. 자료는 정식 기록에 저장되지 않았습니다. 다시 선택해 시도해 주세요.",
     stagingFileTooLarge: "현재 저장 방식에서 허용하는 자료 크기를 초과했습니다. 파일을 줄여 다시 시도해 주세요.",
+    partialRead: (pages: string, failed: string, empty: string) => `일부 페이지의 내용만 확인했습니다(읽은 페이지: ${pages}).${failed !== "—" ? ` 읽지 못한 페이지: ${failed}.` : ""}${empty !== "—" ? ` 내용이 없는 페이지: ${empty}(실패로 처리하지 않음).` : ""} 읽은 후보만 유지하고 실패한 페이지의 이전 값은 사용하지 않았습니다.${failed !== "—" ? " 읽지 못한 자료를 다시 시도할 수 있습니다." : ""}`,
+    failedRead: "자료 읽기에 실패했습니다. 후보나 이전 값을 보완에 사용하지 않았습니다. 자료를 확인한 뒤 다시 시도해 주세요.",
+    emptyRead: "자료는 읽었지만 확인할 내용이 없습니다. 이전 값이나 선택되지 않은 상태를 읽기 결과로 사용하지 않았습니다. 다른 자료를 선택하거나 직접 입력해 주세요.",
   },
 } as const;
+
+function pageList(pages: readonly number[]): string {
+  return pages.length ? pages.join(", ") : "—";
+}
+
+function readDiagnosticsMessage(locale: Locale, diagnostics: EntryPreviewReadDiagnostics | undefined, text: typeof copy[Locale]): string | undefined {
+  if (!diagnostics) return undefined;
+  if (diagnostics.status === "partial") return text.partialRead(pageList(diagnostics.readablePages), pageList(diagnostics.failedPages), pageList(diagnostics.emptyPages));
+  if (diagnostics.status === "failed") return text.failedRead;
+  if (diagnostics.status === "empty") return text.emptyRead;
+  return undefined;
+}
 
 export function buildEntryPreviewFormData(files: readonly File[], kind: EntryPreviewKind, context?: "entry" | "case", stagedFiles: readonly EntryUploadStagedFileRef[] = []) {
   const formData = new FormData();
@@ -152,11 +175,16 @@ export function mergeEntryPreviewStates(previous: EntryPreviewState | undefined,
   for (const candidate of previous?.candidates ?? []) candidates.set(candidate.id, candidate);
   for (const candidate of incoming.candidates) candidates.set(candidate.id, candidate);
   const readProofs = { ...(previous?.readProofs ?? {}), ...(incoming.readProofs ?? {}) };
+  const filesByName = new Map<string, NonNullable<EntryPreviewState["readDiagnostics"]>["files"][number]>();
+  for (const file of previous?.readDiagnostics?.files ?? []) filesByName.set(file.fileName, file);
+  for (const file of incoming.readDiagnostics?.files ?? []) filesByName.set(file.fileName, file);
+  const readDiagnostics = aggregateEntryReaderDiagnostics([...filesByName.values()]);
   return {
     ...incoming,
     candidates: [...candidates.values()],
     readFileKeys: [...new Set([...(previous?.readFileKeys ?? []), ...incoming.readFileKeys])],
     ...(Object.keys(readProofs).length > 0 ? { readProofs } : {}),
+    ...(readDiagnostics ? { readDiagnostics } : {}),
   };
 }
 
@@ -228,15 +256,29 @@ export function EntryPreview({ files, kind, context, locale, compact = false, on
         if (requestId !== requestIdRef.current) return;
         const merged = mergeEntryPreviewStates(previous, result);
         setPreview({ files, kind, context, state: merged });
-        const propertyReview = kind === "property" && context !== "case";
-        const safeCandidates = propertyReview ? [] : safeEntryPreviewCandidates(merged.candidates);
-        if (!propertyReview) setDecisions((current) => ({ files, kind, context, values: {
-          ...(current?.files === files && current.kind === kind && current.context === context ? current.values : {}),
-          ...Object.fromEntries(safeCandidates.map((candidate) => [candidate.id, "auto_saved" as const])),
-        } }));
+        const propertyReview = kind === "property" && context !== "case" && Boolean(onApplyPropertyCandidate);
+        const safeCandidates = safeEntryPreviewCandidates(merged.candidates);
+        const autoAppliedIds: string[] = [];
+        if (propertyReview) {
+          for (const candidate of safeCandidates) {
+            if (onApplyPropertyCandidate?.(candidate.key, candidate.value, candidate, true)) autoAppliedIds.push(candidate.id);
+          }
+          if (autoAppliedIds.length) {
+            setPropertyApplied((current) => ({ files, candidateIds: [...new Set([...(current?.files === files ? current.candidateIds : []), ...autoAppliedIds])] }));
+            setDecisions((current) => ({ files, kind, context, values: {
+              ...(current?.files === files && current.kind === kind && current.context === context ? current.values : {}),
+              ...Object.fromEntries(autoAppliedIds.map((candidateId) => [candidateId, "auto_saved" as const])),
+            } }));
+          }
+        } else {
+          setDecisions((current) => ({ files, kind, context, values: {
+            ...(current?.files === files && current.kind === kind && current.context === context ? current.values : {}),
+            ...Object.fromEntries(safeCandidates.map((candidate) => [candidate.id, "auto_saved" as const])),
+          } }));
+        }
         onReadFileKeys(merged.readFileKeys);
-        for (const candidate of safeCandidates) onConfirm(candidate);
-        if (result.status === "ready" && merged.readFileKeys.length === files.length && safeCandidates.length > 0) onReadComplete?.(merged);
+        if (!propertyReview) for (const candidate of safeCandidates) onConfirm(candidate);
+        if (result.status === "ready" && merged.readFileKeys.length === files.length && (propertyReview ? autoAppliedIds.length : safeCandidates.length) > 0) onReadComplete?.(merged);
       }).catch((error) => {
         if (requestId !== requestIdRef.current) return;
         const stagingFailure = error instanceof Error && error.message.startsWith("entry_upload_staging_");
@@ -255,7 +297,10 @@ export function EntryPreview({ files, kind, context, locale, compact = false, on
   const activePreview = preview?.files === files && preview.kind === kind && preview.context === context ? preview.state : undefined;
   const activeDecisions = decisions?.files === files && decisions.kind === kind && decisions.context === context ? decisions.values : {};
   const unreadFiles = getUnreadEntryFiles(files, activePreview?.readFileKeys ?? []);
-  const allFilesRead = files.length > 0 && unreadFiles.length === 0 && Boolean(activePreview?.candidates.length);
+  // A measured white/empty document is still a completed read. Requiring a
+  // candidate here would turn a valid blank page into an apparent retry state.
+  const allFilesRead = files.length > 0 && unreadFiles.length === 0 && Boolean(activePreview) && activePreview?.status !== "error";
+  const retryableReadFailure = Boolean(activePreview?.readDiagnostics && (activePreview.readDiagnostics.status === "failed" || activePreview.readDiagnostics.failedPages.length > 0));
   const safeCandidates = activePreview ? safeEntryPreviewCandidates(activePreview.candidates) : [];
   const selectableCandidateIds = new Set(activePreview ? selectableEntryPreviewCandidates(activePreview.candidates).map((candidate) => candidate.id) : []);
   const safeCandidateCount = safeCandidates.length;
@@ -271,15 +316,15 @@ export function EntryPreview({ files, kind, context, locale, compact = false, on
       <input type="hidden" name="entryPreviewDecisions" value={JSON.stringify(activeDecisions)} />
       <div className="flex items-center gap-2">
         <h2 id="entry-preview-heading" tabIndex={-1} className="text-sm font-black text-slate-950 outline-none">{propertyReview ? locale === "zh" ? "读取资料并确认填入" : locale === "ko" ? "자료를 읽고 확인하여 입력" : "資料を読み取り確認して入力" : text.title}</h2>
-        <HelpHint id="entry-preview-help" label={propertyReview ? locale === "zh" ? "读取资料并确认填入" : locale === "ko" ? "자료를 읽고 확인하여 입력" : "資料を読み取り確認して入力" : text.title} size="lg">{propertyReview ? locale === "zh" ? "识别后逐项选取或修改，点勾填入表单，再点击保存建立正式记录。" : locale === "ko" ? "인식 후 각 항목을 선택하거나 수정하고 체크하여 양식에 입력한 뒤 저장해 정식 기록을 만듭니다." : "読み取り後、候補を選択または修正し、チェックしてフォームに入力します。正式記録は保存ボタンで作成します。" : description}</HelpHint>
+        <HelpHint id="entry-preview-help" label={propertyReview ? locale === "zh" ? "读取资料并确认填入" : locale === "ko" ? "자료를 읽고 확인하여 입력" : "資料を読み取り確認して入力" : text.title} size="lg">{propertyReview ? locale === "zh" ? "识别后，清晰且无冲突的字段会自动填入；仅需核对有歧义的候选，再点击保存建立正式记录。" : locale === "ko" ? "인식 후 명확하고 충돌이 없는 항목은 자동으로 입력됩니다. 모호한 후보만 확인한 뒤 저장하여 정식 기록을 만듭니다." : "読み取り後、判読できて不一致のない項目は自動でフォームに反映されます。判定保留の候補だけ確認して、正式記録を保存します。" : description}</HelpHint>
       </div>
       <button type="button" onClick={read} disabled={pending || allFilesRead} className="min-h-11 rounded-lg bg-indigo-700 px-4 py-2 text-sm font-bold text-white hover:bg-indigo-800 disabled:cursor-wait disabled:opacity-60">
-        {pending ? <span role="status" className="inline-flex items-center gap-2"><span aria-hidden="true" className="inline-block h-4 w-4 animate-spin rounded-full border-2 border-white/40 border-t-white" />{text.reading}</span> : allFilesRead ? text.readComplete : activePreview?.status === "error" && activePreview.readFileKeys.length > 0 ? text.retry : text.read}
+        {pending ? <span role="status" className="inline-flex items-center gap-2"><span aria-hidden="true" className="inline-block h-4 w-4 animate-spin rounded-full border-2 border-white/40 border-t-white" />{text.reading}</span> : allFilesRead ? text.readComplete : retryableReadFailure || (activePreview?.status === "error" && activePreview.readFileKeys.length > 0) ? text.retry : text.read}
       </button>
-      {activePreview?.message ? <p role={activePreview.status === "error" ? "alert" : "status"} data-error-code={activePreview.status === "error" ? activePreview.errorCode : undefined} className={`text-xs font-bold ${activePreview.status === "error" ? "text-rose-700" : "text-amber-700"}`}>{activePreview.message}</p> : null}
+      {activePreview && (readDiagnosticsMessage(locale, activePreview.readDiagnostics, text) ?? activePreview.message) ? <p role={activePreview.readDiagnostics?.status === "partial" || activePreview.readDiagnostics?.status === "failed" || activePreview.status === "error" ? "alert" : "status"} data-error-code={activePreview.status === "error" ? activePreview.errorCode : undefined} className={`text-xs font-bold ${activePreview.readDiagnostics?.status === "partial" || activePreview.readDiagnostics?.status === "failed" || activePreview.status === "error" ? "text-rose-700" : "text-amber-700"}`}>{readDiagnosticsMessage(locale, activePreview.readDiagnostics, text) ?? activePreview.message}</p> : null}
       {propertyReview && activePreview && (activePreview.status === "ready" || activePreview.candidates.length > 0) ? (
         <PropertyEntryCandidateReview candidates={activePreview.candidates} appliedCandidateIds={appliedPropertyCandidateIds} locale={locale} onApply={(key, value, source) => {
-          if (!onApplyPropertyCandidate?.(key, value)) return false;
+          if (!onApplyPropertyCandidate?.(key, value, source, false)) return false;
           const handledIds = activePreview.candidates.filter((candidate) => candidate.key === key).map((candidate) => candidate.id);
           setPropertyApplied((current) => ({ files, candidateIds: [...new Set([...(current?.files === files ? current.candidateIds : []), ...handledIds])] }));
           if (source) setDecisions((current) => ({ files, kind, context, values: { ...(current?.files === files && current.kind === kind && current.context === context ? current.values : {}), [source.id]: "confirmed" } }));
@@ -289,7 +334,7 @@ export function EntryPreview({ files, kind, context, locale, compact = false, on
       {!propertyReview && activePreview && (activePreview.status === "ready" || activePreview.candidates.length > 0) ? (
         <div className="space-y-2" aria-live="polite">
           {safeCandidateCount > 0 && hasPropertyName ? <p className="text-xs font-semibold text-slate-700">{ready}</p> : safeCandidateCount > 0 && kind === "property" ? <p className="text-xs font-semibold text-amber-800">{text.needsPropertyName}</p> : activePreview.candidates.length > 0 ? <p className="text-xs font-semibold text-amber-800">{text.needsReview}</p> : null}
-          {activePreview.status === "ready" && activePreview.candidates.length === 0 ? <p className="text-xs text-slate-600">{text.empty}</p> : activePreview.candidates.length > 0 ? (
+          {activePreview.status === "ready" && activePreview.candidates.length === 0 && activePreview.readDiagnostics?.status !== "empty" ? <p className="text-xs text-slate-600">{text.empty}</p> : activePreview.candidates.length > 0 ? (
             <ul className="divide-y divide-slate-100 overflow-hidden rounded-lg border border-indigo-100 bg-white">
               {activePreview.candidates.map((candidate) => {
                 const canApplyCandidate = Boolean(onApplyCandidate && selectableCandidateIds.has(candidate.id));

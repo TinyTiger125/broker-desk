@@ -7,7 +7,7 @@ import type { PropertyFormActionState, PropertyFormValues } from "@/app/actions"
 import { endSubmission, handleFormSubmit, type SubmissionLock } from "@/components/form-submission-lock";
 import { Button } from "@/components/ui-foundation";
 import { EntryFilePicker, replaceEntryFiles } from "@/components/entry-file-picker";
-import { createEntryIntentId, EntryPreview } from "@/components/entry-preview";
+import { createEntryIntentId, EntryPreview, type EntryPreviewCandidate } from "@/components/entry-preview";
 import { useEntryDraft } from "@/components/use-entry-draft";
 import { formatJapanesePostalCode, isValidJapanesePostalCode, normalizeJapanesePostalCode } from "@/lib/japanese-postal-code-validation";
 import { validatePropertyReviewValue } from "@/lib/property-entry-review";
@@ -21,6 +21,7 @@ import {
   type PropertyBusinessGroup,
 } from "@/lib/property-business-field-catalog";
 import { getPropertyFieldSemantics } from "@/lib/property-business-semantics";
+import { PROPERTY_ROAD_FIELD_DEFINITIONS, normalizePropertyRoadRows, parsePropertyRoadReviewKey, serializePropertyRoadRows, type PropertyRoadFieldKey, type PropertyRoadRow } from "@/lib/property-road-rows";
 
 type PropertyFormAction = (
   previousState: PropertyFormActionState,
@@ -52,6 +53,8 @@ type PropertyResponsiveFormProps = {
     storageKey: string;
     reviews: readonly string[];
   };
+  /** Local-only repeated road rows; absent on normal records and production paths. */
+  localRoadRows?: readonly PropertyRoadRow[];
 };
 
 type LocalSampleReview = {
@@ -271,6 +274,35 @@ function isReviewableReviewKey(key: string): boolean {
   return field.kind === "text" || field.kind === "number" || field.kind === "textarea";
 }
 
+function PropertyRoadRows({ rows, locked, reviewState, locale, onChange, onConfirm }: {
+  rows: readonly PropertyRoadRow[];
+  locked: boolean;
+  reviewState: Record<string, boolean>;
+  locale: Locale;
+  onChange: (rowId: string, fieldKey: PropertyRoadFieldKey, value: string) => void;
+  onConfirm: (rowId: string, fieldKey: PropertyRoadFieldKey) => void;
+}) {
+  return <div data-testid="property-road-rows" className="space-y-4 rounded-lg border border-slate-200 bg-slate-50 p-3">
+    <p className="text-sm font-bold text-slate-900">接道一覧</p>
+    {rows.map((row) => <fieldset key={row.id} data-testid="property-road-row" data-road-row-id={row.id} className="rounded-lg border border-slate-300 bg-white p-3">
+      <legend className="px-1 text-sm font-black text-slate-950">{row.label}</legend>
+      <div className="grid min-w-0 gap-3 md:grid-cols-2">
+        {PROPERTY_ROAD_FIELD_DEFINITIONS.map((definition) => {
+          const cell = row.fields[definition.key];
+          const reviewKey = `${row.id}.${definition.key}`;
+          const reviewed = reviewState[reviewKey] === true;
+          const id = `property-road-${row.id}-${definition.key}`;
+          const control = definition.kind === "textarea"
+            ? <textarea id={id} name={`roadRows.${row.id}.${definition.key}`} value={cell?.value ?? ""} readOnly={locked || undefined} aria-readonly={locked || undefined} rows={2} onChange={(event) => onChange(row.id, definition.key, event.target.value)} className="min-h-11 w-full rounded-lg border border-slate-300 bg-white px-3 py-2.5 text-sm text-slate-900 outline-none focus:border-[#0046ad] focus:ring-2 focus:ring-blue-100" />
+            : <div className="flex min-w-0 items-center rounded-lg border border-slate-300 bg-white"><input id={id} name={`roadRows.${row.id}.${definition.key}`} type={definition.kind === "number" ? "number" : "text"} inputMode={definition.kind === "number" ? "decimal" : undefined} step={definition.kind === "number" ? "any" : undefined} value={cell?.value ?? ""} readOnly={locked || undefined} aria-readonly={locked || undefined} onChange={(event) => onChange(row.id, definition.key, event.target.value)} className="min-h-11 min-w-0 flex-1 rounded-lg border-0 bg-transparent px-3 py-2.5 text-sm text-slate-900 outline-none" />{(cell?.unit ?? definition.unit) ? <span className="pr-3 text-xs font-semibold text-slate-500">{cell?.unit ?? definition.unit}</span> : null}</div>;
+          const reviewedControl = <div className="min-w-0">{control}{cell?.sourceText ? <p data-testid="road-source-evidence" className="mt-1 truncate text-[10px] text-slate-500" title={cell.sourceText}>{cell.approximate ? "約 " : ""}{cell.sourceText}{cell.pageNumber ? ` · p.${cell.pageNumber}` : ""}</p> : null}</div>;
+          return <div key={definition.key} data-road-field-key={definition.key} className="min-w-0"><label htmlFor={id} className="block text-xs font-semibold text-slate-700">{definition.label}</label>{reviewed || cell?.value ? <LocalSampleReviewControl locale={locale} locked={locked} reviewed={reviewed} onConfirm={() => onConfirm(row.id, definition.key)} widthClassName="w-full">{reviewedControl}</LocalSampleReviewControl> : reviewedControl}</div>;
+        })}
+      </div>
+    </fieldset>)}
+  </div>;
+}
+
 function PropertyBusinessSection({
   group,
   fields,
@@ -289,6 +321,10 @@ function PropertyBusinessSection({
   localSampleLockLabel,
   localSampleUnlockLabel,
   legacyErrors,
+  roadRows,
+  roadReviewState,
+  onRoadRowChange,
+  onRoadRowConfirm,
 }: {
   group: PropertyBusinessGroup;
   fields: readonly PropertyBusinessField[];
@@ -307,6 +343,10 @@ function PropertyBusinessSection({
   localSampleLockLabel?: string;
   localSampleUnlockLabel?: string;
   legacyErrors?: Partial<Record<"name" | "roomNumber" | "address" | "sizeSqm", string>>;
+  roadRows?: readonly PropertyRoadRow[];
+  roadReviewState?: Record<string, boolean>;
+  onRoadRowChange?: (rowId: string, fieldKey: PropertyRoadFieldKey, value: string) => void;
+  onRoadRowConfirm?: (rowId: string, fieldKey: PropertyRoadFieldKey) => void;
 }) {
   const [expanded, setExpanded] = useState(initialExpanded);
   const headingId = `property-business-${group.id}-heading`;
@@ -316,6 +356,7 @@ function PropertyBusinessSection({
   const empty = locale === "zh" ? "未填写" : locale === "ko" ? "미입력" : "未入力";
   const locked = localSampleLocked === true;
   const filledCount = fields.filter((field) => isFilledValue(propertyBusinessFieldValue(field, values, legacy)) || isFilledValue(propertyBusinessFieldDetailValue(field, values))).length;
+  const displayedFields = roadRows ? fields.filter((field) => field.groupId !== "接道状況") : fields;
   const renderField = (field: PropertyBusinessField) => {
     const id = field.legacyKey ? `property-${field.legacyKey}` : `property-business-${field.key}-${field.sourceRow}`;
     const value = propertyBusinessFieldValue(field, values, legacy);
@@ -329,6 +370,11 @@ function PropertyBusinessSection({
     const isMultiple = semantics.multiple === true;
     const hasOptions = Boolean(semantics.options?.length);
     const effectiveKind = isMultiple ? "multi" : hasOptions ? "select" : field.kind === "boolean" ? "text" : field.kind;
+    // c3_029 is cataloged as numeric for legacy records, but its source
+    // explicitly uses a fraction (for example 25分の3). Keep the
+    // original text in a text control so the numerator/denominator cannot be
+    // discarded by browser number-input parsing. c3_105 has the same rule.
+    const isShareRatio = field.key === "c3_029" || field.key === "c3_105";
     const fieldName = field.legacyKey ?? `businessFields.${field.key}`;
     const detailValue = propertyBusinessFieldDetailValue(field, values);
     const updateDetail = (next: string) => {
@@ -360,6 +406,7 @@ function PropertyBusinessSection({
         <select id={id} name={fieldName} value={value} aria-disabled={locked || undefined} tabIndex={locked ? -1 : undefined} onMouseDown={(event) => { if (locked) event.preventDefault(); }} onKeyDown={(event) => { if (locked) event.preventDefault(); }} onChange={(event) => { if (!locked) onChange(event.target.value); }} className={`${inputClass} block w-full ${locked ? "!bg-slate-100 text-slate-700" : ""}`}>
           <option value="">{empty}</option>
           {(semantics.options ?? []).map((option) => <option key={option} value={option}>{option === "有" ? yes : option === "無" ? no : option}</option>)}
+          {value.trim() && !(semantics.options ?? []).includes(value.trim()) ? <option value={value}>{value}</option> : null}
         </select>
       </div>
     ) : effectiveKind === "textarea" ? (
@@ -368,7 +415,7 @@ function PropertyBusinessSection({
       </div>
     ) : (
       <div className={`${controlMargin} flex items-center rounded-lg border border-slate-300 bg-white focus-within:border-[#0046ad] focus-within:ring-2 focus-within:ring-blue-100 ${controlWidth} ${locked ? "bg-slate-100" : ""}`}>
-        <input id={id} name={fieldName} type={effectiveKind === "number" ? "number" : "text"} inputMode={effectiveKind === "number" ? "decimal" : undefined} step={effectiveKind === "number" ? "any" : undefined} value={value} readOnly={locked || undefined} aria-readonly={locked || undefined} onChange={(event) => onChange(event.target.value)} required={field.legacyKey === "name"} aria-required={field.legacyKey === "name" || undefined} className="min-h-11 min-w-0 flex-1 rounded-lg border-0 bg-transparent px-3 py-2.5 text-base text-slate-900 outline-none sm:text-sm" />
+        <input id={id} name={fieldName} type={isShareRatio ? "text" : effectiveKind === "number" ? "number" : "text"} inputMode={isShareRatio ? "text" : effectiveKind === "number" ? "decimal" : undefined} step={isShareRatio ? undefined : effectiveKind === "number" ? "any" : undefined} value={value} readOnly={locked || undefined} aria-readonly={locked || undefined} onChange={(event) => onChange(event.target.value)} required={field.legacyKey === "name"} aria-required={field.legacyKey === "name" || undefined} className="min-h-11 min-w-0 flex-1 rounded-lg border-0 bg-transparent px-3 py-2.5 text-base text-slate-900 outline-none sm:text-sm" />
         {semantics.unit ? <span className="pr-3 text-xs font-semibold text-slate-500">{semantics.unit}</span> : null}
       </div>
     );
@@ -395,7 +442,8 @@ function PropertyBusinessSection({
           {onToggleLocalSampleLock ? <button type="button" data-testid="local-sample-lock-toggle" aria-pressed={locked} aria-label={locked ? (localSampleUnlockLabel ?? copy[locale].localSampleUnlock) : (localSampleLockLabel ?? copy[locale].localSampleLock)} title={locked ? (localSampleUnlockLabel ?? copy[locale].localSampleUnlock) : (localSampleLockLabel ?? copy[locale].localSampleLock)} onClick={onToggleLocalSampleLock} className={`inline-flex min-h-8 min-w-8 items-center justify-center rounded-md border px-1 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#0046ad] ${locked ? "border-slate-500 bg-white text-slate-800 hover:bg-slate-50" : "border-slate-400 bg-white text-slate-800 hover:bg-slate-100"}`}><span aria-hidden="true" className="material-symbols-outlined text-[18px]">{locked ? "lock" : "lock_open"}</span></button> : null}
         </div>
         {beforeFields}
-        <div className="grid max-w-5xl gap-x-6 gap-y-6 md:grid-cols-2">{fields.map(renderField)}</div>
+        {roadRows && roadReviewState && onRoadRowChange && onRoadRowConfirm ? <PropertyRoadRows rows={roadRows} locked={locked} reviewState={roadReviewState} locale={locale} onChange={onRoadRowChange} onConfirm={onRoadRowConfirm} /> : null}
+        <div className="grid max-w-5xl gap-x-6 gap-y-6 md:grid-cols-2">{displayedFields.map(renderField)}</div>
       </div>
     </section>
   );
@@ -418,7 +466,7 @@ const initialState: PropertyFormActionState = { status: "idle", fieldErrors: {},
   notes: "",
 } };
 
-export function PropertyResponsiveForm({ action, locale, initialValues, initialBusinessFields = {}, returnTo, propertyId, onCreated, onSaved, onCancel, formId, hideActions = false, onPendingChange, onSubmitStart, entryUpload = false, entryDraftKey, entryAppliedFields = [], localSample }: PropertyResponsiveFormProps) {
+export function PropertyResponsiveForm({ action, locale, initialValues, initialBusinessFields = {}, returnTo, propertyId, onCreated, onSaved, onCancel, formId, hideActions = false, onPendingChange, onSubmitStart, entryUpload = false, entryDraftKey, entryAppliedFields = [], localSample, localRoadRows }: PropertyResponsiveFormProps) {
   const text = copy[locale];
   const { values, setValues, hydrated } = useEntryDraft({ storageKey: entryDraftKey, serverValues: initialValues, appliedFields: entryAppliedFields });
   const embeddedBusinessFields = (initialValues as PropertyFormValues & { businessFields?: Record<string, string> }).businessFields ?? {};
@@ -426,7 +474,7 @@ export function PropertyResponsiveForm({ action, locale, initialValues, initialB
     ? Object.entries({ ...embeddedBusinessFields, ...initialBusinessFields })
       .sort(([left], [right]) => left.localeCompare(right))
       .map(([key, value]) => `${key}=${value}`)
-      .join("\u001e")
+      .join("\u001e") + (localRoadRows ? `\u001d${serializePropertyRoadRows(localRoadRows)}` : "")
     : undefined;
   const businessReviewStorageKey = localSample?.storageKey
     ? `${localSample.storageKey}:state`
@@ -434,6 +482,8 @@ export function PropertyResponsiveForm({ action, locale, initialValues, initialB
       ? `${entryDraftKey}:business-review`
       : undefined;
   const [businessFields, setBusinessFields] = useState<Record<string, string>>({ ...embeddedBusinessFields, ...initialBusinessFields });
+  const [roadRows, setRoadRows] = useState<PropertyRoadRow[]>(() => normalizePropertyRoadRows(localRoadRows ?? []));
+  const [roadReviewState, setRoadReviewState] = useState<Record<string, boolean>>({});
   const [entryFiles, setEntryFiles] = useState<File[]>([]);
   const [entryIntentId] = useState(() => createEntryIntentId());
   const [entryReadFileKeys, setEntryReadFileKeys] = useState<string[]>([]);
@@ -468,11 +518,13 @@ export function PropertyResponsiveForm({ action, locale, initialValues, initialB
     try {
       const raw = window.sessionStorage.getItem(businessReviewStorageKey);
       if (raw) {
-        const parsed = JSON.parse(raw) as { seed?: string; businessFields?: Record<string, string>; reviewed?: Record<string, boolean>; locked?: boolean; lockedByGroup?: Record<string, boolean> };
+        const parsed = JSON.parse(raw) as { seed?: string; businessFields?: Record<string, string>; roadRows?: unknown; reviewed?: Record<string, boolean>; roadReviewed?: Record<string, boolean>; locked?: boolean; lockedByGroup?: Record<string, boolean> };
         const matchesSampleSeed = !localSample || parsed.seed === initialBusinessSeed;
         if (matchesSampleSeed) {
           if (parsed.businessFields && typeof parsed.businessFields === "object") restoredBusinessFields = parsed.businessFields;
+          if (parsed.roadRows) setRoadRows(normalizePropertyRoadRows(parsed.roadRows));
           if (parsed.reviewed && typeof parsed.reviewed === "object") restoredReviewState = Object.fromEntries(Object.entries(parsed.reviewed).filter((entry): entry is [string, boolean] => typeof entry[1] === "boolean"));
+          if (parsed.roadReviewed && typeof parsed.roadReviewed === "object") setRoadReviewState(Object.fromEntries(Object.entries(parsed.roadReviewed).filter((entry): entry is [string, boolean] => typeof entry[1] === "boolean")));
           const nextLocks = parsed.lockedByGroup && typeof parsed.lockedByGroup === "object"
             ? Object.fromEntries(Object.entries(parsed.lockedByGroup).filter((entry): entry is [string, boolean] => typeof entry[1] === "boolean"))
             : {};
@@ -500,15 +552,46 @@ export function PropertyResponsiveForm({ action, locale, initialValues, initialB
         version: 2,
         ...(initialBusinessSeed ? { seed: initialBusinessSeed } : {}),
         businessFields,
+        ...(localRoadRows ? { roadRows } : {}),
         reviewed: businessReviewState,
+        ...(localRoadRows ? { roadReviewed: roadReviewState } : {}),
         lockedByGroup: businessGroupLocks,
         ...(localSample ? { locked: businessGroupLocks[localSampleBusinessGroupId] === true } : {}),
       }));
     } catch {
       // A local preview must remain usable when sessionStorage is unavailable.
     }
-  }, [businessFields, businessGroupLocks, businessReviewState, businessReviewStateHydrated, businessReviewStorageKey, initialBusinessSeed, localSample]);
-  const applyPropertyReviewValue = useCallback((key: string, value: string) => {
+  }, [businessFields, businessGroupLocks, businessReviewState, businessReviewStateHydrated, businessReviewStorageKey, initialBusinessSeed, localRoadRows, roadReviewState, roadRows, localSample]);
+  const applyPropertyReviewValue = useCallback((key: string, value: string, source?: EntryPreviewCandidate, automatic = false) => {
+    const road = parsePropertyRoadReviewKey(key);
+    if (road) {
+      if (!localRoadRows || businessGroupLocksRef.current["接道状況"] === true || !validatePropertyReviewValue(key, value)) return false;
+      if (automatic && roadRows.some((row) => row.id === road.rowId && row.fields[road.fieldKey]?.value.trim())) return false;
+      const definition = PROPERTY_ROAD_FIELD_DEFINITIONS.find((field) => field.key === road.fieldKey);
+      setRoadRows((current) => {
+        const existing = current.find((row) => row.id === road.rowId);
+        if (existing) {
+          return current.map((row) => row.id === road.rowId ? { ...row, fields: { ...row.fields, [road.fieldKey]: { ...row.fields[road.fieldKey], value, ...(definition?.unit ? { unit: definition.unit } : {}), ...(source?.sourceText ? { sourceText: source.sourceText } : {}), ...(source?.pageNumber ? { pageNumber: source.pageNumber } : {}), ...(definition?.kind === "number" && source?.sourceText?.includes("約") ? { approximate: true } : {}) } } } : row);
+        }
+        const ordinal = road.rowId.match(/road-row-(\d+)$/)?.[1];
+        const next = [...current, { id: road.rowId, label: ordinal ? `接道${ordinal}` : `接道${current.length + 1}`, fields: { [road.fieldKey]: { value, ...(definition?.unit ? { unit: definition.unit } : {}), ...(source?.sourceText ? { sourceText: source.sourceText } : {}), ...(source?.pageNumber ? { pageNumber: source.pageNumber } : {}), ...(definition?.kind === "number" && source?.sourceText?.includes("約") ? { approximate: true } : {}) } } }];
+        return next.sort((left, right) => left.id.localeCompare(right.id, undefined, { numeric: true }));
+      });
+      return true;
+    }
+    const normalizedReviewKey = normalizePropertyReviewKey(key);
+    if (normalizedReviewKey.endsWith("__detail")) {
+      const detailBaseKey = normalizedReviewKey.slice(0, -"__detail".length);
+      const detailField = PROPERTY_BUSINESS_FIELDS.find((field) => field.key === detailBaseKey);
+      const detailLabel = detailField ? getPropertyFieldSemantics(detailField.sourceRow).detailLabel : undefined;
+      if (!detailField || !detailLabel || !value.trim()) return false;
+      if (businessGroupLocksRef.current[detailField.groupId] === true) return false;
+      // A source detail must never overwrite text the user already entered;
+      // its one-time confirmation remains independent from the main select.
+      if (automatic && String(businessFields[normalizedReviewKey] ?? "").trim()) return false;
+      setBusinessFields((current) => ({ ...current, [normalizedReviewKey]: value }));
+      return true;
+    }
     const legacyAliases: Record<string, keyof PropertyFormValues> = {
       "property.name": "name", "property.roomNumber": "roomNumber", "property.address": "address", "property.sizeSqm": "sizeSqm",
     };
@@ -518,20 +601,22 @@ export function PropertyResponsiveForm({ action, locale, initialValues, initialB
       const mappedField = PROPERTY_BUSINESS_FIELDS.find((field) => field.legacyKey === legacyKey);
       const groupId = mappedField?.groupId ?? (localSampleLegacyKeys.has(legacyKey) ? localSampleBusinessGroupId : undefined);
       if (groupId && businessGroupLocksRef.current[groupId] === true) return false;
+      if (automatic && (String(values[legacyKey] ?? "").trim() || (mappedField && String(businessFields[mappedField.key] ?? "").trim()))) return false;
       setValues((current) => ({ ...current, [legacyKey]: legacyKey === "postalCode" ? formatJapanesePostalCode(value) : value }));
       if (mappedField) setBusinessFields((current) => ({ ...current, [mappedField.key]: value }));
       return true;
     }
     const businessField = PROPERTY_BUSINESS_FIELDS.find((field) => field.key === key);
-    if (!businessField || !value.trim() || (businessField.kind === "number" && !/^\d+(?:\.\d+)?$/.test(value.trim()))) return false;
+    if (!businessField || !value.trim() || (businessField.kind === "number" && !validatePropertyReviewValue(businessField.key, value))) return false;
     if (businessGroupLocksRef.current[businessField.groupId] === true) return false;
+    if (automatic && String(businessField.legacyKey ? values[businessField.legacyKey] ?? "" : businessFields[businessField.key] ?? "").trim()) return false;
     if (businessField.legacyKey) {
       setValues((current) => ({ ...current, [businessField.legacyKey!]: value }));
     } else {
       setBusinessFields((current) => ({ ...current, [businessField.key]: value }));
     }
     return true;
-  }, [setBusinessFields, setValues]);
+  }, [businessFields, localRoadRows, roadRows, setBusinessFields, setRoadRows, setValues, values]);
   const openSectionForField = useCallback((_field: keyof PropertyFormValues) => { void _field; }, []);
   const appliedFieldKey = entryAppliedFields.at(-1) ?? "";
   useEffect(() => {
@@ -593,6 +678,14 @@ export function PropertyResponsiveForm({ action, locale, initialValues, initialB
   };
   const updateBusinessValue = (key: string, value: string) => {
     setBusinessFields((current) => ({ ...current, [key]: value }));
+  };
+  const updateRoadRow = (rowId: string, fieldKey: PropertyRoadFieldKey, value: string) => {
+    if (!localRoadRows || businessGroupLocksRef.current["接道状況"] === true) return;
+    setRoadRows((current) => current.map((row) => row.id === rowId ? { ...row, fields: { ...row.fields, [fieldKey]: { ...row.fields[fieldKey], value } } } : row));
+  };
+  const confirmRoadRowField = (rowId: string, fieldKey: PropertyRoadFieldKey) => {
+    if (!localRoadRows || businessGroupLocksRef.current["接道状況"] === true) return;
+    setRoadReviewState((current) => ({ ...current, [`${rowId}.${fieldKey}`]: true }));
   };
   const [postalLookupStatus, setPostalLookupStatus] = useState<"idle" | "loading" | "found" | "not_found" | "unavailable" | "invalid" | "error">("idle");
   const isBasicGroupLockedRef = () => businessGroupLocksRef.current[localSampleBusinessGroupId] === true;
@@ -714,6 +807,13 @@ export function PropertyResponsiveForm({ action, locale, initialValues, initialB
   const isGroupLocked = (groupId: string) => businessGroupLocks[groupId] === true;
   const confirmReviewField = (fieldKey: string) => setBusinessReviewState((current) => ({ ...current, [fieldKey]: true }));
   const confirmReviewGroup = (groupId: string) => {
+    if (groupId === "接道状況" && localRoadRows) {
+      setRoadReviewState((current) => {
+        const next = { ...current };
+        for (const row of roadRows) for (const definition of PROPERTY_ROAD_FIELD_DEFINITIONS) if (row.fields[definition.key]?.value.trim()) next[`${row.id}.${definition.key}`] = true;
+        return next;
+      });
+    }
     const groupKeys = reviewKeysByGroup[groupId] ?? [];
     if (!groupKeys.length) return;
     setBusinessReviewState((current) => {
@@ -730,6 +830,12 @@ export function PropertyResponsiveForm({ action, locale, initialValues, initialB
   ]));
   const reviewSummaryByGroup: Record<string, { filled: number; filledTotal: number; reviewed: number; reviewTotal: number; remaining: number } | undefined> = Object.fromEntries(PROPERTY_BUSINESS_GROUPS.map((group) => {
     const groupKeys = reviewKeysByGroup[group.id] ?? [];
+    if (group.id === "接道状況" && localRoadRows) {
+      const roadCells = roadRows.flatMap((row) => PROPERTY_ROAD_FIELD_DEFINITIONS.map((definition) => ({ key: `${row.id}.${definition.key}`, value: row.fields[definition.key]?.value ?? "" })));
+      const filledRoadCells = roadCells.filter((cell) => isFilledValue(cell.value));
+      const reviewedRoadCells = filledRoadCells.filter((cell) => roadReviewState[cell.key] === true);
+      return [group.id, { filled: filledRoadCells.length, filledTotal: roadRows.length * PROPERTY_ROAD_FIELD_DEFINITIONS.length, reviewed: reviewedRoadCells.length, reviewTotal: filledRoadCells.length, remaining: filledRoadCells.length - reviewedRoadCells.length }];
+    }
     const displayKeys = displayKeysByGroup[group.id] ?? [];
     if (!groupKeys.length) return [group.id, undefined];
     const filledKeys = groupKeys.filter((fieldKey) => isFilledValue(reviewValue(fieldKey)));
@@ -753,6 +859,7 @@ export function PropertyResponsiveForm({ action, locale, initialValues, initialB
     <form ref={formRef} id={formId} action={formAction} onSubmit={handleSubmit} onInvalidCapture={handleInvalid} noValidate className="space-y-3">
       <input type="hidden" name="returnTo" value={returnTo} />
       <input type="hidden" name="businessFields" value={JSON.stringify(businessFields)} />
+      {localRoadRows ? <input type="hidden" name="roadRows" value={serializePropertyRoadRows(roadRows)} /> : null}
       {onCreated ? <input type="hidden" name="caseDraftReturn" value="1" /> : null}
       {propertyId ? <input type="hidden" name="propertyId" value={propertyId} /> : null}
       {entryUpload ? <>
@@ -814,7 +921,7 @@ export function PropertyResponsiveForm({ action, locale, initialValues, initialB
           const groupSummary = reviewSummaryByGroup[group.id];
           const groupLockLabel = group.id === localSampleBusinessGroupId ? copy[locale].localSampleLock : copy[locale].localSampleLockGroup(group.label);
           const groupUnlockLabel = group.id === localSampleBusinessGroupId ? copy[locale].localSampleUnlock : copy[locale].localSampleUnlockGroup(group.label);
-          return <PropertyBusinessSection key={`${group.id}-${collapseAllToken}`} group={group} fields={fields} values={businessFields} legacy={{ name: values.name, roomNumber: values.roomNumber, address: values.address, sizeSqm: values.sizeSqm }} locale={locale} initialExpanded={collapseAllToken === 0 && (index === 0 || hasValue)} beforeFields={basicCompatibility} localSampleReviews={reviewControlsByGroup[group.id]} localSampleSummary={groupSummary} onConfirmLocalSampleGroup={groupSummary?.remaining ? () => confirmReviewGroup(group.id) : undefined} localSampleLocked={isGroupLocked(group.id)} onToggleLocalSampleLock={() => toggleBusinessGroupLock(group.id)} localSampleLockLabel={groupLockLabel} localSampleUnlockLabel={groupUnlockLabel} legacyErrors={{ name: fieldError("name"), roomNumber: fieldError("roomNumber"), address: fieldError("address"), sizeSqm: fieldError("sizeSqm") }} onBusinessChange={updateBusinessValue} onLegacyChange={updateLegacyValue} />;
+          return <PropertyBusinessSection key={`${group.id}-${collapseAllToken}`} group={group} fields={fields} values={businessFields} legacy={{ name: values.name, roomNumber: values.roomNumber, address: values.address, sizeSqm: values.sizeSqm }} locale={locale} initialExpanded={collapseAllToken === 0 && (index === 0 || hasValue || (group.id === "接道状況" && localRoadRows !== undefined))} beforeFields={basicCompatibility} localSampleReviews={reviewControlsByGroup[group.id]} localSampleSummary={groupSummary} onConfirmLocalSampleGroup={groupSummary?.remaining ? () => confirmReviewGroup(group.id) : undefined} localSampleLocked={isGroupLocked(group.id)} onToggleLocalSampleLock={() => toggleBusinessGroupLock(group.id)} localSampleLockLabel={groupLockLabel} localSampleUnlockLabel={groupUnlockLabel} legacyErrors={{ name: fieldError("name"), roomNumber: fieldError("roomNumber"), address: fieldError("address"), sizeSqm: fieldError("sizeSqm") }} onBusinessChange={updateBusinessValue} onLegacyChange={updateLegacyValue} roadRows={group.id === "接道状況" ? localRoadRows ? roadRows : undefined : undefined} roadReviewState={group.id === "接道状況" ? roadReviewState : undefined} onRoadRowChange={group.id === "接道状況" ? updateRoadRow : undefined} onRoadRowConfirm={group.id === "接道状況" ? confirmRoadRowField : undefined} />;
         })}
       </section>
 

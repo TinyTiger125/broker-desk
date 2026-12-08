@@ -9,6 +9,7 @@ import { isDemoAuthEnabled } from "@/lib/auth-mode";
 import { requireTenantSession } from "@/lib/tenant-session";
 import { emptyPropertyBusinessFields, PROPERTY_BUSINESS_FIELDS, PROPERTY_BUSINESS_GROUPS } from "@/lib/property-business-field-catalog";
 import { getPropertyFieldSemantics } from "@/lib/property-business-semantics";
+import type { PropertyRoadRow } from "@/lib/property-road-rows";
 
 export const dynamic = "force-dynamic";
 // The property preview invokes a bounded external reader. Keep the Server
@@ -106,6 +107,16 @@ export default async function NewPropertyPage({ searchParams }: NewPropertyPageP
   const params = (await searchParams) ?? {};
   const localSampleVariant = params.sample === "c3-1205-v2" ? "v2" : "v7";
   const localSampleEnabled = isDemoAuthEnabled() && (params.sample === "c3-1205" || params.sample === "c3-1205-v2");
+  // The isolated reader fixture supplies row identities and values only after
+  // the normal Read action returns; the page starts with an empty row list so
+  // it never presents a prefilled demo as if it came from a document.
+  const localRoadRows: readonly PropertyRoadRow[] | undefined = process.env.BROKER_DESK_LOCAL_RUNTIME === "1"
+    && (process.env.BROKER_DESK_READER_FIXTURE === "c3-1207-r3" && process.env.BROKER_DESK_R3_ROAD_ROWS_PATH
+      || process.env.BROKER_DESK_READER_FIXTURE === "c3-1207-r4"
+      || process.env.BROKER_DESK_READER_FIXTURE === "c3-1207-r5"
+      || process.env.BROKER_DESK_READER_FIXTURE === "c3-1207-r7")
+    ? []
+    : undefined;
   const legacyReturnTo = params.from === "entry" ? "/import-center" : undefined;
   const returnTo = normalizeReturnTo(params.returnTo ?? legacyReturnTo);
   const text = copy[locale];
@@ -137,6 +148,7 @@ export default async function NewPropertyPage({ searchParams }: NewPropertyPageP
       c3_018: "有",
     });
     for (const group of PROPERTY_BUSINESS_GROUPS) {
+      if (localRoadRows && group.id === "接道状況") continue;
       const representative = PROPERTY_BUSINESS_FIELDS.find((field) => field.groupId === group.id && !field.duplicateOf && !field.legacyKey && !sampleBusinessFields[field.key]);
       if (!representative) continue;
       const semantics = getPropertyFieldSemantics(representative.sourceRow);
@@ -187,6 +199,7 @@ export default async function NewPropertyPage({ searchParams }: NewPropertyPageP
           storageKey: `broker-desk:local-sample:c3-1205:${localSampleVariant}`,
           reviews: localSampleReviewKeys,
         } : undefined}
+        localRoadRows={localRoadRows}
       />
     </div>
   );

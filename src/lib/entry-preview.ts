@@ -1,5 +1,7 @@
 import { hasExactPrintedIdentityEvidence, isCustomerNameFieldKey, isCustomerNameRepresentationValue, normalizeCustomerGenderValue } from "@/lib/customer-identity-field-catalog";
 import { visibleClientNameFieldFromEvidence } from "@/lib/client-name-representation";
+import type { EntryPreviewReadDiagnostics } from "@/lib/entry-preview-diagnostics";
+import { isValidPropertyBooleanCandidate } from "@/lib/property-business-semantics";
 
 export type EntryPreviewCandidate = {
   id: string;
@@ -42,6 +44,8 @@ export type EntryPreviewState = {
   readProofs?: Record<string, string>;
   errorCode?: string;
   message?: string;
+  /** Page-level reader outcome; values from readable pages remain reviewable. */
+  readDiagnostics?: EntryPreviewReadDiagnostics;
 };
 
 export type EntryDraftSuggestion = { key: string; value: string };
@@ -127,6 +131,7 @@ export function safeEntryPreviewCandidates(candidates: readonly EntryPreviewCand
     && !isDocumentCurrentAddress(candidate)
     && !isNonActualCurrentAddress(candidate)
     && !isUnsafeCustomerNameCandidate(candidate)
+    && isValidPropertyBooleanCandidate(candidate.key, candidate.rawValue ?? candidate.value)
     && (candidate.key !== "gender"
       || normalizeCustomerGenderValue(candidate.rawValue ?? candidate.value) === candidate.value)
     && byKey.get(candidate.key)?.size === 1);
@@ -140,6 +145,7 @@ export function selectableEntryPreviewCandidates(candidates: readonly EntryPrevi
     if (!candidate.value.trim() || isNonActualCurrentAddress(candidate)) return false;
     if (isDocumentCurrentAddress(candidate)) return false;
     if (isUnsafeCustomerNameCandidate(candidate)) return false;
+    if (!isValidPropertyBooleanCandidate(candidate.key, candidate.rawValue ?? candidate.value)) return false;
     if (candidate.key === "gender" && normalizeCustomerGenderValue(candidate.rawValue ?? candidate.value) !== candidate.value) return false;
     if (candidate.uncertainty === "clear") return true;
     return candidate.uncertainty === "conflict"

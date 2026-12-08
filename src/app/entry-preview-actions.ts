@@ -22,9 +22,14 @@ import { RemoteDocumentReaderError } from "@/lib/identity-reader-contract";
 import { inferPropertyDocumentType, ObjectReaderContractError } from "@/lib/object-reader-contract";
 import { parseEntryUploadStagedRefs, readEntryUploadStagedFiles } from "@/lib/entry-upload-staging";
 import { assessIdentityDocumentValidity } from "@/lib/identity-document-validity";
-import { localPropertyReaderFixture } from "@/lib/local-property-reader-fixture";
+import { localPropertyReaderFixtureWithDiagnostics } from "@/lib/local-property-reader-fixture";
+import { aggregateEntryReaderDiagnostics, filterEntryReaderFieldsByDiagnostics, summarizeEntryReaderPages, type EntryPreviewFileDiagnostics } from "@/lib/entry-preview-diagnostics";
 import { logOperationalEvent } from "@/lib/operational-logging";
 import { resolveObjectReaderModeForSubject } from "@/lib/object-reader-canary";
+import { isValidPropertyShareValue } from "@/lib/property-entry-review";
+import { parsePropertyRoadReviewKey, PROPERTY_ROAD_FIELD_DEFINITIONS } from "@/lib/property-road-rows";
+import { PROPERTY_BUSINESS_FIELDS } from "@/lib/property-business-field-catalog";
+import { getPropertyFieldSemantics } from "@/lib/property-business-semantics";
 
 const PROPERTY_NUMERIC_PREVIEW_KEYS = new Set(["sizeSqm", "listingPrice", "listingRent", "listingCommonFee", "managementFee", "repairFee"]);
 
@@ -46,6 +51,7 @@ function hasCustomerIdentityAnchor(
 
 function validPropertyNumericPreview(key: string, value: string): boolean {
   if (!PROPERTY_NUMERIC_PREVIEW_KEYS.has(key) && !isObjectReaderNumericFieldKey(key)) return true;
+  if (key === "c3_029" || key === "c3_105") return isValidPropertyShareValue(value);
   if (!/^\d+(?:\.\d+)?$/.test(value)) return false;
   const number = Number(value);
   if (key === "sizeSqm") return Number.isFinite(number) && number > 0 && number <= 1_000_000;
@@ -54,6 +60,14 @@ function validPropertyNumericPreview(key: string, value: string): boolean {
   // valid source candidates before the reviewer can inspect them.
   if (isObjectReaderNumericFieldKey(key)) return Number.isFinite(number) && number >= 0 && number <= 1_000_000_000_000;
   return Number.isSafeInteger(number) && number <= 2_147_483_647 && (key === "listingPrice" ? number > 0 : number >= 0);
+}
+
+function normalizeRoadPreviewValue(key: string, value: string): string {
+  const road = parsePropertyRoadReviewKey(key);
+  if (!road) return value.trim();
+  const definition = PROPERTY_ROAD_FIELD_DEFINITIONS.find((candidate) => candidate.key === road.fieldKey);
+  if (definition?.kind !== "number") return value.trim();
+  return value.normalize("NFKC").replace(/約/g, "").replace(/\s*(?:m|㎡|平方メートル)\s*$/i, "").trim();
 }
 
 function sourceEvidence(candidate: EntryPreviewCandidate): EntryPreviewSourceEvidence {
@@ -168,6 +182,7 @@ async function previewEntryDocumentsActionImpl(formData: FormData): Promise<Entr
   const readFileKeys: string[] = [];
   const readProofs: Record<string, string> = {};
   const readFileDigests = new Map<string, string>();
+  const fileReadDiagnostics: EntryPreviewFileDiagnostics[] = [];
   const invalid = locale === "zh" ? "请选择有效的 PDF、PNG、JPEG 或单独一份 XLSX。尚未创建档案。" : locale === "ko" ? "유효한 PDF, PNG, JPEG 또는 XLSX 한 개를 선택해 주세요. 아직 기록을 만들지 않았습니다." : "有効な PDF・PNG・JPEG、または XLSX を単独で選択してください。記録はまだ作成されていません。";
   if (new Set(files.map(entryFileKey)).size !== files.length) return { status: "error", candidates, readFileKeys, message: locale === "zh" ? "本次资料中存在同名且同大小的文件，请重命名后重新选择。尚未读取或创建档案。" : locale === "ko" ? "이름과 크기가 같은 파일이 있습니다. 이름을 바꾸고 다시 선택해 주세요. 읽기나 기록 생성은 시작되지 않았습니다." : "同名・同サイズのファイルがあります。名前を変更して選び直してください。読取や記録作成はまだ行っていません。" };
   const uploadsValid = ["customer", "property"].includes(kind) && files.length > 0 && await validateEntryUploads(files);
@@ -181,6 +196,7 @@ async function previewEntryDocumentsActionImpl(formData: FormData): Promise<Entr
     try {
       const buffer = Buffer.from(await file.arrayBuffer());
       let fields: Array<{ fieldKey: string; value: string; confidence?: number; pageNumber?: number; sourceText?: string; pageEvidenceVerified?: boolean; uncertainty: "clear" | "unclear" | "conflict" | "not_found"; reviewOnly?: boolean }>;
+      let fileDiagnostic: EntryPreviewFileDiagnostics | undefined;
       let validityReviewRequired = false;
       if (file.name.toLowerCase().endsWith(".xlsx")) {
         const extracted = extractInputFileFromWorkbook(await readExcelWorkbook(buffer), file.name);
@@ -212,13 +228,21 @@ async function previewEntryDocumentsActionImpl(formData: FormData): Promise<Entr
             };
           });
       } else {
-        const localFixture = localPropertyReaderFixture(buffer, file.name);
-        if (localFixture) fields = localFixture;
+        const localFixture = localPropertyReaderFixtureWithDiagnostics(buffer, file.name);
+        if (localFixture) {
+          fields = localFixture.fields;
+          fileDiagnostic = localFixture.diagnostics;
+        }
         else {
           const result = await readObjectDocumentWithOpenAi({ buffer, filename: file.name, documentType: inferPropertyDocumentType(file.name), diagnostics: { requestId, fileIndex }, mode: objectReaderMode });
           fields = selectSingleObjectReaderCandidates(result.candidates).candidates;
+          fileDiagnostic = summarizeEntryReaderPages({ fileName: file.name, pages: result.pages, candidates: result.candidates });
         }
       }
+      // R6 page diagnostics are authoritative. Do not let a stale/incorrect
+      // candidate attached to a failed or physical-white page reach the
+      // normal auto-apply/confirmation path.
+      fields = filterEntryReaderFieldsByDiagnostics(fields, fileDiagnostic);
       for (const [index, field] of fields.entries()) {
         if (!field.value.trim() || field.uncertainty === "not_found") continue;
         let key: string;
@@ -250,15 +274,28 @@ async function previewEntryDocumentsActionImpl(formData: FormData): Promise<Entr
           }
         } else {
           const canonicalKey = objectReaderCandidateFieldKey(field.fieldKey);
+          const roadKey = parsePropertyRoadReviewKey(canonicalKey);
           // C3 business keys are already writable catalog keys. Legacy
           // profile keys still pass through the existing object-field adapter.
-          try { key = /^c3_\d+$/.test(canonicalKey) ? canonicalKey : toObjectRecordFieldKey("property", field.fieldKey); } catch { continue; }
-          label = OBJECT_READER_FIELD_LABELS[canonicalKey] ?? OBJECT_READER_FIELD_LABELS[field.fieldKey] ?? key;
-          const normalized = normalizeObjectReaderCandidateValue(field.fieldKey, field.value, field.uncertainty);
-          value = normalized.value;
-          uncertainty = normalized.uncertainty;
-          // An invalid number would appear accepted while an HTML number input submits an empty value.
-          if (!validPropertyNumericPreview(key, value)) continue;
+          if (roadKey) {
+            key = canonicalKey;
+            label = `${roadKey.rowId}｜${PROPERTY_ROAD_FIELD_DEFINITIONS.find((definition) => definition.key === roadKey.fieldKey)?.label ?? roadKey.fieldKey}`;
+            value = normalizeRoadPreviewValue(canonicalKey, field.value);
+          } else {
+            const detailBaseKey = canonicalKey.endsWith("__detail") ? canonicalKey.slice(0, -"__detail".length) : "";
+            const detailField = detailBaseKey ? PROPERTY_BUSINESS_FIELDS.find((candidate) => candidate.key === detailBaseKey) : undefined;
+            const writableCatalogKey = /^c3_\d+$/.test(canonicalKey)
+              || Boolean(detailField && getPropertyFieldSemantics(detailField.sourceRow).detailLabel);
+            try { key = writableCatalogKey ? canonicalKey : toObjectRecordFieldKey("property", field.fieldKey); } catch { continue; }
+            label = detailField
+              ? `${detailField.label}｜${getPropertyFieldSemantics(detailField.sourceRow).detailLabel ?? "補足"}`
+              : OBJECT_READER_FIELD_LABELS[canonicalKey] ?? OBJECT_READER_FIELD_LABELS[field.fieldKey] ?? key;
+            const normalized = normalizeObjectReaderCandidateValue(field.fieldKey, field.value, field.uncertainty);
+            value = normalized.value;
+            uncertainty = normalized.uncertainty;
+            // An invalid number would appear accepted while an HTML number input submits an empty value.
+            if (!validPropertyNumericPreview(key, value)) continue;
+          }
         }
         const fileKey = entryFileKey(file);
         candidates.push({
@@ -278,7 +315,19 @@ async function previewEntryDocumentsActionImpl(formData: FormData): Promise<Entr
           ...(field.reviewOnly ? { reviewOnly: true } : {}),
         });
       }
-      readFileKeys.push(entryFileKey(file));
+      if (fileDiagnostic) {
+        fileReadDiagnostics.push(fileDiagnostic);
+        const hasPageFailure = fileDiagnostic.status === "failed" || fileDiagnostic.failedPages.length > 0;
+        if (hasPageFailure) {
+          failed = true;
+          failedFiles += 1;
+          failureCode ??= fileDiagnostic.errorCode ?? `reader_${fileDiagnostic.status}`;
+        } else {
+          readFileKeys.push(entryFileKey(file));
+        }
+      } else {
+        readFileKeys.push(entryFileKey(file));
+      }
       readFileDigests.set(entryFileKey(file), createHash("sha256").update(buffer).digest("hex"));
       logOperationalEvent({ event: "entry_preview_file_completed", requestId, tenantId: session.tenant.id, userId: session.user.id, outcome: "ready", detail: { fileIndex, sourceBytes: buffer.byteLength, candidateCount: fields.length } });
     } catch (error) {
@@ -296,6 +345,7 @@ async function previewEntryDocumentsActionImpl(formData: FormData): Promise<Entr
       // boundary, including unexpected provider/transport errors that do not
       // implement one of the typed error contracts above.
       failureCode ??= "preview_failed";
+      fileReadDiagnostics.push(summarizeEntryReaderPages({ fileName: file.name, failureCode }));
       logOperationalEvent({ event: "entry_preview_file_failed", requestId, tenantId: session.tenant.id, userId: session.user.id, outcome: "failed", detail: { fileIndex, sourceBytes: file.size, failureStage: error instanceof ObjectReaderContractError ? "property_reader" : error instanceof RemoteDocumentReaderError ? "identity_reader" : "preview_action", failureCode: failureCode ?? "preview_failed" } });
     }
   }
@@ -325,11 +375,12 @@ async function previewEntryDocumentsActionImpl(formData: FormData): Promise<Entr
   }
   const crossFileIdentityReviewRequired = kind === "customer" && requiresCrossFileIdentityReview(reviewCandidates);
   const validityReviewRequired = reviewCandidates.some((candidate) => candidate.reviewOnly);
+  const readDiagnostics = aggregateEntryReaderDiagnostics(fileReadDiagnostics);
   const message = failed
     ? (failureCode ? readerFailureMessage(locale, failureCode) : undefined) ?? (locale === "zh" ? "部分或全部资料未能读取。已完成的候选保留；未创建档案，可重试失败资料或继续手动填写。" : locale === "ko" ? "일부 자료를 읽지 못했습니다. 완료된 후보는 보존되며 기록은 생성되지 않았습니다. 실패한 자료를 다시 읽거나 직접 입력하세요." : "一部の資料を読み取れませんでした。完了した候補は保持され、記録はまだ作成されていません。失敗した資料を再試行するか手入力してください。")
     : crossFileIdentityReviewRequired ? locale === "zh" ? "多份资料无法确认属于同一人。候选仅供人工核对，不会自动合并或建档；请手动填写或重新选择同一人的资料。" : locale === "ko" ? "여러 자료가 같은 사람의 것인지 확인할 수 없습니다. 후보는 수동 확인용으로만 보관되며 자동 병합·저장되지 않습니다. 직접 입력하거나 같은 사람의 자료만 다시 선택해 주세요." : "複数資料が同一人物のものか確認できません。候補は手動確認用に保持し、自動統合・登録しません。手入力するか、同一人物の資料だけを選び直してください。" : validityReviewRequired ? locale === "zh" ? "证件有效期无法确认或已过期。候选仅供人工核对，不会自动保存；请核对原件后手动处理。" : locale === "ko" ? "문서의 유효기간을 확인할 수 없거나 만료되었습니다. 후보는 수동 확인용으로만 보관되며 자동 저장되지 않습니다. 원본을 확인해 직접 처리해 주세요." : "証明書の有効期限を確認できないか、期限切れです。候補は手動確認用に保持し、自動保存しません。原本を確認して手動で処理してください。" : reviewCandidates.length === 0 ? locale === "zh" ? "没有可确认的现有字段候选，或资料对象归属不明确。请手动填写；原件将在最终保存时归档。" : locale === "ko" ? "확인 가능한 기존 항목이 없거나 대상이 불명확합니다. 직접 입력해 주세요. 원본은 최종 저장 시 보관됩니다." : "確認できる既存項目がないか、対象が不明確です。手入力してください。原本は最終保存時に保管します。" : undefined;
   logOperationalEvent({ event: "entry_preview_completed", requestId, tenantId: session.tenant.id, userId: session.user.id, outcome: failed ? "failed" : "ready", detail: { durationMs: Date.now() - startedAt, candidateCount: reviewCandidates.length, filesRead: readFileKeys.length, failedFiles, ...(failureCode ? { failureCode } : {}) } });
-  return { status: failed ? "error" : "ready", candidates: reviewCandidates, readFileKeys, readProofs, ...(failureCode ? { errorCode: failureCode } : {}), message };
+  return { status: failed ? "error" : "ready", candidates: reviewCandidates, readFileKeys, readProofs, ...(readDiagnostics ? { readDiagnostics } : {}), ...(failureCode ? { errorCode: failureCode } : {}), message };
 }
 
 function safePreviewBoundaryErrorCode(error: unknown) {
