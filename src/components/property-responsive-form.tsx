@@ -513,7 +513,9 @@ export function PropertyResponsiveForm({ action, locale, initialValues, initialB
     }
     let active = true;
     let restoredBusinessFields: Record<string, string> | undefined;
+    let restoredRoadRows: PropertyRoadRow[] | undefined;
     let restoredReviewState: Record<string, boolean> | undefined;
+    let restoredRoadReviewState: Record<string, boolean> | undefined;
     let restoredLocks: Record<string, boolean> = {};
     try {
       const raw = window.sessionStorage.getItem(businessReviewStorageKey);
@@ -522,9 +524,9 @@ export function PropertyResponsiveForm({ action, locale, initialValues, initialB
         const matchesSampleSeed = !localSample || parsed.seed === initialBusinessSeed;
         if (matchesSampleSeed) {
           if (parsed.businessFields && typeof parsed.businessFields === "object") restoredBusinessFields = parsed.businessFields;
-          if (parsed.roadRows) setRoadRows(normalizePropertyRoadRows(parsed.roadRows));
+          if (parsed.roadRows) restoredRoadRows = normalizePropertyRoadRows(parsed.roadRows);
           if (parsed.reviewed && typeof parsed.reviewed === "object") restoredReviewState = Object.fromEntries(Object.entries(parsed.reviewed).filter((entry): entry is [string, boolean] => typeof entry[1] === "boolean"));
-          if (parsed.roadReviewed && typeof parsed.roadReviewed === "object") setRoadReviewState(Object.fromEntries(Object.entries(parsed.roadReviewed).filter((entry): entry is [string, boolean] => typeof entry[1] === "boolean")));
+          if (parsed.roadReviewed && typeof parsed.roadReviewed === "object") restoredRoadReviewState = Object.fromEntries(Object.entries(parsed.roadReviewed).filter((entry): entry is [string, boolean] => typeof entry[1] === "boolean"));
           const nextLocks = parsed.lockedByGroup && typeof parsed.lockedByGroup === "object"
             ? Object.fromEntries(Object.entries(parsed.lockedByGroup).filter((entry): entry is [string, boolean] => typeof entry[1] === "boolean"))
             : {};
@@ -538,7 +540,9 @@ export function PropertyResponsiveForm({ action, locale, initialValues, initialB
     queueMicrotask(() => {
       if (!active) return;
       if (restoredBusinessFields) setBusinessFields((current) => ({ ...current, ...restoredBusinessFields }));
+      if (restoredRoadRows) setRoadRows(restoredRoadRows);
       if (restoredReviewState) setBusinessReviewState(restoredReviewState);
+      if (restoredRoadReviewState) setRoadReviewState(restoredRoadReviewState);
       businessGroupLocksRef.current = restoredLocks;
       setBusinessGroupLocks(restoredLocks);
       setBusinessReviewStateHydrated(true);
