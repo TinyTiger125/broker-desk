@@ -29,10 +29,12 @@ python3 r8/multi/reader/r7_native.py \
 
 The application-side local adapter is disabled unless both
 `BROKER_DESK_LOCAL_RUNTIME=1` and `BROKER_DESK_LOCAL_READER_COMMAND` are set.
-The included `r8/run-local-reader.py` is the bridge for the normal local
-adapter. Build the Swift helper first, then configure the adapter to invoke
-the bridge; the adapter passes the selected PDF bytes to the bridge and reads
-the resulting candidate JSON back through the normal mapping/review path:
+The included `r8/portable-reader-command.mjs` is the complete bridge for the
+normal local adapter. It runs the R4 baseline, the bounded R7 readers, and the
+R8 rule-text reader against the selected PDF, then emits one adapter contract.
+Build the Swift helper first and configure every host dependency explicitly;
+the adapter passes the selected PDF bytes to the bridge and reads the
+resulting candidate JSON back through the normal mapping/review path:
 
 ```sh
 READER_ROOT="$PWD/tools/property-reader"
@@ -40,22 +42,32 @@ swiftc -O -o "$READER_ROOT/r8/multi/reader/c3-local-extract" \
   "$READER_ROOT/r8/multi/reader/c3-local-extract.swift" \
   -framework PDFKit -framework Vision -framework AppKit
 
+export BROKER_DESK_PORTABLE_READER_ROOT="$(mktemp -d)"
+export BROKER_DESK_PORTABLE_READER_ROOT_PATH="$READER_ROOT/r8/multi/reader"
+export BROKER_DESK_PORTABLE_READER_CATALOG="$READER_ROOT/r2/reader/frozen_input/property-business-field-catalog.ts"
+export BROKER_DESK_PORTABLE_SEMANTICS="$PWD/src/lib/property-business-semantics.ts"
+export BROKER_DESK_PORTABLE_RULETEXT_ROOT="$READER_ROOT/r8/ruletext"
+export BROKER_DESK_PORTABLE_PDFTOTEXT="$(command -v pdftotext)"
+
 export BROKER_DESK_LOCAL_RUNTIME=1
-export BROKER_DESK_LOCAL_READER_COMMAND=python3
+export BROKER_DESK_LOCAL_READER_COMMAND=node
 export BROKER_DESK_LOCAL_READER_CWD="$PWD"
-export BROKER_DESK_LOCAL_READER_ARGS='["tools/property-reader/r8/run-local-reader.py", "--pdf", "{pdf}"]'
+export BROKER_DESK_LOCAL_READER_ARGS='["tools/property-reader/r8/portable-reader-command.mjs", "--pdf", "{pdf}", "--output", "{output}"]'
+export BROKER_DESK_LOCAL_READER_TIMEOUT_MS=300000
 ```
 
-The bridge requires only the selected PDF and the bundled catalog. It writes
-predictions, diagnostics, road rows, section fields, and page statuses below
-the adapter's temporary output directory. No URL, client-provided switch,
-fixture path, sidecar, or pre-recorded answer can activate this path; a sidecar
-is accepted only with an explicit `--source` QA argument.
+The complete bridge requires the selected PDF, the checked-in R4/R7/R8 source
+modules, a locally compiled Swift helper, and an explicitly selected
+`pdftotext` executable. It writes predictions, diagnostics, road rows, section
+fields, and page statuses below the private runtime/output directories. No
+URL, client-provided switch, fixture path, or pre-recorded answer can activate
+this path; a sidecar is accepted only with an explicit `--source` QA argument.
 
-Without the bridge, the lower-level adapter remains usable with any wrapper
-that emits either a candidate array or `{ "fields": [...], "diagnostics": ...
-}`. `{pdf}`, `{output}`, and `{filename}` are replaced only in the explicitly
-configured argument list.
+The lower-level `r8/run-local-reader.py` remains available as a narrow R7-only
+adapter-contract smoke wrapper. It is not the complete R8 replay path. Any
+other wrapper must emit either a candidate array or
+`{ "fields": [...], "diagnostics": ... }`; `{pdf}`, `{output}`, and
+`{filename}` are replaced only in the explicitly configured argument list.
 
 `r7_native.py` is conservative: it keeps source geometry and page evidence,
 rejects ambiguous values, and applies the bounded rules for geometry, ratios,
