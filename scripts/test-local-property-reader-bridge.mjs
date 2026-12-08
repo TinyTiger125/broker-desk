@@ -1,0 +1,21 @@
+import assert from "node:assert/strict";
+import { existsSync, readFileSync } from "node:fs";
+import { resolve } from "node:path";
+import { spawnSync } from "node:child_process";
+
+const root = resolve(process.cwd());
+const bridge = resolve(root, "tools/property-reader/r8/run-local-reader.py");
+const source = readFileSync(bridge, "utf8");
+assert.ok(source.includes("r7_native.py"));
+assert.ok(source.includes("subprocess.run(command, check=True)"));
+assert.ok(source.includes('reader_diagnostics["page_read_statuses"] = page_statuses'));
+assert.ok(source.includes('"fields": candidates'));
+assert.ok(!source.includes("shell=True"));
+assert.ok(!source.includes("/Users/"));
+assert.ok(!source.includes("/private/tmp/"));
+assert.ok(existsSync(bridge));
+const help = spawnSync("python3", [bridge, "--help"], { encoding: "utf8" });
+assert.equal(help.status, 0, help.stderr);
+assert.match(help.stdout, /--pdf/);
+assert.match(help.stdout, /--output/);
+console.log("local property reader bridge contract passed");

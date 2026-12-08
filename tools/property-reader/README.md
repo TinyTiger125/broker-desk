@@ -29,13 +29,33 @@ python3 r8/multi/reader/r7_native.py \
 
 The application-side local adapter is disabled unless both
 `BROKER_DESK_LOCAL_RUNTIME=1` and `BROKER_DESK_LOCAL_READER_COMMAND` are set.
-For a browser form replay, point the command at a local wrapper and pass its
-arguments as a JSON array in `BROKER_DESK_LOCAL_READER_ARGS`; `{pdf}` is
-replaced with the bytes selected in the current request, `{output}` is a
-temporary JSON output path, and `{filename}` is the selected filename.  The
-wrapper must emit either a candidate array or `{ "fields": [...],
-"diagnostics": ... }`.  No URL, client-provided switch, fixture path, or
-pre-recorded answer can activate this path.
+The included `r8/run-local-reader.py` is the bridge for the normal local
+adapter. Build the Swift helper first, then configure the adapter to invoke
+the bridge; the adapter passes the selected PDF bytes to the bridge and reads
+the resulting candidate JSON back through the normal mapping/review path:
+
+```sh
+READER_ROOT="$PWD/tools/property-reader"
+swiftc -O -o "$READER_ROOT/r8/multi/reader/c3-local-extract" \
+  "$READER_ROOT/r8/multi/reader/c3-local-extract.swift" \
+  -framework PDFKit -framework Vision -framework AppKit
+
+export BROKER_DESK_LOCAL_RUNTIME=1
+export BROKER_DESK_LOCAL_READER_COMMAND=python3
+export BROKER_DESK_LOCAL_READER_CWD="$PWD"
+export BROKER_DESK_LOCAL_READER_ARGS='["tools/property-reader/r8/run-local-reader.py", "--pdf", "{pdf}"]'
+```
+
+The bridge requires only the selected PDF and the bundled catalog. It writes
+predictions, diagnostics, road rows, section fields, and page statuses below
+the adapter's temporary output directory. No URL, client-provided switch,
+fixture path, sidecar, or pre-recorded answer can activate this path; a sidecar
+is accepted only with an explicit `--source` QA argument.
+
+Without the bridge, the lower-level adapter remains usable with any wrapper
+that emits either a candidate array or `{ "fields": [...], "diagnostics": ...
+}`. `{pdf}`, `{output}`, and `{filename}` are replaced only in the explicitly
+configured argument list.
 
 `r7_native.py` is conservative: it keeps source geometry and page evidence,
 rejects ambiguous values, and applies the bounded rules for geometry, ratios,

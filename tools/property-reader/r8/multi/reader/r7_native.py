@@ -902,7 +902,7 @@ def _find_sidecar(pdf: Path, output: Path, explicit: Path | None) -> Path | None
         output.parent / "independent-extraction.json",
         R4.DEFAULT_SOURCE,
     ]
-    return next((candidate for candidate in candidates if candidate.exists()), None)
+    return next((candidate for candidate in candidates if candidate is not None and candidate.exists()), None)
 
 
 def run_r7_native(
