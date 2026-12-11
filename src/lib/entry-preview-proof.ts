@@ -58,11 +58,21 @@ export function readEntryIntentId(formData: FormData): string {
   return value.toLowerCase();
 }
 
-// Temporary previews intentionally expire with this runtime. A restart cannot
-// turn an unverified browser claim into permission to skip document reading.
+// Reading and saving can run in different serverless instances. Cloud previews
+// therefore share a server-only signing key; their payload still binds the
+// user, tenant, file digest, context and two-hour expiry below.
 const runtime = globalThis as typeof globalThis & { __brokerDeskEntryProofKey?: Buffer };
-const key = runtime.__brokerDeskEntryProofKey ??= randomBytes(32);
-const signature = (payload: string) => createHmac("sha256", key).update(payload).digest();
+function entryPreviewSigningKey(): Buffer {
+  const configured = process.env.BROKER_DESK_ENTRY_PREVIEW_SIGNING_KEY?.trim();
+  if (configured) {
+    if (!/^[0-9a-f]{64}$/i.test(configured)) throw new Error("entry_preview_signing_key_invalid");
+    return Buffer.from(configured, "hex");
+  }
+  if (process.env.VERCEL === "1") throw new Error("entry_preview_signing_key_missing");
+  // Preserve ephemeral local previews without requiring production secrets.
+  return runtime.__brokerDeskEntryProofKey ??= randomBytes(32);
+}
+const signature = (payload: string) => createHmac("sha256", entryPreviewSigningKey()).update(payload).digest();
 
 export function signEntryPreviewProof(input: Omit<EntryPreviewProofPayload, "expiresAt">, now = Date.now()): string {
   const payload = Buffer.from(JSON.stringify({ ...input, expiresAt: now + 2 * 60 * 60 * 1000 })).toString("base64url");
