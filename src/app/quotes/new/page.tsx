@@ -1,6 +1,6 @@
 import { createQuotation } from "@/app/actions";
 import { QuoteForm } from "@/components/quote-form";
-import Link from "next/link";
+import { Button } from "antd";
 import { listClientsForContext, listPropertiesForContext } from "@/lib/data";
 import { getLocale } from "@/lib/locale";
 import { requireTenantSession } from "@/lib/tenant-session";
@@ -82,7 +82,7 @@ export default async function NewQuotePage({ searchParams }: NewQuotePageProps) 
         <h1 className="text-3xl font-bold tracking-tight text-slate-900">{text.title}</h1>
         <p className="mt-1 text-sm text-slate-600">{text.desc}</p>
         </div>
-        <Link href={returnTo} className="rounded-lg border border-slate-300 px-3 py-2 text-sm font-semibold text-slate-700 hover:bg-slate-50">{text.back}</Link>
+        <Button href={returnTo}>{text.back}</Button>
       </div>
       <QuoteForm
         clients={clients}

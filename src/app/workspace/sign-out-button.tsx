@@ -1,28 +1,28 @@
 "use client";
+import type { Locale } from "@/lib/locale";
+import { Button } from "antd";
 
 import { useClerk } from "@clerk/nextjs";
 import { useRouter } from "next/navigation";
 import { useState } from "react";
 import { createSupabaseBrowserClient } from "@/lib/supabase/client";
 
-export function WorkspaceSignOutButton({ label, provider = "clerk" }: { label: string; provider?: "clerk" | "supabase" }) {
-  return provider === "supabase" ? <SupabaseWorkspaceSignOutButton label={label} /> : <ClerkWorkspaceSignOutButton label={label} />;
+export function WorkspaceSignOutButton({ label, provider = "clerk", locale }: { label: string; provider?: "clerk" | "supabase"; locale?: Locale }) {
+  return provider === "supabase" ? <SupabaseWorkspaceSignOutButton label={label} locale={locale} /> : <ClerkWorkspaceSignOutButton label={label} />;
 }
 
 function ClerkWorkspaceSignOutButton({ label }: { label: string }) {
   const { signOut } = useClerk();
   return (
-    <button
-      type="button"
+    <Button htmlType="button"
       onClick={() => signOut({ redirectUrl: "/sign-in" })}
-      className="inline-flex min-h-11 items-center justify-center border border-slate-300 bg-white px-4 text-sm font-bold text-slate-900 transition hover:bg-slate-50"
     >
       {label}
-    </button>
+    </Button>
   );
 }
 
-function SupabaseWorkspaceSignOutButton({ label }: { label: string }) {
+function SupabaseWorkspaceSignOutButton({ label, locale }: { label: string; locale?: Locale }) {
   const router = useRouter();
   const [pending, setPending] = useState(false);
   const [error, setError] = useState(false);
@@ -47,16 +47,14 @@ function SupabaseWorkspaceSignOutButton({ label }: { label: string }) {
 
   return (
     <div className="grid gap-1">
-      <button
-        type="button"
+      <Button htmlType="button"
         onClick={() => void signOut()}
-        disabled={pending}
+        disabled={pending} loading={pending}
         aria-busy={pending}
-        className="inline-flex min-h-11 items-center justify-center border border-slate-300 bg-white px-4 text-sm font-bold text-slate-900 transition hover:bg-slate-50 disabled:cursor-wait disabled:opacity-60"
       >
-        {pending ? "退出中…" : label}
-      </button>
-      {error ? <p role="alert" className="text-xs font-semibold text-red-700">退出失败，请重试。</p> : null}
+        {pending ? (locale === "ja" ? "ログアウト中…" : "退出中…") : label}
+      </Button>
+      {error ? <p role="alert" className="text-xs font-semibold text-red-700">{locale === "ja" ? "ログアウトできませんでした。再度お試しください。" : "退出失败，请重试。"}</p> : null}
     </div>
   );
 }

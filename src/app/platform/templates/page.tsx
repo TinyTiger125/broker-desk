@@ -1,4 +1,4 @@
-import Link from "next/link";
+import { Alert, Button, Card, Tag } from "antd";
 import { getGuaranteePdfTemplateConfig } from "@/lib/friends-guarantee-pdf";
 import { guaranteeCompanyTemplates } from "@/lib/guarantee-application";
 import { resolveGuaranteeTemplateLayout } from "@/lib/guarantee-template-layout-runtime";
@@ -15,7 +15,7 @@ function copy(locale: Locale) {
         ? "在这里维护官方 PDF 表单、填写区域、项目对应关系和发布状态；工作区只使用已发布模板。"
         : locale === "ko"
           ? "공식 PDF 원본, 박스, 필드 바인딩, 릴리스 상태를 이곳에서 관리합니다. 테넌트 프로덕션은 게시된 템플릿만 사용합니다."
-          : "公式PDF原本・入力枠・フィールド紐付け・リリース状態をここで管理します。テナント本番利用は公開済みテンプレートのみを参照します。",
+          : "公式PDF原本、入力枠、項目の対応付け、公開状態を管理します。各ワークスペースでは公開済みのテンプレートのみ利用できます。",
     forbidden: locale === "zh" ? "需要平台管理员权限。" : locale === "ko" ? "플랫폼 관리자 권한이 필요합니다." : "プラットフォーム管理者権限が必要です。",
     template: locale === "zh" ? "模板" : locale === "ko" ? "템플릿" : "テンプレート",
     quality: locale === "zh" ? "质量" : locale === "ko" ? "품질" : "品質",
@@ -23,7 +23,7 @@ function copy(locale: Locale) {
     overlay: locale === "zh" ? "填写区域" : locale === "ko" ? "박스/오버레이" : "入力枠/オーバーレイ",
     actions: locale === "zh" ? "操作" : locale === "ko" ? "작업" : "操作",
     openFactory: locale === "zh" ? "调整模板" : locale === "ko" ? "보정 화면 열기" : "校正画面を開く",
-    ownerLabel: locale === "zh" ? "模板维护" : locale === "ko" ? "플랫폼 템플릿 공장" : "プラットフォームテンプレート工場",
+    ownerLabel: locale === "zh" ? "模板维护" : locale === "ko" ? "플랫폼 템플릿 공장" : "公式テンプレート管理",
     officialBase: locale === "zh" ? "官方表单" : locale === "ko" ? "공식 원본" : "公式原本",
     coordinateSetup: locale === "zh" ? "填写位置" : locale === "ko" ? "좌표 설정" : "座標設定",
     fieldCount: locale === "zh" ? "输入框" : locale === "ko" ? "입력칸" : "入力枠",
@@ -31,14 +31,14 @@ function copy(locale: Locale) {
     removedCount: locale === "zh" ? "删除" : locale === "ko" ? "삭제" : "削除",
     baseVersion: locale === "zh" ? "模板版本" : locale === "ko" ? "원본 기록" : "原本記録",
     publication: locale === "zh" ? "发布版本" : locale === "ko" ? "게시 버전" : "公開版",
-    developmentOnly: locale === "zh" ? "开发用本地底稿" : locale === "ko" ? "개발용 로컬 원본" : "開発用ローカル底版",
+    developmentOnly: locale === "zh" ? "开发用本地底稿" : locale === "ko" ? "개발용 로컬 원본" : "ローカル確認用の原本",
   };
 }
 
 function qualityTone(status: string) {
-  if (status === "verified") return "bg-emerald-100 text-emerald-800";
-  if (status === "source_quality_blocked") return "bg-rose-100 text-rose-800";
-  return "bg-amber-100 text-amber-800";
+  if (status === "verified") return "green";
+  if (status === "source_quality_blocked") return "red";
+  return "gold";
 }
 
 export default async function PlatformTemplatesPage() {
@@ -51,10 +51,9 @@ export default async function PlatformTemplatesPage() {
   } catch (error) {
     if (error instanceof PlatformSessionError) {
       return (
-        <div className="mx-auto max-w-3xl rounded-lg border border-rose-200 bg-rose-50 p-6 text-rose-900">
-          <h1 className="text-xl font-bold">{ui.title}</h1>
-          <p className="mt-2 text-sm">{ui.forbidden}</p>
-        </div>
+        <Card className="mx-auto max-w-3xl">
+          <Alert type="error" showIcon title={ui.title} description={ui.forbidden} />
+        </Card>
       );
     }
     throw error;
@@ -97,7 +96,7 @@ export default async function PlatformTemplatesPage() {
                 <p className="truncate text-sm font-bold text-slate-900">{template.companyDisplayName} / {template.templateDisplayName}</p>
                 <p className="truncate text-xs text-slate-500">{ui.officialBase}</p>
               </div>
-              <span className={`w-fit rounded-full px-2 py-1 text-xs font-bold ${qualityTone(template.qualityStatus)}`}>{template.qualityStatus}</span>
+              <Tag color={qualityTone(template.qualityStatus)}>{template.qualityStatus}</Tag>
               <div className="min-w-0 text-xs text-slate-600">
                 <p className="truncate">{template.sourcePdfFileName}</p>
                 <p className="truncate text-slate-400">{ui.coordinateSetup}</p>
@@ -110,12 +109,7 @@ export default async function PlatformTemplatesPage() {
                   {layout.source === "published" ? `${ui.publication} v${layout.versionNumber}` : ui.developmentOnly}
                 </p>
               </div>
-              <Link
-                href={`/platform/templates/${template.id}`}
-                className="rounded-md border border-slate-300 px-3 py-2 text-center text-xs font-bold text-slate-700 hover:bg-slate-50"
-              >
-                {ui.openFactory}
-              </Link>
+              <Button href={`/platform/templates/${template.id}`}>{ui.openFactory}</Button>
             </div>
           ))}
         </div>

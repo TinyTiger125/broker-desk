@@ -202,14 +202,40 @@ function analyzeAppNavMountsSource(source, path) {
   const tree = parse(source, path);
   const fn = directFunction(tree, "AppNav");
   const liveReturn = assertFinalReturn(fn, "AppNav");
-  const languageCallers = jsxComponentOpenings(liveReturn, tree, "LanguageSwitcher");
-  const actorCallers = jsxComponentOpenings(liveReturn, tree, "ActorSwitcher");
-  assert.equal(languageCallers.length, 2, "AppNav must retain one live LanguageSwitcher mount per responsive branch");
-  assert.equal(actorCallers.length, 2, "AppNav must retain one live ActorSwitcher mount per responsive branch");
-  for (const [index, caller] of languageCallers.entries()) {
+  const mobileLanguageCallers = jsxComponentOpenings(liveReturn, tree, "LanguageSwitcher");
+  const mobileActorCallers = jsxComponentOpenings(liveReturn, tree, "ActorSwitcher");
+  const settingsDeclaration = fn.body.statements
+    .filter(ts.isVariableStatement)
+    .flatMap((statement) => [...statement.declarationList.declarations])
+    .find((declaration) => ts.isIdentifier(declaration.name) && declaration.name.text === "desktopSettings");
+  const desktopSettings = settingsDeclaration?.initializer ? unwrap(settingsDeclaration.initializer) : null;
+  if (desktopSettings) {
+    const settingsMounts = visit(liveReturn, (node) => ts.isJsxAttribute(node)
+      && node.name.text === "settings"
+      && ts.isJsxExpression(node.initializer)
+      && node.initializer.expression
+      && unwrap(node.initializer.expression).getText(tree) === "desktopSettings");
+    assert.equal(settingsMounts.length, 1, "AppNav must mount desktopSettings through the native desktop shell");
+    const desktopLanguageCallers = jsxComponentOpenings(desktopSettings, tree, "LanguageSwitcher");
+    const desktopActorCallers = jsxComponentOpenings(desktopSettings, tree, "ActorSwitcher");
+    assert.equal(mobileLanguageCallers.length, 1, "AppNav must retain one live mobile LanguageSwitcher mount");
+    assert.equal(desktopLanguageCallers.length, 1, "AppNav must retain one live desktop LanguageSwitcher mount");
+    assert.equal(mobileActorCallers.length, 1, "AppNav must retain one live mobile ActorSwitcher mount");
+    assert.equal(desktopActorCallers.length, 1, "AppNav must retain one live desktop ActorSwitcher mount");
+    assertReachable(mobileLanguageCallers[0], liveReturn, "AppNav mobile LanguageSwitcher mount");
+    assertReachable(mobileActorCallers[0], liveReturn, "AppNav mobile ActorSwitcher mount");
+    assertActorAvailabilityBranch(mobileActorCallers[0], liveReturn, tree, "AppNav mobile ActorSwitcher mount");
+    assertReachable(desktopLanguageCallers[0], desktopSettings, "AppNav desktop LanguageSwitcher mount");
+    assertReachable(desktopActorCallers[0], desktopSettings, "AppNav desktop ActorSwitcher mount");
+    assertActorAvailabilityBranch(desktopActorCallers[0], desktopSettings, tree, "AppNav desktop ActorSwitcher mount");
+    return;
+  }
+  assert.equal(mobileLanguageCallers.length, 2, "AppNav must retain one live LanguageSwitcher mount per responsive branch");
+  assert.equal(mobileActorCallers.length, 2, "AppNav must retain one live ActorSwitcher mount per responsive branch");
+  for (const [index, caller] of mobileLanguageCallers.entries()) {
     assertReachable(caller, liveReturn, `AppNav LanguageSwitcher mount ${index + 1}`);
   }
-  for (const [index, caller] of actorCallers.entries()) {
+  for (const [index, caller] of mobileActorCallers.entries()) {
     assertReachable(caller, liveReturn, `AppNav ActorSwitcher mount ${index + 1}`);
     assertActorAvailabilityBranch(caller, liveReturn, tree, `AppNav ActorSwitcher mount ${index + 1}`);
   }

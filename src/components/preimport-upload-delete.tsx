@@ -7,7 +7,7 @@ import { Button } from "@/components/ui-foundation";
 
 const copy = {
   ja: {
-    title: "未取込の原本を削除", confirm: "原本と読取記録を削除することを確認しました。",
+    title: "未取込の原本を削除", confirm: "原本と読み取り記録を削除することを確認しました。",
     warning: "元に戻せません。物件登録を始めていない、このファイルだけを削除します。監査記録は残ります。",
     submit: "原本を削除", pending: "削除中…",
   },

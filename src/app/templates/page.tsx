@@ -1,5 +1,6 @@
 import Image from "next/image";
 import Link from "next/link";
+import { Alert, Button, Card, Col, Row, Statistic, Tag } from "antd";
 import { copyOfficialGuaranteeTemplateToCompanyAction, installGuaranteeTemplateForTenantAction } from "@/app/actions";
 import { listTenantGuaranteeTemplateInstalls } from "@/lib/data";
 import { guaranteeCompanyTemplates } from "@/lib/guarantee-application";
@@ -141,20 +142,14 @@ export default async function TemplatesPage({ searchParams }: TemplatesPageProps
           <h1 className="mt-1 text-3xl font-black tracking-tight text-slate-950">{copy.title}</h1>
           <p className="mt-2 max-w-2xl text-sm leading-6 text-slate-600">{copy.subtitle}</p>
         </div>
-        <div className="grid min-w-[17rem] grid-cols-2 divide-x divide-slate-200 border border-slate-200 bg-white">
-          <div className="p-3">
-            <p className="text-[11px] font-bold text-slate-500">{copy.installedCount}</p>
-            <p className="mt-1 text-2xl font-black text-slate-950">{installedTemplateEntries.length}</p>
-          </div>
-          <div className="p-3">
-            <p className="text-[11px] font-bold text-slate-500">{copy.officialCount}</p>
-            <p className="mt-1 text-2xl font-black text-slate-950">{templates.length}</p>
-          </div>
-        </div>
+        <Row gutter={[12, 12]} className="min-w-[17rem]">
+          <Col span={12}><Card size="small"><Statistic title={copy.installedCount} value={installedTemplateEntries.length} /></Card></Col>
+          <Col span={12}><Card size="small"><Statistic title={copy.officialCount} value={templates.length} /></Card></Col>
+        </Row>
       </header>
 
       {params?.flash === "template_installed" ? (
-        <p className="border border-emerald-200 bg-emerald-50 px-4 py-3 text-sm font-semibold text-emerald-900">{copy.installedMessage}</p>
+        <Alert type="success" showIcon title={copy.installedMessage} />
       ) : null}
 
       <section className="border border-slate-200 bg-white">
@@ -164,10 +159,7 @@ export default async function TemplatesPage({ searchParams }: TemplatesPageProps
             <p className="mt-1 text-sm text-slate-600">{copy.myTemplatesDesc}</p>
           </div>
           {installedTemplateEntries.length > 0 ? (
-            <Link href="/output-center?docGroup=application&doc=guarantee_application" className="inline-flex items-center justify-center gap-2 rounded border border-slate-950 bg-slate-950 px-4 py-2 text-sm font-black text-white hover:bg-slate-800">
-              <span aria-hidden="true" className="material-symbols-outlined text-[18px]">print</span>
-              {copy.useInOutput}
-            </Link>
+            <Button type="primary" href="/output-center?docGroup=application&doc=guarantee_application">{copy.useInOutput}</Button>
           ) : null}
         </div>
         {installedTemplateEntries.length === 0 ? (
@@ -183,7 +175,7 @@ export default async function TemplatesPage({ searchParams }: TemplatesPageProps
                       <p className="truncate text-sm font-black text-slate-950">{template.companyDisplayName}</p>
                       <p className="mt-1 text-xs font-semibold text-slate-500">{templateApplicationLabel(locale)}</p>
                     </div>
-                    <span className="shrink-0 rounded-full bg-emerald-100 px-2 py-0.5 text-[10px] font-black text-emerald-800">{copy.added}</span>
+                    <Tag color="green">{copy.added}</Tag>
                   </div>
                   <p className="mt-4 text-xs text-slate-500">{copy.sourceVersion} v{install?.sourceVersionNumber}</p>
                 </Link>
@@ -214,7 +206,7 @@ export default async function TemplatesPage({ searchParams }: TemplatesPageProps
                       <p className="truncate text-sm font-black text-slate-950">{template.companyDisplayName}</p>
                       <p className="mt-1 truncate text-xs font-semibold text-slate-500">{template.templateDisplayName}</p>
                     </div>
-                    {installed ? <span className="shrink-0 text-[10px] font-black text-emerald-700">{copy.added}</span> : null}
+                    {installed ? <Tag color="green">{copy.added}</Tag> : null}
                   </div>
                 </Link>
               );
@@ -239,18 +231,12 @@ export default async function TemplatesPage({ searchParams }: TemplatesPageProps
                     <TemplateCopyButton idleLabel={copy.copyForCompany} pendingLabel={copy.copyingForCompany} />
                   </form>
                 ) : null}
-                <Link href={`/output-center?docGroup=application&doc=guarantee_application&guaranteeTemplate=${encodeURIComponent(selectedTemplate.id)}`} className="inline-flex items-center justify-center gap-2 rounded bg-slate-950 px-4 py-2 text-sm font-black text-white hover:bg-slate-800">
-                  <span aria-hidden="true" className="material-symbols-outlined text-[18px]">print</span>
-                  {copy.useInOutput}
-                </Link>
+                <Button type="primary" href={`/output-center?docGroup=application&doc=guarantee_application&guaranteeTemplate=${encodeURIComponent(selectedTemplate.id)}`}>{copy.useInOutput}</Button>
               </div>
             ) : (
               <form action={installGuaranteeTemplateForTenantAction}>
                 <input type="hidden" name="templateId" value={selectedTemplate.id} />
-                <button className="inline-flex items-center justify-center gap-2 rounded bg-slate-950 px-4 py-2 text-sm font-black text-white hover:bg-slate-800">
-                  <span aria-hidden="true" className="material-symbols-outlined text-[18px]">add</span>
-                  {copy.add}
-                </button>
+                <Button type="primary" htmlType="submit">{copy.add}</Button>
               </form>
             )}
           </div>

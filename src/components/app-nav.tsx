@@ -1,11 +1,13 @@
+import { PropertyNativeShell } from "@/components/property-native-shell";
 import Link from "next/link";
 import { AccountSignOutButton } from "@/components/account-sign-out-button";
 import { ActorSwitcher } from "@/components/actor-switcher";
-import { AppRouteTitle } from "@/components/app-route-title";
 import { ClerkAccountLabel } from "@/components/clerk-account-label";
+import { PropertyDesktopHeaderActions } from "@/components/property-desktop-header-actions";
 import { HeaderPopover } from "@/components/header-popover";
 import { LanguageSwitcher } from "@/components/language-switcher";
 import { MainNavLinks } from "@/components/main-nav-links";
+import { RecentViewedMenu } from "@/components/recent-viewed-menu";
 import { UiIcon } from "@/components/ui-icon";
 import { isActorSwitchingEnabled } from "@/lib/actor";
 import {
@@ -103,6 +105,22 @@ export async function AppNav() {
   // second remote database round trip on every protected navigation.
   const currentActor = tenantSession?.user ?? null;
   const currentCapability = tenantSession ? getTenantCapability(tenantSession.membership) : null;
+  // Only opaque tenant/account capability identifiers cross into the client
+  // shell.  Do not persist names, auth subjects, field values, or drafts.
+  const recentScopeKey = tenantSession
+    ? [
+        tenantSession.tenant.id,
+        tenantSession.user.id,
+        tenantSession.membership.capability ?? "",
+        tenantSession.membership.status,
+      ].join(":")
+    : "anonymous";
+  const canCreateProperty = Boolean(
+    tenantSession &&
+      tenantSession.membership.status === "active" &&
+      currentCapability &&
+      capabilityHasTenantPermission(currentCapability, "record.update"),
+  );
   const canManageMembers = Boolean(currentCapability && capabilityHasTenantPermission(currentCapability, "member.invite"));
   const canManageOutputTemplates = Boolean(
     currentCapability &&
@@ -129,9 +147,49 @@ export async function AppNav() {
     ? <ClerkAccountLabel fallback="-" />
     : currentActor?.name ?? "-";
   const actorOptions = users.map((item) => ({ id: item.id, name: localizeDemoText(locale, item.name) ?? item.name }));
+  const desktopSettings = (<HeaderPopover
+            title={menuCopy.accountWorkspace}
+            panelClassName="app-header-menu-panel right-0 w-[min(24rem,calc(100vw-1rem))] p-3"
+            trigger={
+              <>
+              <UiIcon name="settings" className="text-[20px]" />
+              <span className="sr-only">{menuCopy.accountWorkspace}</span>
+              </>
+            }
+          >
+              <p className="px-2 pb-2 text-xs font-bold text-slate-900">{menuCopy.accountWorkspace}</p>
+              <p className="px-2 text-[11px] font-bold text-slate-500">{menuCopy.currentAccount}</p>
+              <p className="mt-1 truncate text-sm font-bold text-slate-900">{currentAccountLabel}</p>
+              <div className="mt-3 grid gap-2 [&_label]:min-w-0 [&_select]:min-w-0">
+                {actorSwitchingAvailable ? (
+                  <ActorSwitcher currentActorId={currentActor?.id} options={actorOptions} label={actorLabel} />
+                ) : null}
+                <LanguageSwitcher
+                  locale={locale}
+                  label={t(locale, "locale.label")}
+                  labels={{
+                    ja: t(locale, "locale.ja"),
+                    zh: t(locale, "locale.zh"),
+                    ko: t(locale, "locale.ko"),
+                  }}
+                />
+                {externalAuthEnabled ? <AccountSignOutButton provider={authProvider} label={menuCopy.signOut} /> : null}
+              </div>
+              <div className="mt-3 border-t border-slate-200 pt-3">
+                <p className="px-2 pb-1 text-xs font-bold text-slate-900">{menuCopy.workspace}</p>
+                <p className="px-2 pb-2 text-xs text-slate-500">{menuCopy.workspaceHint}</p>
+                <MainNavLinks links={adminLinks} orientation="column" />
+                {platformLinks.length > 0 ? (
+                  <div data-platform-admin-group className="mt-2 border-t border-slate-200 pt-2">
+                    <p className="px-2 pb-1 text-xs font-bold text-slate-900">{menuCopy.platform}</p>
+                    <MainNavLinks links={platformLinks} orientation="column" />
+                  </div>
+                ) : null}
+              </div>
+          </HeaderPopover>);
   return (
     <>
-      <input id="app-nav-collapsed" type="checkbox" className="app-nav-collapse-toggle sr-only" aria-hidden="true" />
+
 
       <header data-app-shell-top-occluder className="app-mobile-header sticky top-0 z-40 border-b border-slate-200 bg-white/98 lg:hidden">
         <div className="mx-auto max-w-7xl px-4 py-3 sm:px-6">
@@ -187,86 +245,7 @@ export async function AppNav() {
         </div>
       </header>
 
-      <aside className="app-desktop-sidebar fixed inset-y-0 left-0 z-40 hidden border-r bg-[#172033] p-4 text-white lg:flex lg:flex-col">
-        <div className="flex items-center justify-between gap-2">
-          <Link href="/" className="app-nav-brand flex min-w-0 items-center gap-3 rounded-md px-2 py-1 text-xl font-black tracking-tight text-white">
-            <span aria-hidden="true" className="app-nav-mark flex h-9 w-9 shrink-0 items-center justify-center rounded-md border border-slate-700 bg-slate-900 text-[13px] font-black tracking-tight">
-              BD
-            </span>
-            <span className="app-nav-expanded-only truncate">{appTitle}</span>
-          </Link>
-          <label
-            htmlFor="app-nav-collapsed"
-            className="flex h-9 w-9 shrink-0 cursor-pointer items-center justify-center rounded-md border border-slate-700 bg-slate-900 text-slate-300 transition hover:border-slate-500 hover:text-white"
-            title={locale === "zh" ? "收起/展开侧栏" : locale === "ko" ? "사이드바 접기/펼치기" : "サイドバーを開閉"}
-          >
-            <UiIcon name="keyboard_double_arrow_left" className="app-nav-expanded-only text-[18px]" />
-            <UiIcon name="keyboard_double_arrow_right" className="app-nav-collapsed-only text-[18px]" />
-            <span className="sr-only">{locale === "zh" ? "收起或展开侧栏" : locale === "ko" ? "사이드바 접기 또는 펼치기" : "サイドバーを開閉"}</span>
-          </label>
-        </div>
-        <p className="app-nav-expanded-only whitespace-nowrap px-14 pt-0.5 text-[11px] font-semibold tracking-wide text-slate-400">{t(locale, "nav.tagline")}</p>
-
-        <div className="mt-5 flex-1 overflow-y-auto pr-1">
-          <MainNavLinks links={links} orientation="column" />
-          {platformLinks.length > 0 ? (
-            <div data-platform-admin-group className="mt-5 border-t border-slate-700 pt-4">
-              <p className="app-nav-expanded-only px-3 pb-2 text-[11px] font-bold uppercase tracking-[0.16em] text-slate-400">{menuCopy.platform}</p>
-              <MainNavLinks links={platformLinks} orientation="column" />
-            </div>
-          ) : null}
-        </div>
-      </aside>
-
-      <header data-app-shell-top-occluder className="app-desktop-header fixed right-0 top-0 z-40 hidden h-16 items-center justify-between border-b border-slate-300 bg-[#f3f4f6]/95 px-8 backdrop-blur lg:flex">
-        <div className="flex items-center gap-3 text-sm font-bold text-slate-900">
-          <UiIcon name="task_alt" className="text-[18px] text-[#1960a3]" />
-          <AppRouteTitle locale={locale} />
-        </div>
-
-        <div className="ml-6 flex items-center gap-2">
-          <HeaderPopover
-            title={menuCopy.accountWorkspace}
-            panelClassName="app-header-menu-panel right-0 w-[min(24rem,calc(100vw-1rem))] p-3"
-            trigger={
-              <>
-              <UiIcon name="settings" className="text-[20px]" />
-              <span className="sr-only">{menuCopy.accountWorkspace}</span>
-              </>
-            }
-          >
-              <p className="px-2 pb-2 text-xs font-bold text-slate-900">{menuCopy.accountWorkspace}</p>
-              <p className="px-2 text-[11px] font-bold text-slate-500">{menuCopy.currentAccount}</p>
-              <p className="mt-1 truncate text-sm font-bold text-slate-900">{currentAccountLabel}</p>
-              <div className="mt-3 grid gap-2 [&_label]:min-w-0 [&_select]:min-w-0">
-                {actorSwitchingAvailable ? (
-                  <ActorSwitcher currentActorId={currentActor?.id} options={actorOptions} label={actorLabel} />
-                ) : null}
-                <LanguageSwitcher
-                  locale={locale}
-                  label={t(locale, "locale.label")}
-                  labels={{
-                    ja: t(locale, "locale.ja"),
-                    zh: t(locale, "locale.zh"),
-                    ko: t(locale, "locale.ko"),
-                  }}
-                />
-                {externalAuthEnabled ? <AccountSignOutButton provider={authProvider} label={menuCopy.signOut} /> : null}
-              </div>
-              <div className="mt-3 border-t border-slate-200 pt-3">
-                <p className="px-2 pb-1 text-xs font-bold text-slate-900">{menuCopy.workspace}</p>
-                <p className="px-2 pb-2 text-xs text-slate-500">{menuCopy.workspaceHint}</p>
-                <MainNavLinks links={adminLinks} orientation="column" />
-                {platformLinks.length > 0 ? (
-                  <div data-platform-admin-group className="mt-2 border-t border-slate-200 pt-2">
-                    <p className="px-2 pb-1 text-xs font-bold text-slate-900">{menuCopy.platform}</p>
-                    <MainNavLinks links={platformLinks} orientation="column" />
-                  </div>
-                ) : null}
-              </div>
-          </HeaderPopover>
-        </div>
-      </header>
+      <PropertyNativeShell settings={desktopSettings} title={appTitle} locale={locale} links={links} platformLinks={platformLinks} tools={<><RecentViewedMenu key={recentScopeKey} locale={locale} scopeKey={recentScopeKey}/><PropertyDesktopHeaderActions locale={locale} canCreate={canCreateProperty}/></>}/>
     </>
   );
 }

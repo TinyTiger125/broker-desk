@@ -1,0 +1,40 @@
+/* Presentation only: keep the original controls, names and form instances. */
+.editor [data-density-grid] {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 12px 24px;
+  max-width: none;
+}
+.editor [data-density-grid] > * { grid-column: auto; min-width: 0; }
+.editor [data-density-grid] > p { grid-column: 1 / -1; }
+.editor [data-density-field] {
+  display: grid;
+  grid-template-columns: minmax(112px, 180px) minmax(0, 1fr);
+  align-content: start;
+  align-items: start;
+  gap: 4px 12px;
+  min-width: 0;
+}
+.editor [data-density-field] > * { grid-column: 2; min-width: 0; margin-top: 0; }
+.editor [data-density-field] > label,
+.editor [data-density-field] > [data-density-label] { grid-column: 1; grid-row: 1; padding-top: 5px; }
+.editor [data-density-field] > div { max-width: none; width: 100%; }
+.editor [data-density-field] [data-testid="local-sample-field-review"] > div:first-child { flex: 1; width: 100%; max-width: none; }
+
+@container case-workspace (min-width: 1400px) {
+  .editor[data-case-density="auto"] [data-density-grid] { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 24px; }
+  .editor[data-case-density="auto"] [data-density-field] { display: flex; flex-direction: column; gap: 8px; }
+  .editor[data-case-density="auto"] [data-density-field] > label,
+  .editor[data-case-density="auto"] [data-density-field] > [data-density-label] { padding-top: 0; }
+}
+@container case-workspace (min-width: 701px) {
+  .editor[data-case-density="comfortable"] [data-density-grid] { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 24px; }
+  .editor[data-case-density="comfortable"] [data-density-field] { display: flex; flex-direction: column; gap: 8px; }
+  .editor[data-case-density="comfortable"] [data-density-field] > label,
+  .editor[data-case-density="comfortable"] [data-density-field] > [data-density-label] { padding-top: 0; }
+}
+@container case-workspace (max-width: 700px) {
+  .editor [data-density-field] { display: flex; flex-direction: column; gap: 8px; }
+  .editor [data-density-field] > label,
+  .editor [data-density-field] > [data-density-label] { padding-top: 0; }
+}

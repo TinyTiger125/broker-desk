@@ -78,13 +78,13 @@ export const CASE_WORKFLOW_TYPE_GROUPS = [
 
 const caseWorkflowTypeLabelByLocale: Record<Locale, Record<CaseWorkflowType, string>> = {
   ja: {
-    rental_new_application: "新規賃貸申込",
+    rental_new_application: "新規入居申込",
     rental_listing_ad: "賃貸募集広告",
     rental_lease_contract: "新規賃貸借契約",
     sale_listing_request: "売却依頼",
-    sale_purchase_offer: "売買買付",
+    sale_purchase_offer: "購入申込",
     sale_contract: "売買契約",
-    management_new_contract: "新規管理契約",
+    management_new_contract: "新規管理受託契約",
     management_periodic_report: "定期管理報告",
     management_ad_hoc_report: "臨時管理報告",
     general_estimate: "見積もり",
@@ -216,7 +216,7 @@ const purposeLabelByLocale: Record<Locale, Record<Purpose, string>> = {
     unspecified: "未定",
     sale_residential: "【売買】居住用",
     sale_investment: "【売買】投資用",
-    rent_residential: "【賃貸】住居",
+    rent_residential: "【賃貸】居住用",
     rent_tenant: "【賃貸】テナント",
     rent_monthly: "【賃貸】マンスリー",
     self_use: "居住用",
@@ -245,7 +245,7 @@ const purposeLabelByLocale: Record<Locale, Record<Purpose, string>> = {
 };
 
 const legacyPurposeContextByLocale: Record<Locale, string> = {
-  ja: "（旧値・売買/賃貸未分類）",
+  ja: "（旧分類・売買／賃貸の区分未設定）",
   zh: "（旧值・买卖/租赁未分类）",
   ko: "（기존 값·매매/임대 미분류）",
 };
@@ -274,7 +274,7 @@ const temperatureLabelByLocale: Record<Locale, Record<Temperature, string>> = {
 const budgetTypeLabelByLocale: Record<Locale, Record<BudgetType, string>> = {
   ja: {
     total_price: "【売買】購入総額",
-    monthly_payment: "【売買】月額ローン返済",
+    monthly_payment: "【売買】ローンの月々の返済額",
     monthly_rent: "【賃貸】月額家賃",
   },
   zh: {
@@ -293,7 +293,7 @@ const loanPreApprovalLabelByLocale: Record<Locale, Record<LoanPreApprovalStatus,
   ja: {
     not_applied: "未申込",
     screening: "審査中",
-    approved: "承認",
+    approved: "承認済み",
     rejected: "否決",
   },
   zh: {
@@ -336,7 +336,7 @@ const amlCheckStatusLabelByLocale: Record<Locale, Record<AmlCheckStatus, string>
     not_required: "対象外",
     pending: "確認待ち",
     verified: "確認済み",
-    reported: "疑わしい取引届出済み",
+    reported: "疑わしい取引の届出済み",
   },
   zh: {
     not_required: "不适用",
@@ -399,9 +399,9 @@ const quoteStatusLabelByLocale: Record<Locale, Record<QuoteStatus, string>> = {
 
 const clientSortOptionsByLocale: Record<Locale, ReadonlyArray<{ value: ClientListSortValue; label: string }>> = {
   ja: [
-    { value: "follow_up", label: "フォロー期日順" },
-    { value: "recent_contact", label: "最終連絡が新しい順" },
-    { value: "recent_created", label: "登録が新しい順" },
+    { value: "follow_up", label: "次回対応予定日順" },
+    { value: "recent_contact", label: "最終連絡日が新しい順" },
+    { value: "recent_created", label: "登録日が新しい順" },
   ],
   zh: [
     { value: "follow_up", label: "按跟进到期" },

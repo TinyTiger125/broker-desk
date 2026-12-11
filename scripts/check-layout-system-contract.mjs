@@ -16,6 +16,7 @@ const loadingPath = "src/app/cases/new/loading.tsx";
 const notFoundPath = "src/app/not-found.tsx";
 const clientFormPath = "src/components/client-form.tsx";
 const propertyFormPath = "src/components/property-responsive-form.tsx";
+const entryControlsPath = "src/components/entry-controls.tsx";
 const submissionLockPath = "src/components/form-submission-lock.ts";
 const focusDialogGuardsPath = "src/components/focus-dialog-guards.ts";
 const organizePagePath = "src/app/organize-center/page.tsx";
@@ -25,7 +26,7 @@ const propertiesLoadingPath = "src/app/properties/loading.tsx";
 const partiesPagePath = "src/app/parties/page.tsx";
 const partiesLoadingPath = "src/app/parties/loading.tsx";
 
-const [layout, layoutCss, casePage, caseOverview, caseDraft, loading, notFound, clientForm, propertyForm, submissionLock, focusDialogGuards, organizePage, organizeBrowser, propertiesPage, propertiesLoading, partiesPage, partiesLoading] = await Promise.all([
+const [layout, layoutCss, casePage, caseOverview, caseDraft, loading, notFound, clientForm, propertyForm, entryControls, submissionLock, focusDialogGuards, organizePage, organizeBrowser, propertiesPage, propertiesLoading, partiesPage, partiesLoading] = await Promise.all([
   readFile(layoutPath, "utf8"),
   readFile(layoutCssPath, "utf8"),
   readFile(casePagePath, "utf8"),
@@ -35,6 +36,7 @@ const [layout, layoutCss, casePage, caseOverview, caseDraft, loading, notFound, 
   readFile(notFoundPath, "utf8"),
   readFile(clientFormPath, "utf8"),
   readFile(propertyFormPath, "utf8"),
+  readFile(entryControlsPath, "utf8"),
   readFile(submissionLockPath, "utf8"),
   readFile(focusDialogGuardsPath, "utf8"),
   readFile(organizePagePath, "utf8"),
@@ -91,6 +93,27 @@ function directInitializer(block, name) {
     }
   }
   assert.fail(`${name} must be declared directly in its authoritative function`);
+}
+
+function assertOrganizePageComposition(source) {
+  const sf = parseTsx(organizePagePath, source);
+  assert.equal(sf.parseDiagnostics.length, 0, "organize-center page must parse");
+  const fn = directFunction(sf, "OrganizeCenterPage");
+  const frameOpenings = walkTsx(fn.body, (node) => ts.isJsxOpeningElement(node) && node.tagName.getText(sf) === "PageFrame");
+  assert.equal(frameOpenings.length, 1, "organize-center must render one live PageFrame");
+  const frame = frameOpenings[0];
+  const frameReturn = (() => {
+    for (let current = frame; current; current = current.parent) {
+      if (ts.isReturnStatement(current)) return current;
+    }
+    return null;
+  })();
+  assert(frameReturn?.expression && frameReturn.expression.pos <= frame.pos && frame.pos < frameReturn.expression.end, "organize-center PageFrame must be mounted in the live page return");
+  assert.equal(fn.body.statements.at(-1), frameReturn, "organize-center PageFrame must remain in the final page return");
+  const className = jsxAttribute(frame, "className");
+  const classText = className?.initializer?.getText(sf) ?? "";
+  assert(classText.includes("bd-page"), "organize-center PageFrame must retain the bd-page token");
+  assert(classText.includes("bd-organize-page"), "organize-center PageFrame must retain the bd-organize-page token");
 }
 
 function evaluatePageHeaderPresence(source) {
@@ -302,7 +325,7 @@ requireText(caseOverview, "state={null}", "CaseOverview archival view omits the 
 requireText(caseOverview, "{associationPanel}", "CaseOverview association panel child");
 if (caseOverview.includes("navigation={")) failures.push("CaseOverview: navigation must be assembled in children after associationPanel");
 const caseOverviewNavPosition = caseOverview.indexOf("<nav data-case-anchor-nav");
-const caseOverviewFieldsPosition = caseOverview.indexOf("<main className={`${layoutStyles.overviewReadable} space-y-3`} data-case-overview-density=\"dense\">");
+const caseOverviewFieldsPosition = caseOverview.indexOf("<main className={`${quickStyles.overviewContent} space-y-3`} data-case-overview-density=\"auto\">");
 const caseOverviewOccluderPosition = caseOverview.indexOf("data-case-sticky-occluder");
 if (caseOverviewAssociationPosition < 0 || caseOverviewNavPosition < 0 || caseOverviewFieldsPosition < 0 || caseOverviewOccluderPosition < 0 || !(caseOverviewOccluderPosition < caseOverviewAssociationPosition && caseOverviewAssociationPosition < caseOverviewNavPosition && caseOverviewNavPosition < caseOverviewFieldsPosition)) {
   failures.push("CaseOverview: children order must be associationPanel, section navigation, then fields");
@@ -316,7 +339,10 @@ requireText(caseOverview, 'new ResizeObserver(syncScrollMargin)', "CaseOverview 
 if (caseOverview.includes("bg-white/95")) failures.push("CaseOverview: sticky summary and chapter surfaces must be opaque at the scroll boundary");
 const readOnlyBranchStart = casePage.indexOf("if (!canWriteCase)");
 const overviewBranchStart = casePage.indexOf("if (activeView === \"overview\")");
-const quickBranchStart = casePage.indexOf("return (\n    <div className=\"flex min-w-0 flex-col gap-6\">");
+const quickBranchStart = casePage.indexOf("return (\n    <CaseDensityWorkspace className=\"flex min-w-0 flex-col gap-6\">");
+if (!(readOnlyBranchStart >= 0 && overviewBranchStart > readOnlyBranchStart && quickBranchStart > overviewBranchStart)) {
+  failures.push("case detail page: permission, overview and quick density branches must remain separately identifiable and ordered");
+}
 const readOnlyBranch = casePage.slice(readOnlyBranchStart, overviewBranchStart);
 const overviewBranch = casePage.slice(overviewBranchStart, quickBranchStart);
 if (/^\s*\{associationPanel\}/m.test(readOnlyBranch) || /^\s*\{associationPanel\}/m.test(overviewBranch)) {
@@ -356,7 +382,8 @@ for (const fragment of [
 ]) {
   requireText(caseOverview, fragment, "CaseOverview output and return-context preservation");
 }
-requireText(caseOverview, "data-case-overview-density=\"dense\"", "CaseOverview dense field layout marker");
+requireText(caseOverview, "data-case-overview-density=\"auto\"", "CaseOverview automatic field layout marker");
+requireText(caseOverview, "<CaseDensityWorkspace", "CaseOverview shared density preference wrapper");
 
 const casesCompositionFragments = [
   "<PageFrame className=\"space-y-5\">",
@@ -414,7 +441,16 @@ requireText(caseDraft, "const draftPeopleCount", "current session draft summary"
 requireText(caseDraft, "text.guaranteeRequirementsMissing", "draft output eligibility summary");
 requireText(caseDraft, "text.draftPrimaryApplicant", "draft applicant summary");
 requireText(caseDraft, "text.draftPrimaryProperty", "draft property summary");
-for (const control of ["min-h-11", "text-base sm:text-sm", "scrollIntoView"]) requireText(caseDraft, control, "cases/new responsive interaction contract");
+for (const control of ["min-h-11", "scrollIntoView"]) requireText(caseDraft, control, "cases/new responsive interaction contract");
+if (caseDraft.includes("<EntryInput") || caseDraft.includes("<EntryArea")) {
+  requireText(caseDraft, "<EntryInput", "cases/new responsive interaction contract: Ant entry input mount");
+  requireText(caseDraft, "<EntryArea", "cases/new responsive interaction contract: Ant entry area mount");
+  requireText(entryControls, 'import { Button, Input } from "antd";', "cases/new responsive interaction contract: Ant entry control boundary");
+  requireText(entryControls, "return <Input", "cases/new responsive interaction contract: Ant input delegation");
+  requireText(entryControls, "return <Input.TextArea", "cases/new responsive interaction contract: Ant textarea delegation");
+} else {
+  requireText(caseDraft, "text-base sm:text-sm", "cases/new responsive interaction contract");
+}
 if (/owner_write|company_read|private/i.test(caseDraft)) failures.push("cases/new: internal permission terminology is present");
 requireText(caseDraft, "input:not([type='hidden'])", "dialog visible focus order");
 if ((caseDraft.match(/footer=\{drawerView === \"create\"/g) ?? []).length < 2) {
@@ -472,7 +508,18 @@ requireText(layoutCss, "var(--bd-overlay-scrim)", "semantic dialog overlay token
 requireText(layoutCss, "var(--bd-surface-overlay)", "semantic action bar surface token");
 requireText(layoutCss, "@media (prefers-reduced-motion: no-preference)", "loading reduced motion boundary");
 
-for (const fragment of ["<PageFrame className=\"bd-page bd-organize-page", "<PageHeader className=\"bd-page-header\"", "tone=\"loading\"", "tone=\"error\"", "tone=\"permission\""]) {
+assertOrganizePageComposition(organizePage);
+assert.throws(
+  () => assertOrganizePageComposition(organizePage.replaceAll("PageFrame", "RemovedFrame")),
+  /one live PageFrame/,
+  "organize-center must reject removing its PageFrame",
+);
+assert.throws(
+  () => assertOrganizePageComposition(organizePage.replace("bd-organize-page", "bd-organize-root")),
+  /bd-organize-page token/,
+  "organize-center must reject losing its page token",
+);
+for (const fragment of ["<PageHeader className=\"bd-page-header\"", "tone=\"loading\"", "tone=\"error\"", "tone=\"permission\""]) {
   requireText(organizePage, fragment, "organize-center composition");
 }
 requireText(organizeBrowser, "<ListReportShell", "organize-center list-report composition");
@@ -526,7 +573,7 @@ for (const copy of [
 }
 requireText(organizeBrowser, "const hasKeyword = query.trim().length > 0;", "organize-center keyword-empty condition");
 requireText(organizeBrowser, "description={hasKeyword ? copy.clearKeywordHint : undefined}", "organize-center conditional keyword hint");
-requireText(organizeBrowser, "action={hasKeyword ? <Link", "organize-center conditional clear action");
+requireText(organizeBrowser, 'action={hasKeyword ? <AntButton href={buildListHref(selectedType, "", lifecycleFilter, 1, returnTo)}>{copy.clearFilters}</AntButton> : undefined}', "organize-center conditional Ant clear action must clear only keyword and retain type, lifecycle and return context");
 requireText(organizePage, "function OrganizeCenterLoading({ copy, params }", "organize-center loading params");
 requireText(organizePage, "<ListReportShell", "organize-center loading list-report shell");
 requireText(organizePage, "const selectedType = isObjectType(params.type) ? params.type : \"all\";", "organize-center loading selected type");

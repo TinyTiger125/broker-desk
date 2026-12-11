@@ -1,4 +1,6 @@
 "use client";
+import { NativeFormSelect } from "@/components/native-form-select";
+import { Button, Card, Input, Radio } from "antd";
 
 import { useMemo, useState, type ChangeEvent } from "react";
 import { formatCurrency } from "@/lib/format";
@@ -163,8 +165,7 @@ export function QuoteForm({ clients, properties, action, defaultClientId, return
   return (
     <form action={action} className="grid min-w-0 gap-4 2xl:grid-cols-[minmax(0,1.2fr)_minmax(0,1fr)]">
       {returnTo ? <input type="hidden" name="returnTo" value={returnTo} /> : null}
-      <section className="space-y-3 rounded-2xl border border-slate-200 bg-white p-5 shadow-sm">
-        <h2 className="text-lg font-semibold text-slate-900">{text.inputTitle}</h2>
+      <Card title={<h2 className="bd-card-heading">{text.inputTitle}</h2>}><div className="space-y-3">
         <div className="grid gap-3 md:grid-cols-2">
           <label className="text-sm">
             {text.client}
@@ -179,18 +180,18 @@ export function QuoteForm({ clients, properties, action, defaultClientId, return
           </label>
           <label className="text-sm">
             {text.quoteTitle}
-            <input name="quoteTitle" className={numberInputClass} placeholder={text.quoteTitlePlaceholder} required />
+            <Input name="quoteTitle" placeholder={text.quoteTitlePlaceholder} required />
           </label>
         </div>
 
         <div className="grid gap-3 md:grid-cols-2">
           <label className="text-sm">
             {text.property}
-            <select
-              name="propertyId"
-              className={numberInputClass}
-              onChange={(event) => {
-                const found = properties.find((item) => item.id === event.currentTarget.value);
+            <NativeFormSelect
+              name="propertyId" aria-label={text.property} size="middle"
+              className="w-full"
+              onValueChange={(propertyId) => {
+                const found = properties.find((item) => item.id === propertyId);
                 if (!found) return;
                 setDraft((prev) => ({
                   ...prev,
@@ -199,21 +200,14 @@ export function QuoteForm({ clients, properties, action, defaultClientId, return
                   repairFee: found.repairFee ?? 0,
                 }));
               }}
-            >
-              <option value="">{text.noProperty}</option>
-              {properties.map((property) => (
-                <option key={property.id} value={property.id}>
-                  {property.name}
-                </option>
-              ))}
-            </select>
+              options={[{value:"",label:text.noProperty}, ...properties.map(p=>({value:p.id,label:p.name}))]}
+            />
           </label>
           <label className="text-sm">
             {text.listingPrice}
-            <input
+            <Input
               name="listingPrice"
               type="number"
-              className={numberInputClass}
               value={draft.listingPrice}
               onChange={handleNumberChange("listingPrice")}
             />
@@ -223,30 +217,27 @@ export function QuoteForm({ clients, properties, action, defaultClientId, return
         <div className="grid gap-3 md:grid-cols-3">
           <label className="text-sm">
             {text.brokerageFee}
-            <input
+            <Input
               name="brokerageFee"
               type="number"
-              className={numberInputClass}
               value={draft.brokerageFee}
               onChange={handleNumberChange("brokerageFee")}
             />
           </label>
           <label className="text-sm">
             {text.taxFee}
-            <input
+            <Input
               name="taxFee"
               type="number"
-              className={numberInputClass}
               value={draft.taxFee}
               onChange={handleNumberChange("taxFee")}
             />
           </label>
           <label className="text-sm">
             {text.otherFee}
-            <input
+            <Input
               name="otherFee"
               type="number"
-              className={numberInputClass}
               value={draft.otherFee}
               onChange={handleNumberChange("otherFee")}
             />
@@ -256,30 +247,27 @@ export function QuoteForm({ clients, properties, action, defaultClientId, return
         <div className="grid gap-3 md:grid-cols-3">
           <label className="text-sm">
             {text.managementFee}
-            <input
+            <Input
               name="managementFee"
               type="number"
-              className={numberInputClass}
               value={draft.managementFee}
               onChange={handleNumberChange("managementFee")}
             />
           </label>
           <label className="text-sm">
             {text.repairFee}
-            <input
+            <Input
               name="repairFee"
               type="number"
-              className={numberInputClass}
               value={draft.repairFee}
               onChange={handleNumberChange("repairFee")}
             />
           </label>
           <label className="text-sm">
             {text.downPayment}
-            <input
+            <Input
               name="downPayment"
               type="number"
-              className={numberInputClass}
               value={draft.downPayment}
               onChange={handleNumberChange("downPayment")}
             />
@@ -289,21 +277,19 @@ export function QuoteForm({ clients, properties, action, defaultClientId, return
         <div className="grid gap-3 md:grid-cols-2">
           <label className="text-sm">
             {text.interestRate}
-            <input
+            <Input
               name="interestRate"
               type="number"
               step="0.01"
-              className={numberInputClass}
               value={draft.interestRate}
               onChange={handleNumberChange("interestRate")}
             />
           </label>
           <label className="text-sm">
             {text.loanYears}
-            <input
+            <Input
               name="loanYears"
               type="number"
-              className={numberInputClass}
               value={draft.loanYears}
               onChange={handleNumberChange("loanYears")}
             />
@@ -313,65 +299,54 @@ export function QuoteForm({ clients, properties, action, defaultClientId, return
         <div className="space-y-2 rounded-xl border border-slate-200 p-3">
           <p className="text-sm font-medium text-slate-900">{text.summaryTitle}</p>
           <div className="flex flex-wrap gap-2 text-sm">
-            <label className="inline-flex items-center gap-1">
-              <input
-                type="radio"
+            <Radio
                 name="summaryModeView"
                 checked={summaryMode === "short"}
                 onChange={() => setSummaryMode("short")}
-              />
-              {text.short}
-            </label>
-            <label className="inline-flex items-center gap-1">
-              <input
-                type="radio"
+              >{text.short}</Radio>
+            <Radio
                 name="summaryModeView"
                 checked={summaryMode === "formal"}
                 onChange={() => setSummaryMode("formal")}
-              />
-              {text.formal}
-            </label>
+              >{text.formal}</Radio>
           </div>
 
           <div className="space-y-2 rounded-lg bg-slate-50 p-3">
             <p className="text-xs text-slate-500">{text.short}</p>
             <p className="text-sm text-slate-800">{summaries.shortSummary}</p>
-            <button
-              type="button"
+            <Button
+              htmlType="button"
               onClick={async () => {
                 await navigator.clipboard.writeText(summaries.shortSummary);
               }}
-              className="rounded-lg border border-slate-300 px-3 py-1.5 text-xs text-slate-700 hover:bg-slate-100"
             >
               {text.copyShort}
-            </button>
+            </Button>
           </div>
 
           <div className="space-y-2 rounded-lg bg-slate-50 p-3">
             <p className="text-xs text-slate-500">{text.formal}</p>
             <p className="text-sm text-slate-800">{summaries.formalSummary}</p>
-            <button
-              type="button"
+            <Button
+              htmlType="button"
               onClick={async () => {
                 await navigator.clipboard.writeText(summaries.formalSummary);
               }}
-              className="rounded-lg border border-slate-300 px-3 py-1.5 text-xs text-slate-700 hover:bg-slate-100"
             >
               {text.copyFormal}
-            </button>
+            </Button>
           </div>
         </div>
 
-        <textarea name="agentNote" rows={3} placeholder={text.agentNote} className={numberInputClass} />
+        <Input.TextArea name="agentNote" rows={3} placeholder={text.agentNote} />
 
         <input type="hidden" name="summaryMode" value={summaryMode} />
         <input type="hidden" name="generatedShortSummary" value={summaries.shortSummary} />
         <input type="hidden" name="generatedFormalSummary" value={summaries.formalSummary} />
         <input type="hidden" name="summaryText" value={summaryMode === "formal" ? summaries.formalSummary : summaries.shortSummary} />
-      </section>
+      </div></Card>
 
-      <section className="space-y-3 rounded-2xl border border-slate-200 bg-white p-5 shadow-sm">
-        <h2 className="text-lg font-semibold text-slate-900">{text.resultTitle}</h2>
+      <Card title={<h2 className="bd-card-heading">{text.resultTitle}</h2>}><div className="space-y-3">
         <div className="space-y-2 rounded-xl bg-slate-50 p-4 text-sm text-slate-700">
           <p className="flex justify-between">
             <span>{text.totalInitialCost}</span>
@@ -401,21 +376,20 @@ export function QuoteForm({ clients, properties, action, defaultClientId, return
             ))}
           </ul>
         </div>
-        <button
-          type="button"
+        <Button
+          htmlType="button"
           onClick={async () => {
             const selectedText = summaryMode === "formal" ? summaries.formalSummary : summaries.shortSummary;
             await navigator.clipboard.writeText(selectedText);
           }}
-          className="w-full rounded-lg border border-slate-300 px-4 py-2 text-sm text-slate-700 hover:bg-slate-100"
         >
           {text.copySelected}
-        </button>
+        </Button>
 
-        <button type="submit" className="w-full rounded-lg bg-slate-900 px-4 py-3 text-sm font-medium text-white hover:bg-slate-700">
+        <Button type="primary" htmlType="submit">
           {text.save}
-        </button>
-      </section>
+        </Button>
+      </div></Card>
     </form>
   );
 }

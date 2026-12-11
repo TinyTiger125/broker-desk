@@ -1,3 +1,4 @@
+import { AntdRegistry } from "@ant-design/nextjs-registry";
 import type { Metadata } from "next";
 import { ClerkProvider } from "@clerk/nextjs";
 import { AppNav } from "@/components/app-nav";
@@ -6,6 +7,7 @@ import { ScrollMemory } from "@/components/scroll-memory";
 import { isClerkAuthEnabled } from "@/lib/auth-mode";
 import { t } from "@/lib/i18n";
 import { getLocale } from "@/lib/locale";
+import { AntDesignProvider } from "@/components/ant-design-provider";
 import "antd/dist/reset.css";
 import "./globals.css";
 
@@ -37,7 +39,7 @@ export default async function RootLayout({
   return (
     <html lang={locale} suppressHydrationWarning>
       <body suppressHydrationWarning className="antialiased">
-        {isClerkAuthEnabled() ? <ClerkProvider>{body}</ClerkProvider> : body}
+        <AntdRegistry><AntDesignProvider locale={locale}>{isClerkAuthEnabled() ? <ClerkProvider>{body}</ClerkProvider> : body}</AntDesignProvider></AntdRegistry>
       </body>
     </html>
   );

@@ -1,4 +1,5 @@
 "use client";
+import { Button, Input } from "antd";
 
 import Link from "next/link";
 import { useActionState, useEffect, useState } from "react";
@@ -57,14 +58,12 @@ export function CreateWorkspaceForm({
       <input type="hidden" name="idempotencyKey" value={requestId} readOnly />
       <label className="grid gap-2 text-sm font-bold text-slate-800">
         {nameLabel}
-        <input
-          name="name"
+        <Input name="name"
           required
           autoFocus
           value={name}
           onChange={(event) => setName(event.target.value)}
           disabled={pending}
-          className="min-h-11 rounded border border-slate-300 px-3 font-normal outline-none focus:border-blue-600 focus:ring-2 focus:ring-blue-200"
         />
       </label>
       {state.status === "error" ? (
@@ -73,13 +72,10 @@ export function CreateWorkspaceForm({
         </p>
       ) : null}
       <div className="mt-3 flex flex-wrap gap-3">
-        <button
-          type="submit"
-          disabled={pending}
-          className="min-h-11 bg-slate-950 px-4 text-sm font-bold text-white hover:bg-slate-800 disabled:cursor-not-allowed disabled:opacity-60"
+        <Button type="primary" htmlType="submit" loading={pending} disabled={pending}
         >
           {pending ? pendingLabel : submitLabel}
-        </button>
+        </Button>
         <Link
           href="/workspace"
           className="inline-flex min-h-11 items-center border border-slate-300 px-4 text-sm font-bold text-slate-900 hover:bg-slate-50"

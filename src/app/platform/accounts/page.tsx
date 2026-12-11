@@ -3,7 +3,9 @@ import {
   sendPlatformTenantMemberInvitationAction,
   updateTenantAccountLifecycleAction,
 } from "@/app/actions";
-import Link from "next/link";
+import { AntFormSelect } from "@/components/native-form-select";
+import { EntryInput, SubmitControl } from "@/components/entry-controls";
+import { Alert, Button, Card, Tag } from "antd";
 import { InvitationSubmitButton } from "@/components/invitation-submit-button";
 import { listPlatformTenantAccounts, type TenantAccountSummary, type TenantInvitationStatus, type TenantStatus } from "@/lib/data";
 import { getLocale, type Locale } from "@/lib/locale";
@@ -22,11 +24,11 @@ type PlatformAccountsPageProps = {
 const tenantStatuses: TenantStatus[] = ["trial", "active", "pending_activation", "suspended", "cancelled"];
 
 const statusLabels: Record<TenantStatus, Record<Locale, string>> = {
-  trial: { ja: "Trial", zh: "试用", ko: "체험" },
-  active: { ja: "Active", zh: "启用", ko: "활성" },
-  pending_activation: { ja: "Pending activation", zh: "待激活", ko: "활성화 대기" },
-  suspended: { ja: "Suspended", zh: "冻结", ko: "중지" },
-  cancelled: { ja: "Cancelled", zh: "取消", ko: "취소" },
+  trial: { ja: "試用中", zh: "试用", ko: "체험" },
+  active: { ja: "利用中", zh: "启用", ko: "활성" },
+  pending_activation: { ja: "利用開始待ち", zh: "待激活", ko: "활성화 대기" },
+  suspended: { ja: "利用停止中", zh: "冻结", ko: "중지" },
+  cancelled: { ja: "解約済み", zh: "取消", ko: "취소" },
 };
 
 const invitationLabels: Record<TenantInvitationStatus, Record<Locale, string>> = {
@@ -53,7 +55,7 @@ const PLATFORM_ACCOUNT_FLASH_COPY = {
   },
   invitation_sent: {
     tone: "success",
-    ja: "遠端認証サービスが招待作成を受け付けました。受信箱への到達は確認されていません。",
+    ja: "外部認証サービスが招待作成を受け付けました。受信箱への到達は確認されていません。",
     zh: "远端身份服务已受理邀请创建请求，尚未确认收件箱到达。",
     ko: "원격 인증 서비스가 초대 생성 요청을 접수했습니다. 받은편지함 도착은 확인되지 않았습니다.",
   },
@@ -65,7 +67,7 @@ const PLATFORM_ACCOUNT_FLASH_COPY = {
   },
   invitation_delivery_uncertain: {
     tone: "warning",
-    ja: "アカウントは作成済みです。遠端認証サービスが招待作成を受け付けた可能性がありますが、結果と受信箱への到達を確認できませんでした。むやみに再送せず、遠端認証サービスと既存アカウントの招待状態を先に確認してください。",
+    ja: "アカウントは作成済みです。外部認証サービスが招待作成を受け付けた可能性がありますが、結果と受信箱への到達を確認できませんでした。むやみに再送せず、外部認証サービスと既存アカウントの招待状態を先に確認してください。",
     zh: "账户已存在；远端身份服务可能已受理邀请创建，但结果和收件箱到达未能确认。请勿盲目重发，先核对远端身份服务与现有账户的邀请状态。",
     ko: "계정은 이미 존재합니다. 원격 인증 서비스가 초대 생성을 접수했을 수 있지만 결과와 받은편지함 도착을 확인하지 못했습니다. 무작정 다시 보내지 말고 원격 인증 서비스와 기존 계정의 초대 상태를 먼저 확인해 주세요.",
   },
@@ -90,13 +92,13 @@ const PLATFORM_ACCOUNT_FLASH_TONE_CLASSES = {
 } as const;
 
 const INVITATION_DELIVERY_RECOVERY_COPY = {
-  ja: "遠端認証サービスの状態を確認し、必要なら遠端招待を手動で取り消してからローカル記録を停止してください。",
+  ja: "外部認証サービスの状態を確認し、必要なら外部認証サービスの招待を手動で取り消してからローカル記録を停止してください。",
   zh: "请先核对远端身份服务；必要时手动撤销远端邀请，再停止本地记录。",
   ko: "먼저 원격 인증 서비스 상태를 확인하고 필요하면 원격 초대를 수동 취소한 뒤 로컬 기록을 중지하세요.",
 } as const;
 
 const INVITATION_DELIVERY_IN_PROGRESS_COPY = {
-  ja: "完了を待ってください。長時間変わらない場合は遠端認証サービスを確認し、ローカル記録を停止してください（遠端招待は自動取消されません）。",
+  ja: "完了を待ってください。長時間変わらない場合は外部認証サービスを確認し、ローカル記録を停止してください（外部認証サービスの招待は自動取消されません）。",
   zh: "请先等待完成；若长时间不变，请核对远端身份服务后停止本地记录（不会自动撤销远端邀请）。",
   ko: "완료될 때까지 기다리세요. 오래 변하지 않으면 원격 인증 서비스를 확인한 뒤 로컬 기록을 중지하세요(원격 초대는 자동 취소되지 않음).",
 } as const;
@@ -126,7 +128,7 @@ function copy(locale: Locale) {
           ? "여기에서 개인 중개인 또는 회사 조직 계정을 개설, 중지, 해지하고 구매 좌석 수를 관리합니다. 일반 사용자는 셀프 가입할 수 없습니다."
           : "ここで個人仲介担当者または会社組織のアカウントを開通・停止・解約し、購入席数を管理します。通常ユーザーのセルフサインアップは許可しません。",
     forbidden: locale === "zh" ? "需要平台管理员权限。" : locale === "ko" ? "플랫폼 관리자 권한이 필요합니다." : "プラットフォーム管理者権限が必要です。",
-    create: locale === "zh" ? "开通新账户" : locale === "ko" ? "새 계정 개설" : "新規アカウント開通",
+    create: locale === "zh" ? "开通新账户" : locale === "ko" ? "새 계정 개설" : "アカウントの新規作成",
     tenantName: locale === "zh" ? "账户/组织名" : locale === "ko" ? "계정/조직명" : "アカウント/組織名",
     slug: locale === "zh" ? "登录标识 slug，可空" : locale === "ko" ? "로그인 식별자 slug, 선택" : "識別 slug、任意",
     accountType: locale === "zh" ? "账户类型" : locale === "ko" ? "계정 유형" : "アカウント種別",
@@ -136,7 +138,7 @@ function copy(locale: Locale) {
     purchasedSeats: locale === "zh" ? "购买席位" : locale === "ko" ? "구매 좌석" : "購入席数",
     ownerName: locale === "zh" ? "初始负责人姓名" : locale === "ko" ? "초기 책임자 이름" : "初期オーナー氏名",
     ownerEmail: locale === "zh" ? "初始负责人邮箱" : locale === "ko" ? "초기 책임자 이메일" : "初期オーナーメール",
-    submitCreate: locale === "zh" ? "开通账户" : locale === "ko" ? "계정 개설" : "アカウント開通",
+    submitCreate: locale === "zh" ? "开通账户" : locale === "ko" ? "계정 개설" : "アカウントを作成",
     accounts: locale === "zh" ? "已售账户" : locale === "ko" ? "판매 계정" : "販売済みアカウント",
     seats: locale === "zh" ? "席位" : locale === "ko" ? "좌석" : "席数",
     used: locale === "zh" ? "已用" : locale === "ko" ? "사용" : "使用中",
@@ -151,15 +153,15 @@ function copy(locale: Locale) {
     unbound: locale === "zh" ? "未绑定" : locale === "ko" ? "미연동" : "外部ID未連携",
     sendInvite: locale === "zh" ? "发送邀请" : locale === "ko" ? "초대 보내기" : "招待送信",
     sendingInvite: locale === "zh" ? "发送中…" : locale === "ko" ? "전송 중…" : "送信中…",
-    update: locale === "zh" ? "保存生命周期" : locale === "ko" ? "라이프사이클 저장" : "ライフサイクル保存",
+    update: locale === "zh" ? "保存生命周期" : locale === "ko" ? "라이프사이클 저장" : "契約状態を保存",
   };
 }
 
 function statusTone(status: TenantServiceStatus) {
-  if (status === "active") return "bg-emerald-100 text-emerald-800";
-  if (status === "expiring" || status === "pending" || status === "suspended") return "bg-amber-100 text-amber-800";
-  if (status === "expired" || status === "cancelled") return "bg-rose-100 text-rose-800";
-  return "bg-slate-200 text-slate-700";
+  if (status === "active") return "green";
+  if (status === "expiring" || status === "pending" || status === "suspended") return "gold";
+  if (status === "expired" || status === "cancelled") return "red";
+  return "default";
 }
 
 function seatTone(account: TenantAccountSummary) {
@@ -169,11 +171,11 @@ function seatTone(account: TenantAccountSummary) {
 }
 
 function invitationTone(status: TenantInvitationStatus) {
-  if (status === "accepted") return "bg-emerald-100 text-emerald-800";
-  if (status === "pending") return "bg-sky-100 text-sky-800";
-  if (status === "failed" || status === "expired") return "bg-rose-100 text-rose-800";
-  if (status === "revoked") return "bg-slate-200 text-slate-700";
-  return "bg-amber-100 text-amber-800";
+  if (status === "accepted") return "green";
+  if (status === "pending") return "blue";
+  if (status === "failed" || status === "expired") return "red";
+  if (status === "revoked") return "default";
+  return "gold";
 }
 
 export default async function PlatformAccountsPage({ searchParams }: PlatformAccountsPageProps) {
@@ -189,10 +191,9 @@ export default async function PlatformAccountsPage({ searchParams }: PlatformAcc
   } catch (error) {
     if (error instanceof PlatformSessionError) {
       return (
-        <div className="mx-auto max-w-3xl rounded-lg border border-rose-200 bg-rose-50 p-6 text-rose-900">
-          <h1 className="text-xl font-bold">{ui.title}</h1>
-          <p className="mt-2 text-sm">{ui.forbidden}</p>
-        </div>
+        <Card className="mx-auto max-w-3xl">
+          <Alert type="error" showIcon title={ui.title} description={ui.forbidden} />
+        </Card>
       );
     }
     throw error;
@@ -208,51 +209,40 @@ export default async function PlatformAccountsPage({ searchParams }: PlatformAcc
           <h1 className="mt-1 text-3xl font-bold tracking-tight text-slate-900">{ui.title}</h1>
           <p className="mt-1 max-w-4xl text-sm text-slate-600">{ui.subtitle}</p>
         </div>
-        <Link href="/platform/closed-beta" className="rounded-lg border border-[#3158d8] px-4 py-2 text-sm font-bold text-[#173b9f] hover:bg-[#e7edff]">
-          {ui.closedBeta}
-        </Link>
+        <Button href="/platform/closed-beta">{ui.closedBeta}</Button>
       </header>
 
       {flashMessage ? (
-        <div role={flashMessage.tone === "error" ? "alert" : "status"} aria-live={flashMessage.tone === "error" ? "assertive" : "polite"} className={`rounded-lg border px-4 py-3 text-sm font-semibold ${flashMessage.className}`}>
-          {flashMessage.message}
-        </div>
+        <Alert
+          type={flashMessage.tone === "error" ? "error" : flashMessage.tone}
+          showIcon
+          role={flashMessage.tone === "error" ? "alert" : "status"}
+          aria-live={flashMessage.tone === "error" ? "assertive" : "polite"}
+          title={flashMessage.message}
+        />
       ) : null}
 
-      <section className="rounded-lg border border-slate-200 bg-white p-4">
-        <div className="mb-4">
-          <h2 className="text-base font-bold text-slate-900">{ui.create}</h2>
-        </div>
+      <Card title={ui.create}>
         <form action={createTenantAccountAction} className="grid gap-3 lg:grid-cols-6">
-          <input name="name" required placeholder={ui.tenantName} className="rounded-lg border border-slate-300 px-3 py-2 text-sm lg:col-span-2" />
-          <input name="slug" placeholder={ui.slug} className="rounded-lg border border-slate-300 px-3 py-2 text-sm" />
-          <select name="accountType" defaultValue="company" className="rounded-lg border border-slate-300 px-3 py-2 text-sm">
-            <option value="individual">{ui.individual}</option>
-            <option value="company">{ui.company}</option>
-          </select>
-          <select name="status" defaultValue="trial" className="rounded-lg border border-slate-300 px-3 py-2 text-sm">
-            {tenantStatuses.map((status) => (
-              <option key={status} value={status}>
-                {statusLabels[status][locale]}
-              </option>
-            ))}
-          </select>
-          <input
+          <EntryInput name="name" required placeholder={ui.tenantName} aria-label={ui.tenantName} />
+          <EntryInput name="slug" placeholder={ui.slug} aria-label={ui.slug} />
+          <AntFormSelect name="accountType" defaultValue="company" aria-label={ui.accountType} options={[{ value: "individual", label: ui.individual }, { value: "company", label: ui.company }]} />
+          <AntFormSelect name="status" defaultValue="trial" aria-label={ui.status} options={tenantStatuses.map((status) => ({ value: status, label: statusLabels[status][locale] }))} />
+          <EntryInput
             name="purchasedSeatCount"
             type="number"
             min={1}
             step={1}
             defaultValue={1}
             aria-label={ui.purchasedSeats}
-            className="rounded-lg border border-slate-300 px-3 py-2 text-sm"
           />
-          <input name="serviceStartAt" type="date" aria-label={ui.serviceStart} className="rounded-lg border border-slate-300 px-3 py-2 text-sm" />
-          <input name="serviceEndAt" type="date" aria-label={ui.serviceEnd} className="rounded-lg border border-slate-300 px-3 py-2 text-sm" />
-          <input name="ownerName" placeholder={ui.ownerName} className="rounded-lg border border-slate-300 px-3 py-2 text-sm lg:col-span-2" />
-          <input name="ownerEmail" required type="email" placeholder={ui.ownerEmail} className="rounded-lg border border-slate-300 px-3 py-2 text-sm lg:col-span-2" />
-          <button className="rounded-lg bg-slate-950 px-4 py-2 text-sm font-bold text-white lg:col-span-2">{ui.submitCreate}</button>
+          <EntryInput name="serviceStartAt" type="date" aria-label={ui.serviceStart} />
+          <EntryInput name="serviceEndAt" type="date" aria-label={ui.serviceEnd} />
+          <EntryInput name="ownerName" placeholder={ui.ownerName} aria-label={ui.ownerName} />
+          <EntryInput name="ownerEmail" required type="email" placeholder={ui.ownerEmail} aria-label={ui.ownerEmail} />
+          <SubmitControl type="submit" className="lg:col-span-2">{ui.submitCreate}</SubmitControl>
         </form>
-      </section>
+      </Card>
 
       <section className="rounded-lg border border-slate-200 bg-white">
         <div className="hidden grid-cols-[1.5fr_0.8fr_1fr_1fr_1.5fr] gap-3 border-b border-slate-200 bg-slate-50 px-4 py-3 text-xs font-black uppercase tracking-wider text-slate-500 lg:grid">
@@ -273,12 +263,12 @@ export default async function PlatformAccountsPage({ searchParams }: PlatformAcc
                     <div key={owner.id} className="min-w-0 rounded-md bg-slate-50 px-2 py-1">
                       <p className="truncate text-xs font-bold text-slate-700">{ui.owner}: {owner.user.email}</p>
                       <div className="mt-1 flex flex-wrap items-center gap-1">
-                        <span className={`rounded-full px-2 py-0.5 text-[11px] font-bold ${invitationTone(owner.invitationStatus)}`}>
+                        <Tag color={invitationTone(owner.invitationStatus)}>
                           {invitationLabels[owner.invitationStatus][locale]}
-                        </span>
-                        <span className={`rounded-full px-2 py-0.5 text-[11px] font-bold ${owner.isBoundToExternalAuth ? "bg-emerald-100 text-emerald-800" : "bg-slate-200 text-slate-700"}`}>
+                        </Tag>
+                        <Tag color={owner.isBoundToExternalAuth ? "green" : "default"}>
                           {owner.isBoundToExternalAuth ? ui.bound : ui.unbound}
-                        </span>
+                        </Tag>
                       </div>
                     </div>
                   ))}
@@ -290,9 +280,9 @@ export default async function PlatformAccountsPage({ searchParams }: PlatformAcc
               </span>
               <div className="lg:hidden text-xs font-semibold text-slate-500">{ui.status}</div>
               <div className="space-y-2">
-                <span className={`inline-flex w-fit rounded-full px-2 py-1 text-xs font-bold ${statusTone(deriveTenantServiceState(account).status)}`}>
+                <Tag color={statusTone(deriveTenantServiceState(account).status)}>
                   {getTenantServiceStatusLabel(deriveTenantServiceState(account).status, locale)}
-                </span>
+                </Tag>
                 <p className="text-xs leading-5 text-slate-500">{ui.serviceStart}: {account.serviceStartAt ?? "-"}<br />{ui.serviceEnd}: {account.serviceEndAt ?? "-"}<br />{ui.remaining}: {deriveTenantServiceState(account).remainingDays == null ? "-" : Math.max(0, deriveTenantServiceState(account).remainingDays!)}</p>
               </div>
               <div className="lg:hidden text-xs font-semibold text-slate-500">{ui.seats}</div>
@@ -306,34 +296,25 @@ export default async function PlatformAccountsPage({ searchParams }: PlatformAcc
                 <div className="lg:hidden text-xs font-semibold text-slate-500">{ui.update}</div>
                 <form action={updateTenantAccountLifecycleAction} className="grid gap-2 sm:grid-cols-2">
                   <input type="hidden" name="tenantId" value={account.id} />
-                  <select name="status" defaultValue={account.status} className="rounded-lg border border-slate-300 px-3 py-2 text-sm">
-                    {tenantStatuses.map((status) => (
-                      <option key={status} value={status}>
-                        {statusLabels[status][locale]}
-                      </option>
-                    ))}
-                  </select>
-                  <input
+                  <AntFormSelect name="status" defaultValue={account.status} aria-label={ui.status} options={tenantStatuses.map((status) => ({ value: status, label: statusLabels[status][locale] }))} />
+                  <EntryInput
                     name="purchasedSeatCount"
                     type="number"
                     min={1}
                     step={1}
                     defaultValue={account.purchasedSeatCount}
                     aria-label={ui.purchasedSeats}
-                    className="rounded-lg border border-slate-300 px-3 py-2 text-sm"
                   />
-                  <input name="serviceStartAt" type="date" defaultValue={account.serviceStartAt} aria-label={ui.serviceStart} className="rounded-lg border border-slate-300 px-3 py-2 text-sm" />
-                  <input name="serviceEndAt" type="date" defaultValue={account.serviceEndAt} aria-label={ui.serviceEnd} className="rounded-lg border border-slate-300 px-3 py-2 text-sm" />
-                  <button className="rounded-lg border border-slate-300 px-3 py-2 text-xs font-bold text-slate-700 hover:bg-slate-50">
-                    {ui.update}
-                  </button>
+                  <EntryInput name="serviceStartAt" type="date" defaultValue={account.serviceStartAt} aria-label={ui.serviceStart} />
+                  <EntryInput name="serviceEndAt" type="date" defaultValue={account.serviceEndAt} aria-label={ui.serviceEnd} />
+                  <SubmitControl type="submit">{ui.update}</SubmitControl>
                 </form>
                 {account.ownerMembers.map((owner) => (
                   <div key={owner.id} className="flex flex-col items-end gap-1">
                     <div className="flex items-center justify-end gap-2">
-                      <span className={`rounded-full px-2 py-1 text-[11px] font-bold ${owner.invitationDeliveryState === "unknown" ? "bg-amber-100 text-amber-900" : owner.invitationDeliveryState === "sending" ? "bg-blue-100 text-blue-800" : "bg-slate-100 text-slate-700"}`}>
+                      <Tag color={owner.invitationDeliveryState === "unknown" ? "gold" : owner.invitationDeliveryState === "sending" ? "blue" : "default"}>
                         {INVITATION_DELIVERY_STATE_LABELS[owner.invitationDeliveryState ?? "ready"][locale]}
-                      </span>
+                      </Tag>
                       {owner.invitationDeliveryState === "sending" || owner.invitationDeliveryState === "unknown" ? null : (
                         <form action={sendPlatformTenantMemberInvitationAction}>
                           <input type="hidden" name="tenantId" value={account.id} />

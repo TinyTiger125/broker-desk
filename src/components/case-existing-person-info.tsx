@@ -1,5 +1,6 @@
 "use client";
 
+import { Button } from "antd";
 import { useEffect, useMemo, useRef, useState } from "react";
 import type { Locale } from "@/lib/locale";
 import {
@@ -86,23 +87,22 @@ export function CaseExistingPersonInfo({ caseId, locale, candidates, currentValu
 
   return (
     <div ref={rootRef} className="relative shrink-0">
-      <button
-        type="button"
+      <Button
+        htmlType="button"
         aria-expanded={open}
         aria-controls="case-existing-person-info"
         disabled={candidates.length === 0 || disabled}
         onClick={() => setOpen((current) => !current)}
-        className="rounded-md border border-blue-200 bg-blue-50 px-2 py-1 text-xs font-black text-blue-800 hover:bg-blue-100 disabled:cursor-not-allowed disabled:opacity-50"
       >
         {text(locale, { ja: "既存情報を読み込む", zh: "读取已有信息", ko: "기존 정보 읽기" })}
-      </button>
+      </Button>
       {disabled ? <span className="sr-only">{text(locale, { ja: "未保存の変更を先に保存してください。", zh: "请先保存未保存的修改。", ko: "저장하지 않은 변경 사항을 먼저 저장해 주세요." })}</span> : null}
       {open ? (
         <div id="case-existing-person-info" className="absolute right-0 top-full z-30 mt-2 w-[min(32rem,calc(100vw-2rem))] rounded-lg border border-blue-200 bg-blue-50/95 p-3 shadow-xl" role="region" aria-busy={submitting} aria-label={text(locale, { ja: "既存情報の読み込み", zh: "读取已有信息", ko: "기존 정보 읽기" })}>
           {disabled ? <p role="status" className="mb-2 text-xs font-black text-amber-800">{text(locale, { ja: "未保存の変更を先に保存してください。", zh: "请先保存未保存的修改。", ko: "저장하지 않은 변경 사항을 먼저 저장해 주세요." })}</p> : null}
           {submitting ? <p role="status" aria-live="polite" className="mb-2 text-xs font-black text-blue-800">{text(locale, { ja: "読み込み中…", zh: "读取中…", ko: "읽는 중…" })}</p> : null}
           {candidates.length === 0 ? (
-            <p className="text-xs font-semibold text-slate-600">{text(locale, { ja: "現在のテナントで利用できる人物資料がありません。", zh: "当前租户没有可用的人物资料。", ko: "현재 테넌트에서 사용할 수 있는 인물 자료가 없습니다." })}</p>
+            <p className="text-xs font-semibold text-slate-600">{text(locale, { ja: "現在のワークスペースで利用できる関係者資料がありません。", zh: "当前租户没有可用的人物资料。", ko: "현재 테넌트에서 사용할 수 있는 인물 자료가 없습니다." })}</p>
           ) : (
             <form
               action={action}
@@ -118,7 +118,7 @@ export function CaseExistingPersonInfo({ caseId, locale, candidates, currentValu
               <input type="hidden" name="caseId" value={caseId} />
               <input type="hidden" name="targetGroup" value="applicant" />
               <label className="block text-xs font-black text-slate-700">
-                <span>{text(locale, { ja: "読み込む人物", zh: "选择人物", ko: "읽을 인물" })}</span>
+                <span>{text(locale, { ja: "読み込む関係者", zh: "选择人物", ko: "읽을 인물" })}</span>
                 <select
                   name="clientId"
                   value={selectedId}
@@ -166,13 +166,13 @@ export function CaseExistingPersonInfo({ caseId, locale, candidates, currentValu
                   ) : (
                     <p className="text-xs font-semibold text-emerald-800">{text(locale, { ja: "空欄に入力できる項目があります。既存値は変更しません。", zh: "将只补充空白字段，不会修改现有值。", ko: "빈 항목만 채우며 기존 값은 변경하지 않습니다." })}</p>
                   )}
-                  <button type="submit" disabled={controlsDisabled} className="w-full rounded-md bg-slate-950 px-3 py-2 text-xs font-black text-white hover:bg-slate-800 disabled:cursor-wait disabled:opacity-60">
+                  <Button type="primary" htmlType="submit" block disabled={controlsDisabled}>
                     {submitting
                       ? text(locale, { ja: "読み込み中…", zh: "读取中…", ko: "읽는 중…" })
                       : overwriteFieldKeys.length > 0
                       ? text(locale, { ja: "選択した衝突を置き換えて読み込む", zh: "覆盖勾选冲突并读取", ko: "선택한 충돌을 덮어쓰고 읽기" })
                       : text(locale, { ja: "空欄だけ読み込む", zh: "只读取空白字段", ko: "빈 항목만 읽기" })}
-                  </button>
+                  </Button>
                 </>
               ) : null}
             </form>

@@ -1,3 +1,6 @@
+import { Fragment } from "react";
+import { Button, Card, Tag } from "antd";
+import { RecordTable } from "@/components/record-table";
 import Link from "next/link";
 import { formatCurrency, formatDate } from "@/lib/format";
 import { listQuotationsForContext } from "@/lib/data";
@@ -75,56 +78,18 @@ export default async function QuoteListPage() {
           <h1 className="text-3xl font-bold tracking-tight text-slate-900">{text.title}</h1>
           <p className="mt-1 text-sm text-slate-600">{text.desc}</p>
         </div>
-        <Link href="/quotes/new" className="rounded-lg bg-slate-900 px-3 py-2 text-sm font-medium text-white hover:bg-slate-700">
+        <Button href="/quotes/new" type="primary">
           {text.create}
-        </Link>
+        </Button>
       </header>
 
-      <section className="overflow-x-auto rounded-2xl border border-slate-200 bg-white p-4 shadow-sm">
-        <table className="min-w-full border-collapse text-sm">
-          <thead>
-            <tr className="border-b border-slate-200 text-left text-slate-500">
-              <th className="px-2 py-2 font-medium">{text.colTitle}</th>
-              <th className="px-2 py-2 font-medium">{text.colClient}</th>
-              <th className="px-2 py-2 font-medium">{text.colProperty}</th>
-              <th className="px-2 py-2 font-medium">{text.colInitial}</th>
-              <th className="px-2 py-2 font-medium">{text.colMonthly}</th>
-              <th className="px-2 py-2 font-medium">{text.colStatus}</th>
-              <th className="px-2 py-2 font-medium">{text.colCreatedAt}</th>
-              <th className="px-2 py-2 font-medium">{text.colAction}</th>
-            </tr>
-          </thead>
-          <tbody>
-            {quotes.map((quote) => (
-              <tr key={quote.id} className="border-b border-slate-100 text-slate-700">
-                <td className="px-2 py-3 font-medium text-slate-900">{quote.quoteTitle}</td>
-                <td className="px-2 py-3">{quote.client.name}</td>
-                <td className="px-2 py-3">{quote.property?.name ?? text.unlinked}</td>
-                <td className="px-2 py-3">{formatCurrency(quote.totalInitialCost, locale)}</td>
-                <td className="px-2 py-3">{formatCurrency(quote.monthlyTotalCost, locale)}</td>
-                <td className="px-2 py-3">
-                  <span className="rounded-md bg-slate-100 px-2 py-1 text-xs text-slate-700">
+      <Card styles={{body:{padding:0}}}>
+        <RecordTable headings={[text.colTitle, text.colClient, text.colProperty, text.colInitial, text.colMonthly, text.colStatus, text.colCreatedAt, text.colAction]} rows={quotes.map((quote) => ({key:quote.id,cells:[<Fragment key="cell-0">{quote.quoteTitle}</Fragment>, <Fragment key="cell-1">{quote.client.name}</Fragment>, <Fragment key="cell-2">{quote.property?.name ?? text.unlinked}</Fragment>, <Fragment key="cell-3">{formatCurrency(quote.totalInitialCost, locale)}</Fragment>, <Fragment key="cell-4">{formatCurrency(quote.monthlyTotalCost, locale)}</Fragment>, <Fragment key="cell-5"><Tag>
                     {quoteStatusLabel[quote.status]}
-                  </span>
-                </td>
-                <td className="px-2 py-3 text-slate-500">{formatDate(quote.createdAt, locale)}</td>
-                <td className="px-2 py-3">
-                  <Link href={`/quotes/${quote.id}`} className="text-sm text-blue-700 hover:underline">
+                  </Tag></Fragment>, <Fragment key="cell-6">{formatDate(quote.createdAt, locale)}</Fragment>, <Fragment key="cell-7"><Link href={`/quotes/${quote.id}`} className="text-sm text-blue-700 hover:underline">
                     {text.detail}
-                  </Link>
-                </td>
-              </tr>
-            ))}
-            {quotes.length === 0 ? (
-              <tr>
-                <td colSpan={8} className="px-2 py-8 text-center text-slate-500">
-                  {text.empty}
-                </td>
-              </tr>
-            ) : null}
-          </tbody>
-        </table>
-      </section>
+                  </Link></Fragment>]}))} empty={text.empty}/>
+      </Card>
     </div>
   );
 }

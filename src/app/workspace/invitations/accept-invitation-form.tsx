@@ -1,4 +1,5 @@
 "use client";
+import { Button } from "antd";
 
 import { useActionState } from "react";
 import {
@@ -85,13 +86,10 @@ export function AcceptInvitationForm({
           {state.message ? getInvitationMessage(state.message, locale) : INVITATION_MESSAGE_COPY.invitation_accept_failed[locale]}
         </p>
       ) : null}
-      <button
-        type="submit"
-        disabled={pending}
-        className="min-h-10 bg-slate-950 px-4 text-sm font-bold text-white hover:bg-slate-800 disabled:cursor-not-allowed disabled:opacity-60"
+      <Button type="primary" htmlType="submit" loading={pending} disabled={pending}
       >
         {pending ? pendingLabel : acceptLabel}
-      </button>
+      </Button>
     </form>
   );
 }

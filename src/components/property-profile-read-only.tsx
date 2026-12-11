@@ -1,6 +1,7 @@
 import type { Locale } from "@/lib/locale";
 import { formatJapanesePostalCode } from "@/lib/japanese-postal-code-validation";
 import { PROPERTY_BUSINESS_FIELDS, PROPERTY_BUSINESS_GROUPS, propertyBusinessFieldDetailValue, propertyBusinessFieldValue } from "@/lib/property-business-field-catalog";
+import { PROPERTY_ROAD_FIELD_DEFINITIONS, type PropertyRoadRow } from "@/lib/property-road-rows";
 import { getPropertyFieldSemantics } from "@/lib/property-business-semantics";
 
 type PropertyProfileReadOnlyProps = {
@@ -22,6 +23,7 @@ type PropertyProfileReadOnlyProps = {
     repairFee?: number;
     notes?: string;
     businessFields?: Record<string, string>;
+    roadRows?: PropertyRoadRow[];
   };
 };
 
@@ -138,13 +140,22 @@ export function PropertyProfileReadOnly({ locale, reason, property }: PropertyPr
           <h2 className="text-base font-black text-slate-950">重要事項説明書の物件項目</h2>
         </div>
         {PROPERTY_BUSINESS_GROUPS.map((group) => {
-          const fields = PROPERTY_BUSINESS_FIELDS.filter((field) => field.groupId === group.id && !field.duplicateOf);
+          const roads = group.id === "接道状況" ? property.roadRows : undefined;
+          const fields = PROPERTY_BUSINESS_FIELDS.filter((field) => field.groupId === group.id && !field.duplicateOf && !(roads && PROPERTY_ROAD_FIELD_DEFINITIONS.some(def => def.key === field.key)));
+          const filledRoadCells = (roads ?? []).reduce((n, row) => n + Object.values(row.fields).filter(cell => isFilledValue(cell.value)).length, 0);
           const filledFields = fields.filter((field) => isFilledValue(propertyBusinessFieldValue(field, property.businessFields ?? {}, { name: property.name, roomNumber: property.roomNumber ?? "", address: property.address ?? "", sizeSqm: "" })) || isFilledValue(propertyBusinessFieldDetailValue(field, property.businessFields ?? {})));
-          const hasValue = filledFields.length > 0;
+          const hasValue = filledFields.length + filledRoadCells > 0;
           return (
             <details key={group.id} open={hasValue} className="rounded-lg border border-slate-200 bg-slate-50 p-3">
-              <summary className="cursor-pointer text-sm font-black text-slate-900" aria-label={group.label}>{group.label}<span className="ml-2 text-xs font-semibold text-slate-500">{text.filledCount(filledFields.length, fields.length)}</span></summary>
-              {filledFields.length === 0 ? <p className="mt-3 text-sm text-slate-500">{text.emptyGroup}</p> : <dl className="mt-3 grid gap-x-4 gap-y-3 sm:grid-cols-2">
+              <summary className="cursor-pointer text-sm font-black text-slate-900" aria-label={group.label}>{group.label}<span className="ml-2 text-xs font-semibold text-slate-500">{text.filledCount(filledFields.length + filledRoadCells, fields.length + (roads?.length ?? 0) * PROPERTY_ROAD_FIELD_DEFINITIONS.length)}</span></summary>
+              {roads?.map(row => <div key={row.id} className="mt-3">
+                <h3 className="text-sm font-semibold">{row.label}</h3>
+                <dl className="mt-2 grid gap-2 sm:grid-cols-2">{PROPERTY_ROAD_FIELD_DEFINITIONS.map(def => {
+                  const cell = row.fields[def.key];
+                  return cell && isFilledValue(cell.value) ? <div key={def.key}><dt className="text-xs text-slate-500">{def.label}</dt><dd>{[cell.value, cell.unit ?? def.unit].filter(Boolean).join(" ")}</dd></div> : null;
+                })}</dl>
+              </div>)}
+              {!hasValue ? <p className="mt-3 text-sm text-slate-500">{text.emptyGroup}</p> : <dl className="mt-3 grid gap-x-4 gap-y-3 sm:grid-cols-2">
                 {filledFields.map((field) => {
                   const value = propertyBusinessFieldValue(field, property.businessFields ?? {}, { name: property.name, roomNumber: property.roomNumber ?? "", address: property.address ?? "", sizeSqm: typeof property.sizeSqm === "number" ? String(property.sizeSqm) : "" });
                   const detailValue = propertyBusinessFieldDetailValue(field, property.businessFields ?? {});

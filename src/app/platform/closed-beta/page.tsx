@@ -1,4 +1,5 @@
 import type { Metadata } from "next";
+import { Alert, Button, Card, Tag } from "antd";
 import { getLocale, type Locale } from "@/lib/locale";
 import { getTokyoCalendarDate, deriveTenantServiceState, getTenantServiceStatusLabel } from "@/lib/tenant-service";
 import { listClosedBetaAccessSummary } from "@/lib/closed-beta-access";
@@ -6,6 +7,7 @@ import { PlatformSessionError, requirePlatformOwnerSession } from "@/lib/platfor
 import { updateClosedBetaAccessAction } from "@/app/platform/closed-beta/actions";
 import { ClosedBetaTesterForm } from "@/components/closed-beta-tester-form";
 import { ClosedBetaRecoveryForm } from "@/components/closed-beta-recovery-form";
+import { EntryInput, SubmitControl } from "@/components/entry-controls";
 import { isDemoAuthEnabled } from "@/lib/auth-mode";
 
 export const dynamic = "force-dynamic";
@@ -78,9 +80,9 @@ const copy: Record<Locale, {
 };
 
 function statusTone(status: string) {
-  if (status === "active" || status === "expiring") return "bg-emerald-100 text-emerald-800";
-  if (status === "pending" || status === "suspended") return "bg-amber-100 text-amber-900";
-  return "bg-rose-100 text-rose-800";
+  if (status === "active" || status === "expiring") return "green";
+  if (status === "pending" || status === "suspended") return "gold";
+  return "red";
 }
 
 function dateLabel(value: string | undefined, locale: Locale) {
@@ -100,10 +102,9 @@ export default async function ClosedBetaAccessPage() {
   } catch (error) {
     if (error instanceof PlatformSessionError) {
       return (
-        <div className="mx-auto max-w-3xl rounded-lg border border-rose-200 bg-rose-50 p-6 text-rose-900">
-          <h1 className="text-xl font-black">{text.title}</h1>
-          <p className="mt-2 text-sm font-semibold">{text.forbidden}</p>
-        </div>
+        <Card className="mx-auto max-w-3xl">
+          <Alert type="error" showIcon title={text.title} description={text.forbidden} />
+        </Card>
       );
     }
     throw error;
@@ -119,16 +120,15 @@ export default async function ClosedBetaAccessPage() {
         <h1 className="text-3xl font-black tracking-tight text-slate-950">{text.title}</h1>
       </header>
 
-      <section className="rounded-lg border border-slate-200 bg-white p-5" aria-labelledby="closed-beta-create-heading">
-        <h2 id="closed-beta-create-heading" className="text-lg font-black text-slate-950">{text.createHeading}</h2>
+      <Card title={<span id="closed-beta-create-heading">{text.createHeading}</span>}>
         <div className="mt-4">
           <ClosedBetaTesterForm locale={locale} defaultServiceStartAt={today} demoMode={isDemoAuthEnabled()} />
         </div>
-      </section>
+      </Card>
 
       <section className="space-y-4" aria-labelledby="closed-beta-summary-heading">
         <h2 id="closed-beta-summary-heading" className="text-lg font-black text-slate-950">{text.summaryHeading}</h2>
-        {summaries.length === 0 ? <p className="rounded-lg border border-slate-200 bg-white p-5 text-sm text-slate-600">{text.noAccounts}</p> : null}
+        {summaries.length === 0 ? <Alert type="info" showIcon title={text.noAccounts} /> : null}
         {summaries.map(({ account, audit }) => {
           const service = deriveTenantServiceState(account);
           const owner = account.ownerMembers[0];
@@ -139,9 +139,9 @@ export default async function ClosedBetaAccessPage() {
                   <h3 className="text-base font-black text-slate-950">{account.name}</h3>
                   <p className="mt-1 break-all text-xs font-semibold text-slate-500">{owner?.user.email ?? "-"}</p>
                 </div>
-                <span className={`rounded-full px-3 py-1 text-xs font-black ${statusTone(service.status)}`}>
+                <Tag color={statusTone(service.status)}>
                   {getTenantServiceStatusLabel(service.status, locale)}
-                </span>
+                </Tag>
               </div>
 
               <dl className="mt-4 grid gap-3 text-sm sm:grid-cols-3">
@@ -157,16 +157,16 @@ export default async function ClosedBetaAccessPage() {
                   <input type="hidden" name="serviceStartAt" value={account.serviceStartAt ?? ""} />
                   <label className="grid gap-1 text-xs font-bold text-slate-600">
                     <span>{text.extend}</span>
-                    <input name="serviceEndAt" type="date" required defaultValue={account.serviceEndAt ?? ""} className="min-h-11 rounded-lg border border-slate-300 px-3 py-2 text-sm font-semibold text-slate-800" />
+                    <EntryInput name="serviceEndAt" type="date" required defaultValue={account.serviceEndAt ?? ""} aria-label={text.extend} />
                   </label>
-                  <button className="min-h-11 rounded-lg bg-slate-950 px-4 py-2 text-sm font-black text-white">{text.extend}</button>
+                  <SubmitControl type="submit">{text.extend}</SubmitControl>
                 </form>
                 <form action={updateClosedBetaAccessAction}>
                   <input type="hidden" name="tenantId" value={account.id} />
                   <input type="hidden" name="operation" value="revoke" />
                   <input type="hidden" name="serviceStartAt" value={account.serviceStartAt ?? ""} />
                   <input type="hidden" name="serviceEndAt" value={account.serviceEndAt ?? ""} />
-                  <button className="min-h-11 rounded-lg border border-rose-300 px-4 py-2 text-sm font-black text-rose-800">{text.revoke}</button>
+                  <Button htmlType="submit" danger>{text.revoke}</Button>
                 </form>
               </div>
 

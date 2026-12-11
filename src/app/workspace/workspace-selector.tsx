@@ -1,4 +1,5 @@
 "use client";
+import { Alert, Button, Tag } from "antd";
 
 import { useCallback, useEffect, useRef, useState } from "react";
 
@@ -91,29 +92,29 @@ export function WorkspaceSelector({ items, copy, returnTo = "/" }: WorkspaceSele
       {items.map((item) => {
         const pending = pendingTenantId === item.tenantId;
         return (
-          <button
+          <Button
             key={item.tenantId}
             ref={(node) => {
-              if (node) optionRefs.current.set(item.tenantId, node);
+              if (node instanceof HTMLButtonElement) optionRefs.current.set(item.tenantId, node);
               else optionRefs.current.delete(item.tenantId);
             }}
-            type="button"
+            htmlType="button"
             onClick={() => void chooseWorkspace(item.tenantId)}
             disabled={pendingTenantId !== null}
             data-workspace-tenant-id={item.tenantId}
-            className="grid min-h-24 w-full grid-cols-[minmax(0,1fr)_auto] items-center gap-4 border border-slate-200 bg-white px-5 py-4 text-left transition hover:border-[#1960a3] hover:bg-[#f4f8ff] disabled:cursor-wait disabled:opacity-70"
+            block style={{height:"auto",minHeight:64,padding:"12px 16px",justifyContent:"space-between",whiteSpace:"normal",textAlign:"start"}}
           >
             <span className="min-w-0">
               <span className="block break-words text-base font-black text-slate-950">{item.name}</span>
               <span className="mt-1 block text-sm text-slate-600">{item.accountLabel}</span>
             </span>
-            <span className="inline-flex min-h-11 min-w-20 shrink-0 items-center justify-center border border-slate-300 px-3 py-2 text-xs font-bold text-slate-700">
+            <Tag>
               {pending ? copy.loading : item.roleLabel}
-            </span>
-          </button>
+            </Tag>
+          </Button>
         );
       })}
-      {error ? <p role="alert" className="text-sm font-semibold text-rose-700">{error}</p> : null}
+      {error ? <Alert role="alert" showIcon type="error" title={error}/> : null}
       <p className="mt-1 text-sm text-slate-500">{copy.choose}</p>
     </div>
   );

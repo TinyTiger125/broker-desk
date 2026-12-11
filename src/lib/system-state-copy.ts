@@ -32,11 +32,11 @@ export type SystemStateErrorView = {
 export const SYSTEM_STATE_COPY: Record<SystemStateLocale, SystemStateCopy> = {
   ja: {
     notFoundTitle: "ページが見つかりません",
-    notFoundDescription: "ページが移動したか、アクセス権がない可能性があります。資料は削除されていません。",
-    routeErrorTitle: "このページを一時的に開けません",
-    routeErrorDescription: "資料は削除されていません。まず再試行してください。問題が続く場合は、ワークスペースに戻ってからもう一度開いてください。",
-    globalErrorTitle: "サービスを一時的に利用できません",
-    globalErrorDescription: "しばらくしてから再試行してください。問題が続く場合は、ワークスペースに戻ってからもう一度開いてください。",
+    notFoundDescription: "URLが正しいか確認してください。ページが移動したか、閲覧権限がない可能性があります。",
+    routeErrorTitle: "ページを表示できません",
+    routeErrorDescription: "もう一度お試しください。解決しない場合は、ワークスペースを選び直してからページを開いてください。",
+    globalErrorTitle: "現在サービスを利用できません",
+    globalErrorDescription: "時間をおいてもう一度お試しください。解決しない場合は、ワークスペースを選び直してください。",
     loading: "読み込んでいます",
     requestId: "リクエスト番号",
     retry: "再試行",

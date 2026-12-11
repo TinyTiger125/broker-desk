@@ -12,6 +12,7 @@ const expect = (condition, message) => {
 const globals = read("src/app/globals.css");
 const foundation = read("src/components/ui-foundation/ui-foundation.module.css");
 const foundationComponent = read("src/components/ui-foundation/index.tsx");
+const buttonStyles = `${globals}\n${foundation}`;
 const representativeAsyncButtons = [
   "src/app/templates/template-copy-button.tsx",
   "src/components/case-workbench-field-rules-settings.tsx",
@@ -22,10 +23,10 @@ const specializedAsyncButtons = [
   "src/components/official-template-save-button.tsx",
 ].map(read);
 
-expect(globals.includes("@media (hover: hover) and (pointer: fine)"), "Global buttons must expose hover feedback only on fine pointers.");
-expect(globals.includes("scale(0.98)"), "Global buttons must expose a pressed-state scale change.");
-expect(globals.includes('button[aria-busy="true"]'), "Global buttons must expose a busy state.");
-expect(globals.includes("@media (prefers-reduced-motion: reduce)"), "Global button motion must respect reduced-motion preferences.");
+expect(buttonStyles.includes("@media (hover: hover) and (pointer: fine)"), "Global buttons must expose hover feedback only on fine pointers.");
+expect(buttonStyles.includes("scale(0.98)"), "Global buttons must expose a pressed-state scale change.");
+expect(buttonStyles.includes('[aria-busy="true"]'), "Global buttons must expose a busy state.");
+expect(buttonStyles.includes("@media (prefers-reduced-motion: reduce)"), "Global button motion must respect reduced-motion preferences.");
 expect(globals.includes('data-bd-button-surface="editor"'), "Business button appearance must explicitly preserve specialist editor controls.");
 expect(globals.includes("font-size: var(--bd-text-sm)"), "Business buttons must use the shared 14px text token.");
 expect(globals.includes("font-weight: var(--bd-weight-medium)"), "Business buttons must use the shared 600 weight token.");
@@ -44,7 +45,7 @@ for (const editorSource of [
 }
 
 for (const source of representativeAsyncButtons) {
-  expect(source.includes("<Button"), "Representative async submit controls must use the foundation Button.");
+  expect(/<(?:Button|AntButton)\b/.test(source), "Representative async submit controls must use the shared or canonical Ant Button.");
   expect(source.includes("loading={pending}"), "Representative async submit controls must lock and announce pending state.");
   expect(source.includes('aria-live="polite"'), "Representative async submit controls must announce label feedback.");
 }

@@ -1,3 +1,4 @@
+import { Alert, Button, Card } from "antd";
 import Link from "next/link";
 import { getDefaultUser, getTenantById, listPendingTenantInvitations, listTenantMemberships, listTenantSessionLookupsByExternalAuthSubject } from "@/lib/data";
 import { getLocale, type Locale } from "@/lib/locale";
@@ -80,27 +81,27 @@ function copy(locale: Locale) {
   return {
     eyebrow: "Broker Desk",
     title: "ワークスペースを選択",
-    description: "今回、資料を扱う会社または個人のワークスペースを選択してください。選択後は、そのワークスペースのデータのみを扱います。",
+    description: "利用する会社または個人のワークスペースを選択してください。選択したワークスペースのデータが表示されます。",
     emptyTitle: "利用できるワークスペースがありません",
     emptyDescription: "現在ログインしているメールアドレスには、利用可能なワークスペースがありません。管理者に招待状況をご確認ください。",
     back: "ログインに戻る",
     createCompany: "会社を作成",
     viewInvitations: "招待を確認",
-    statusSuspended: "現在のメンバー関係は停止されています。会社の責任者にご確認ください。",
-    statusRemoved: "現在のメンバー関係は削除されています。会社の責任者にご確認ください。",
-    statusPendingActivation: "会社の開通またはプラットフォーム承認待ちのため、業務ワークスペースにはまだ入れません。",
-    invitationPending: "受け取った会社招待があります。招待先のメールアドレスで承諾してから入室してください。",
-    loadErrorTitle: "ワークスペースを読み取れません",
-    loadErrorDescription: "現在のログイン情報からワークスペースを読み取れませんでした。もう一度お試しください。",
+    statusSuspended: "メンバーとしての利用が停止されています。会社の管理者にご確認ください。",
+    statusRemoved: "会社のメンバーから削除されています。会社の管理者にご確認ください。",
+    statusPendingActivation: "会社の利用開始手続きまたは運営側の承認が完了していないため、ワークスペースはまだ利用できません。",
+    invitationPending: "会社からの招待が届いています。招待先のメールアドレスで承諾してから、ワークスペースを開いてください。",
+    loadErrorTitle: "ワークスペースを読み込めません",
+    loadErrorDescription: "現在のアカウントのワークスペース情報を読み込めませんでした。再度お試しください。",
     retry: "再読み込み",
-    selectionRequiredTitle: "先に入室する会社を選択してください",
+    selectionRequiredTitle: "利用する会社を選択してください",
     selectionRequiredDescription: "このページには有効な会社ワークスペースが必要です。会社を選択すると、元のページに戻ります。",
-    loading: "入室中",
-    choose: "入室後はアカウントメニューからワークスペースを切り替えられます。",
+    loading: "切り替え中…",
+    choose: "ワークスペースはアカウントメニューからいつでも切り替えられます。",
     error: "ワークスペースを切り替えられません。ページを更新してもう一度お試しください。",
     individual: "個人ワークスペース",
     company: "会社ワークスペース",
-    role: "入室",
+    role: "開く",
   };
 }
 
@@ -173,12 +174,9 @@ export default async function WorkspacePage({ searchParams }: WorkspacePageProps
     <section className="broker-desk-auth-route min-h-screen bg-[#f8f9ff] px-5 py-10 sm:px-8 lg:px-12">
       <PageFrame className="mx-auto flex w-full max-w-3xl flex-col gap-8">
         <PageHeader title={text.title} description={text.description} />
-        <section aria-label={text.title} className="w-full border border-slate-200 bg-white p-6 shadow-sm sm:p-8">
+        <Card aria-label={text.title}>
           {selectionRequired ? (
-            <div role="alert" className="mb-5 border border-amber-300 bg-amber-50 p-4 text-sm text-amber-950">
-              <p className="font-bold">{text.selectionRequiredTitle}</p>
-              <p className="mt-1 leading-6">{text.selectionRequiredDescription}</p>
-            </div>
+            <Alert showIcon type="warning" title={text.selectionRequiredTitle} description={text.selectionRequiredDescription} className="mb-5" />
           ) : null}
           {items.length > 0 || unavailableItems.length > 0 ? (
             <div className="grid gap-4">
@@ -215,22 +213,16 @@ export default async function WorkspacePage({ searchParams }: WorkspacePageProps
               description={text.emptyDescription}
               action={(
                 <div className="flex flex-wrap gap-3">
-                  <Link href="/workspace/create" className="inline-flex min-h-11 items-center justify-center border border-slate-950 bg-slate-950 px-4 text-sm font-bold text-white transition hover:bg-slate-800">
-                    {text.createCompany}
-                  </Link>
-                  <Link href="/workspace/invitations" className="inline-flex min-h-11 items-center justify-center border border-slate-300 bg-white px-4 text-sm font-bold text-slate-900 transition hover:bg-slate-50">
-                    {text.viewInvitations}
-                  </Link>
-                  {isExternalAuthEnabled() ? <WorkspaceSignOutButton provider={getConfiguredAuthProviderId() ?? "clerk"} label={text.back} /> : (
-                    <Link href="/sign-in" className="inline-flex min-h-11 items-center justify-center border border-slate-300 bg-white px-4 text-sm font-bold text-slate-900 transition hover:bg-slate-50">
-                      {text.back}
-                    </Link>
+                  <Button type="primary" href="/workspace/create">{text.createCompany}</Button>
+                  <Button type="default" href="/workspace/invitations">{text.viewInvitations}</Button>
+                  {isExternalAuthEnabled() ? <WorkspaceSignOutButton locale={locale} provider={getConfiguredAuthProviderId() ?? "clerk"} label={text.back} /> : (
+                    <Button type="default" href="/sign-in">{text.back}</Button>
                   )}
                 </div>
               )}
             />
           )}
-        </section>
+        </Card>
       </PageFrame>
     </section>
   );

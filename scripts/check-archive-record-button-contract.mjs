@@ -132,10 +132,10 @@ function returnedMapExpression(returnExpression, receiver, sf) {
 const SENTINEL_RECORD_LABEL = 'A「长 이름」&<42>';
 const EXPECTED_COPY = {
   ja: {
-    archive: "保管", restore: "復元", archiving: "保管中…", restoring: "復元中…",
-    confirmArchive: `「${SENTINEL_RECORD_LABEL}」を保管しますか？`, confirmRestore: `「${SENTINEL_RECORD_LABEL}」を復元しますか？`,
-    accessibleArchive: `${SENTINEL_RECORD_LABEL}を保管`, accessibleRestore: `${SENTINEL_RECORD_LABEL}を復元`,
-    accessibleArchiving: `${SENTINEL_RECORD_LABEL}を保管中`, accessibleRestoring: `${SENTINEL_RECORD_LABEL}を復元中`,
+    archive: "アーカイブ", restore: "復元", archiving: "アーカイブ中…", restoring: "復元中…",
+    confirmArchive: `「${SENTINEL_RECORD_LABEL}」をアーカイブしますか？`, confirmRestore: `「${SENTINEL_RECORD_LABEL}」を復元しますか？`,
+    accessibleArchive: `${SENTINEL_RECORD_LABEL}をアーカイブ`, accessibleRestore: `${SENTINEL_RECORD_LABEL}を復元`,
+    accessibleArchiving: `${SENTINEL_RECORD_LABEL}をアーカイブ中`, accessibleRestoring: `${SENTINEL_RECORD_LABEL}を復元中`,
   },
   zh: {
     archive: "归档", restore: "恢复", archiving: "归档中…", restoring: "恢复中…",

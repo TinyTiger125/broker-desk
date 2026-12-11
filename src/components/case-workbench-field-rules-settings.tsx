@@ -2,7 +2,7 @@
 
 import { useMemo, useState } from "react";
 import { useFormStatus } from "react-dom";
-import { Button } from "@/components/ui-foundation";
+import { Button as AntButton, Input as AntInput } from "antd";
 import type { EffectiveCaseWorkbenchFieldRule, CaseFieldRequirement } from "@/lib/case-workbench-field-rules";
 import type { Locale } from "@/lib/locale";
 
@@ -91,16 +91,9 @@ function groupBranches(rules: EffectiveCaseWorkbenchFieldRule[]) {
 function SaveButton({ label, savingLabel }: { label: string; savingLabel: string }) {
   const { pending } = useFormStatus();
   return (
-    <Button
-      type="submit"
-      tone="primary"
-      controlSize="touch"
-      loading={pending}
-      aria-live="polite"
-      className="px-5"
-    >
+    <AntButton type="primary" htmlType="submit" size="large" loading={pending} aria-live="polite" className="px-5">
       {pending ? savingLabel : label}
-    </Button>
+    </AntButton>
   );
 }
 
@@ -254,7 +247,9 @@ export function CaseWorkbenchFieldRulesSettings({
               <span className="material-symbols-outlined pointer-events-none absolute left-3 top-1/2 -translate-y-1/2 text-[20px] text-slate-400">
                 search
               </span>
-              <input
+              <AntInput
+                size="large"
+                prefix={<span className="material-symbols-outlined text-[20px] text-slate-400">search</span>}
                 value={query}
                 onChange={(event) => setQuery(event.target.value)}
                 placeholder={tr(locale, {
@@ -262,23 +257,20 @@ export function CaseWorkbenchFieldRulesSettings({
                   zh: "搜索字段、分枝或条件，例如 电话、保证人、勤務",
                   ko: "항목명, 분기, 조건 검색",
                 })}
-                className="h-11 w-full rounded-lg border border-slate-300 bg-white pl-10 pr-3 text-sm font-semibold text-slate-900 outline-none focus:border-[#002FA7] focus:ring-2 focus:ring-blue-100"
+                className="w-full text-sm font-semibold"
               />
             </label>
             <div className="flex flex-wrap gap-2">
               {statusFilters.map((filter) => (
-                <button
+                <AntButton
                   key={filter.id}
-                  type="button"
+                  size="large"
+                  type={statusFilter === filter.id ? "primary" : "default"}
                   onClick={() => setStatusFilter(filter.id)}
-                  className={`h-10 rounded-lg px-4 text-sm font-black transition ${
-                    statusFilter === filter.id
-                      ? "bg-slate-950 text-white"
-                      : "border border-slate-200 bg-slate-50 text-slate-700 hover:border-slate-300 hover:bg-white"
-                  }`}
+                  className="text-sm font-black"
                 >
                   {filter.label}
-                </button>
+                </AntButton>
               ))}
             </div>
           </div>
@@ -348,18 +340,18 @@ export function CaseWorkbenchFieldRulesSettings({
                 </p>
               </div>
               <div className="flex flex-wrap gap-2">
-                <button type="button" onClick={() => setVisibleRequirements("required")} disabled={visibleRules.length === 0} className="h-9 rounded-lg border border-slate-300 bg-white px-3 text-xs font-black text-slate-800 hover:bg-slate-50 disabled:opacity-50">
+                <AntButton size="small" type="default" onClick={() => setVisibleRequirements("required")} disabled={visibleRules.length === 0} className="text-xs font-black">
                   {tr(locale, { ja: "必須にする", zh: "当前分枝设为必填", ko: "현재 분기 필수" })}
-                </button>
-                <button type="button" onClick={() => setVisibleRequirements("optional")} disabled={visibleRules.length === 0} className="h-9 rounded-lg border border-slate-300 bg-white px-3 text-xs font-black text-slate-800 hover:bg-slate-50 disabled:opacity-50">
+                </AntButton>
+                <AntButton size="small" onClick={() => setVisibleRequirements("optional")} disabled={visibleRules.length === 0} className="text-xs font-black">
                   {tr(locale, { ja: "任意にする", zh: "当前分枝设为选填", ko: "현재 분기 선택" })}
-                </button>
-                <button type="button" onClick={() => setVisibleRequirements("default")} disabled={visibleRules.length === 0} className="h-9 rounded-lg border border-slate-300 bg-white px-3 text-xs font-black text-slate-800 hover:bg-slate-50 disabled:opacity-50">
+                </AntButton>
+                <AntButton size="small" onClick={() => setVisibleRequirements("default")} disabled={visibleRules.length === 0} className="text-xs font-black">
                   {tr(locale, { ja: "標準に戻す", zh: "恢复默认", ko: "기본값 복원" })}
-                </button>
-                <button type="button" onClick={resetFilters} className="h-9 rounded-lg border border-slate-300 bg-white px-3 text-xs font-black text-slate-800 hover:bg-slate-50">
+                </AntButton>
+                <AntButton size="small" onClick={resetFilters} className="text-xs font-black">
                   {tr(locale, { ja: "リセット", zh: "重置", ko: "초기화" })}
-                </button>
+                </AntButton>
               </div>
             </div>
 

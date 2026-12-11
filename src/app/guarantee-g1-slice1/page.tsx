@@ -1,3 +1,4 @@
+import { getLocale } from "@/lib/locale";
 import { GuaranteeSlice1Client } from "./client";
 import { isGuaranteeSlice1EnabledForTenant } from "@/lib/guarantee-slice1-gate";
 import { getTenantCapability, requireTenantSession, TenantSessionError } from "@/lib/tenant-session";
@@ -8,6 +9,7 @@ import { toGuaranteeTestCaseSummary } from "@/lib/guarantee-test-case-summary";
 export const runtime = "nodejs";
 
 export default async function GuaranteeSlice1Page() {
+  const locale = await getLocale();
   let enabled = false;
   let isAdmin = false;
   let message = "";
@@ -27,9 +29,9 @@ export default async function GuaranteeSlice1Page() {
     }
   } catch (error) {
     message = error instanceof TenantSessionError && error.code === "permission_denied"
-      ? "この切片を利用する権限がありません。"
+      ? (locale === "ja" ? "この機能を利用する権限がありません。" : "この切片を利用する権限がありません。")
       : "有効な開発用ワークスペースでサインインしてください。";
   }
-  if (message) return <main className="mx-auto max-w-3xl px-6 py-12"><h1 className="text-2xl font-semibold text-slate-950">保証会社申込書（試験切片）</h1><p className="mt-3 text-sm text-slate-600">{message}</p></main>;
-  return <GuaranteeSlice1Client enabled={enabled} isAdmin={isAdmin} cases={cases} publishedVersions={publishedVersions} />;
+  if (message) return <main className="mx-auto max-w-3xl px-6 py-12"><h1 className="text-2xl font-semibold text-slate-950">{locale === "ja" ? "保証会社申込書の設定（テスト用）" : "保証会社申込書（試験切片）"}</h1><p className="mt-3 text-sm text-slate-600">{message}</p></main>;
+  return <GuaranteeSlice1Client locale={locale} enabled={enabled} isAdmin={isAdmin} cases={cases} publishedVersions={publishedVersions} />;
 }

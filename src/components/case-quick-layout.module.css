@@ -1,0 +1,58 @@
+/* Both case views use the same shell. Density responds to the space left
+   after navigation, rather than changing page width or remounting forms. */
+.workspace { width: 100%; min-width: 0; container: case-workspace / inline-size; }
+.overviewContent { width: 100%; min-width: 0; }
+.fieldList { display: grid; grid-template-columns: minmax(0, 1fr); }
+.columns {
+  display: grid;
+  grid-template-columns: 80px 180px minmax(0, 1fr) auto;
+  align-items: start;
+  align-content: start;
+  gap: 8px 12px;
+  padding: 12px 16px;
+  border-bottom: 1px solid var(--bd-line);
+}
+.status { grid-column: 1; grid-row: 1; }
+.label { grid-column: 2; grid-row: 1; min-width: 0; }
+.value { grid-column: 3; grid-row: 1; min-width: 0; }
+.action { grid-column: 4; grid-row: 1; align-self: start; font-size: 12px; }
+.action:empty { display: none; }
+.refresh { grid-column: 3; grid-row: 2; min-width: 0; }
+.keyboardHint { margin: 0; padding: 12px 20px; font-size: 12px; color: var(--bd-muted); }
+.overviewField > div { display: grid; grid-template-columns: minmax(100px, 160px) minmax(0, 1fr); gap: 8px 12px; align-items: baseline; }
+
+/* Comfortable: use the wide screen for two nearby label/input groups. */
+@container case-workspace (min-width: 1400px) {
+  .workspace[data-case-density="auto"] .fieldList { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .workspace[data-case-density="auto"] .columns { grid-template-columns: minmax(0, 1fr) auto; padding: 20px 24px; gap: 8px 12px; }
+  .workspace[data-case-density="auto"] .status { grid-column: 2; grid-row: 1; justify-self: end; }
+  .workspace[data-case-density="auto"] .label { grid-column: 1; grid-row: 1; }
+  .workspace[data-case-density="auto"] .value { grid-column: 1 / -1; grid-row: 2; }
+  .workspace[data-case-density="auto"] .action { grid-column: 2; grid-row: 3; }
+  .workspace[data-case-density="auto"] .refresh { grid-column: 1 / -1; grid-row: 4; }
+  .workspace[data-case-density="auto"] .overviewField > div { display: block; }
+  .workspace[data-case-density="auto"] .overviewField { padding: 20px 24px; }
+}
+
+/* A manual choice overrides automatic density, while keeping the same shell. */
+@container case-workspace (min-width: 701px) {
+  .workspace[data-case-density="comfortable"] .fieldList { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .workspace[data-case-density="comfortable"] .columns { grid-template-columns: minmax(0, 1fr) auto; padding: 20px 24px; gap: 8px 12px; }
+  .workspace[data-case-density="comfortable"] .status { grid-column: 2; grid-row: 1; justify-self: end; }
+  .workspace[data-case-density="comfortable"] .label { grid-column: 1; grid-row: 1; }
+  .workspace[data-case-density="comfortable"] .value { grid-column: 1 / -1; grid-row: 2; }
+  .workspace[data-case-density="comfortable"] .action { grid-column: 2; grid-row: 3; }
+  .workspace[data-case-density="comfortable"] .refresh { grid-column: 1 / -1; grid-row: 4; }
+  .workspace[data-case-density="comfortable"] .overviewField > div { display: block; }
+  .workspace[data-case-density="comfortable"] .overviewField { padding: 20px 24px; }
+}
+/* At narrow widths, stacked fields protect usable input width. */
+@container case-workspace (max-width: 700px) {
+  .columns { grid-template-columns: minmax(0, 1fr) auto; }
+  .status { grid-column: 2; grid-row: 1; }
+  .label { grid-column: 1; grid-row: 1; }
+  .value { grid-column: 1 / -1; grid-row: 2; }
+  .action { grid-column: 2; grid-row: 3; }
+  .refresh { grid-column: 1 / -1; grid-row: 4; }
+  .overviewField > div { display: block; }
+}

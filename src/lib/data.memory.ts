@@ -63,6 +63,7 @@ import {
   type VisibilityScope,
 } from "@/lib/visibility-foundation";
 import { assertNoForbiddenRecordInput } from "@/lib/record-input-guard";
+import type { PropertyReviewState } from "@/lib/property-review-state";
 import { normalizePropertyBusinessFields } from "@/lib/property-business-field-catalog";
 import { mayDeletePreimportUpload, mayStartPropertyImport } from "@/lib/preimport-upload-lifecycle";
 import { matchesClientNameSearch } from "@/lib/client-name-search";
@@ -291,6 +292,7 @@ export type Property = {
   notes?: string;
   /** C3 business fields; legacy columns above remain the compatibility surface. */
   businessFields?: Record<string, string>;
+  reviewState?: PropertyReviewState;
   createdAt: Date;
   createdByUserId?: string;
   currentOwnerUserId?: string;
@@ -6688,6 +6690,7 @@ export async function addProperty(input: {
   repairFee?: number;
   notes?: string;
   businessFields?: Record<string, string>;
+  reviewState?: PropertyReviewState;
   entryRequest?: { requestKey: string; claimToken: string };
 }) {
   const scopeTenantId = resolveTenantId(input.tenantId);
@@ -6717,6 +6720,7 @@ export async function addProperty(input: {
     repairFee: input.repairFee,
     notes: input.notes,
     businessFields: normalizePropertyBusinessFields(input.businessFields),
+    reviewState: input.reviewState,
     createdByUserId: input.createdByUserId,
     currentOwnerUserId: input.currentOwnerUserId,
     visibilityScope: input.currentOwnerUserId
@@ -6753,6 +6757,7 @@ export async function updateProperty(
     repairFee?: number;
     notes?: string;
     businessFields?: Record<string, string>;
+    reviewState?: PropertyReviewState;
   }
 ) {
   assertNoForbiddenRecordInput(input, { allowTenantId: true });
@@ -6774,6 +6779,7 @@ export async function updateProperty(
   property.managementFee = input.managementFee;
   property.repairFee = input.repairFee;
   property.notes = input.notes;
+  if (input.reviewState !== undefined) property.reviewState = input.reviewState;
   if (Object.prototype.hasOwnProperty.call(input, "businessFields")) property.businessFields = normalizePropertyBusinessFields(input.businessFields);
 
   return property;

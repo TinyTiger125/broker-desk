@@ -1,6 +1,7 @@
 import Link from "next/link";
 import type { Locale } from "@/lib/locale";
 import { ExcelImportQueueProcessor } from "@/components/excel-import-queue-processor";
+import { PropertyIntakePanel } from "./property-edit-desk";
 import { ObjectImportUpload } from "@/components/object-import-upload";
 import { ObjectImportFailureNotice, ObjectImportStatusBadge } from "@/components/object-import-status-badge";
 import { ObjectAttachmentList } from "@/components/object-attachment-list";
@@ -42,19 +43,19 @@ const copy = {
     review: "確認が必要です",
     alternative: "候補",
     confirm: "確認して保存",
-    reject: "候補を棄却",
+    reject: "候補を不採用",
     source: "出典",
     file: "資料ファイルを選択",
     refresh: "現在の物件を再確認",
-    confirmed: "確認して保存済み",
-    rejected: "候補を棄却済み",
+    confirmed: "確認・保存済み",
+    rejected: "不採用",
     failed: "利用できる候補なし",
     notFound: "資料に記載なし",
     modelCandidate: "モデル候補",
     retry: "再読み取り（1回）",
     openReview: "確認画面を開く",
     archive: "原資料・添付",
-    autoSaved: "自動保存・要確認",
+    autoSaved: "自動保存・未確認",
     add: "資料を追加",
   },
   zh: {
@@ -124,7 +125,7 @@ export function PropertyObjectImportSection({ locale, caseId, propertyId, caseTi
       </div>
       {unavailable ? <p role="status" className="rounded-lg border border-slate-200 bg-slate-50 px-3 py-2 text-xs font-semibold text-slate-600">{text.unavailable}</p> : null}
       {!caseId && !uploadAction && !views.length && !unavailable ? <p role="status" className="rounded-lg border border-amber-200 bg-amber-50 px-3 py-2 text-xs font-semibold text-amber-900">{text.noCase}</p> : null}
-      {uploadAction ? <div className="border-b border-slate-200 pb-3"><ObjectImportUpload action={uploadAction} caseId={caseId} targetType="property" targetId={propertyId} returnTo={returnTo} locale={locale} /></div> : null}
+      {uploadAction ? <div className="border-b border-slate-200 pb-3"><ObjectImportUpload nativeProperty={objectPage} action={uploadAction} caseId={caseId} targetType="property" targetId={propertyId} returnTo={returnTo} locale={locale} /></div> : null}
       {archiveItems ? <div className="border-b border-slate-200 pb-3"><h3 className="px-1 pb-2 text-sm font-black text-slate-950">{text.archive}</h3><ObjectAttachmentList locale={locale} items={archiveItems} /></div> : null}
       {!views.length && !unavailable && !uploadAction ? <p className="text-xs font-semibold text-slate-500">{text.noTarget}</p> : null}
       {objectPage ? [...new Set(views.filter((view) => ["queued", "processing"].includes(view.target.status)).map((view) => view.target.importJobId))].map((jobId) => <ExcelImportQueueProcessor key={jobId} jobId={jobId} locale={locale} successHref={returnTo ?? `/properties/${encodeURIComponent(propertyId)}/edit`} objectRecoveryHref={returnTo ?? `/properties/${encodeURIComponent(propertyId)}/edit`} />) : null}
@@ -167,15 +168,6 @@ export function PropertyObjectImportSection({ locale, caseId, propertyId, caseTi
       })}
     </>
   );
-  return (
-    <section className="space-y-3 rounded-xl border border-slate-200 bg-white p-4 shadow-sm" aria-labelledby="property-object-import-heading">
-      {objectPage ? <details className="group" data-object-import-details>
-        <summary className="flex cursor-pointer list-none items-center justify-between gap-3 rounded-lg border border-slate-200 bg-slate-50/70 px-3 py-2.5 text-left focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-300 focus-visible:ring-offset-2 [&::-webkit-details-marker]:hidden">
-          <span className="min-w-0"><span className="block text-sm font-black text-slate-950">{text.title}</span><span className="mt-0.5 block truncate text-xs font-semibold text-slate-600">{text.add}</span></span>
-          <span aria-hidden="true" className="material-symbols-outlined shrink-0 text-[18px] text-slate-500 transition-transform group-open:rotate-90 motion-reduce:transition-none">chevron_right</span>
-        </summary>
-        <div className="space-y-3 pt-3">{content}</div>
-      </details> : content}
-    </section>
-  );
+  if(objectPage) return <PropertyIntakePanel title={text.title} sub={text.add}><div className="space-y-3">{content}</div></PropertyIntakePanel>;
+  return <section className="space-y-3 rounded-xl border border-slate-200 bg-white p-4 shadow-sm" aria-labelledby="property-object-import-heading">{content}</section>;
 }

@@ -207,9 +207,9 @@ textarea {
  * Keep motion restrained: hover identifies the target, press confirms the click,
  * and busy/disabled states prevent ambiguous repeated actions.
  */
-button,
-[role="button"],
-a.ui-button-stable {
+button:where(:not(.ant-btn, [class^="ant-"], [class*=" ant-"], .ant-popover *, .ant-dropdown *)),
+[role="button"]:where(:not(.ant-btn, [class^="ant-"], [class*=" ant-"], .ant-popover *, .ant-dropdown *)),
+a:where(:not(.ant-btn)).ui-button-stable {
   -webkit-tap-highlight-color: transparent;
   cursor: pointer;
   transform-origin: center;
@@ -219,33 +219,33 @@ a.ui-button-stable {
 }
 
 @media (hover: hover) and (pointer: fine) {
-  button:not(:disabled):not([aria-busy="true"]):hover,
-  [role="button"]:not([aria-disabled="true"]):not([aria-busy="true"]):hover,
-  a.ui-button-stable:not([aria-disabled="true"]):not([aria-busy="true"]):hover {
+  button:where(:not(.ant-btn, [class^="ant-"], [class*=" ant-"], .ant-popover *, .ant-dropdown *)):not(:disabled):not([aria-busy="true"]):hover,
+  [role="button"]:where(:not(.ant-btn, [class^="ant-"], [class*=" ant-"], .ant-popover *, .ant-dropdown *)):not([aria-disabled="true"]):not([aria-busy="true"]):hover,
+  a:where(:not(.ant-btn)).ui-button-stable:not([aria-disabled="true"]):not([aria-busy="true"]):hover {
     transform: translateY(-1px);
     box-shadow: 0 3px 10px rgb(15 23 42 / 10%);
     filter: brightness(0.99) saturate(1.04);
   }
 }
 
-button:not(:disabled):active,
-[role="button"]:not([aria-disabled="true"]):active,
-a.ui-button-stable:not([aria-disabled="true"]):active {
+button:where(:not(.ant-btn, [class^="ant-"], [class*=" ant-"], .ant-popover *, .ant-dropdown *)):not(:disabled):active,
+[role="button"]:where(:not(.ant-btn, [class^="ant-"], [class*=" ant-"], .ant-popover *, .ant-dropdown *)):not([aria-disabled="true"]):active,
+a:where(:not(.ant-btn)).ui-button-stable:not([aria-disabled="true"]):active {
   transform: translateY(0) scale(0.98);
   box-shadow: 0 1px 3px rgb(15 23 42 / 12%);
   filter: brightness(0.96);
   transition-duration: 70ms;
 }
 
-button:focus-visible,
-[role="button"]:focus-visible,
-a.ui-button-stable:focus-visible {
+button:where(:not(.ant-btn, [class^="ant-"], [class*=" ant-"], .ant-popover *, .ant-dropdown *)):focus-visible,
+[role="button"]:where(:not(.ant-btn, [class^="ant-"], [class*=" ant-"], .ant-popover *, .ant-dropdown *)):focus-visible,
+a:where(:not(.ant-btn)).ui-button-stable:focus-visible {
   outline: var(--bd-focus-ring-width) solid var(--bd-focus-ring-color);
   outline-offset: var(--bd-focus-ring-offset);
 }
 
-button[aria-busy="true"],
-[role="button"][aria-busy="true"] {
+button:where(:not(.ant-btn, [class^="ant-"], [class*=" ant-"], .ant-popover *, .ant-dropdown *))[aria-busy="true"],
+[role="button"]:where(:not(.ant-btn, [class^="ant-"], [class*=" ant-"], .ant-popover *, .ant-dropdown *))[aria-busy="true"] {
   cursor: wait;
   filter: saturate(0.82);
 }
@@ -257,10 +257,10 @@ button[aria-busy="true"],
  * Canvas/editor surfaces opt out because their resize and placement handles
  * are tools rather than business actions.
  */
-button:not([data-bd-button-appearance="status"]):not(:where([data-bd-button-surface="editor"] button)),
-a.ui-button-stable,
-a[class*="min-h-"]:not(:where([data-bd-button-surface="editor"] a)),
-a[class~="inline-flex"][class*="px-"]:not(:where([data-bd-button-surface="editor"] a)) {
+button:where(:not(.ant-btn, [class^="ant-"], [class*=" ant-"], .ant-popover *, .ant-dropdown *)):not([data-bd-button-appearance="status"]):not(:where([data-bd-button-surface="editor"] button)),
+a:where(:not(.ant-btn)).ui-button-stable,
+a:where(:not(.ant-btn))[class*="min-h-"]:not(:where([data-bd-button-surface="editor"] a)),
+a:where(:not(.ant-btn))[class~="inline-flex"][class*="px-"]:not(:where([data-bd-button-surface="editor"] a)) {
   border-radius: var(--bd-radius-md);
   font-family: inherit;
   font-size: var(--bd-text-sm);
@@ -269,47 +269,47 @@ a[class~="inline-flex"][class*="px-"]:not(:where([data-bd-button-surface="editor
   letter-spacing: 0;
 }
 
-button:not([class*="h-"]):not([data-bd-button-appearance="status"]):not(:where([data-bd-button-surface="editor"] button)),
-a.ui-button-stable:not([class*="h-"]),
-a[class*="min-h-"]:not(:where([data-bd-button-surface="editor"] a)),
-a[class~="inline-flex"][class*="px-"]:not([class*="h-"]):not(:where([data-bd-button-surface="editor"] a)) {
+button:where(:not(.ant-btn, [class^="ant-"], [class*=" ant-"], .ant-popover *, .ant-dropdown *)):not([class*="h-"]):not([data-bd-button-appearance="status"]):not(:where([data-bd-button-surface="editor"] button)),
+a:where(:not(.ant-btn)).ui-button-stable:not([class*="h-"]),
+a:where(:not(.ant-btn))[class*="min-h-"]:not(:where([data-bd-button-surface="editor"] a)),
+a:where(:not(.ant-btn))[class~="inline-flex"][class*="px-"]:not([class*="h-"]):not(:where([data-bd-button-surface="editor"] a)) {
   min-height: var(--bd-control-height-regular);
 }
 
-button[class~="h-9"]:not(:where([data-bd-button-surface="editor"] button)),
-button[class~="min-h-9"]:not(:where([data-bd-button-surface="editor"] button)) {
+button:where(:not(.ant-btn, [class^="ant-"], [class*=" ant-"], .ant-popover *, .ant-dropdown *))[class~="h-9"]:not(:where([data-bd-button-surface="editor"] button)),
+button:where(:not(.ant-btn, [class^="ant-"], [class*=" ant-"], .ant-popover *, .ant-dropdown *))[class~="min-h-9"]:not(:where([data-bd-button-surface="editor"] button)) {
   min-height: var(--bd-control-height-compact);
 }
 
-button[class~="h-11"]:not(:where([data-bd-button-surface="editor"] button)),
-button[class~="min-h-11"]:not(:where([data-bd-button-surface="editor"] button)),
-button[class~="min-h-12"]:not(:where([data-bd-button-surface="editor"] button)),
-a[class~="h-11"]:not(:where([data-bd-button-surface="editor"] a)),
-a[class~="min-h-11"]:not(:where([data-bd-button-surface="editor"] a)),
-a[class~="min-h-12"]:not(:where([data-bd-button-surface="editor"] a)) {
+button:where(:not(.ant-btn, [class^="ant-"], [class*=" ant-"], .ant-popover *, .ant-dropdown *))[class~="h-11"]:not(:where([data-bd-button-surface="editor"] button)),
+button:where(:not(.ant-btn, [class^="ant-"], [class*=" ant-"], .ant-popover *, .ant-dropdown *))[class~="min-h-11"]:not(:where([data-bd-button-surface="editor"] button)),
+button:where(:not(.ant-btn, [class^="ant-"], [class*=" ant-"], .ant-popover *, .ant-dropdown *))[class~="min-h-12"]:not(:where([data-bd-button-surface="editor"] button)),
+a:where(:not(.ant-btn))[class~="h-11"]:not(:where([data-bd-button-surface="editor"] a)),
+a:where(:not(.ant-btn))[class~="min-h-11"]:not(:where([data-bd-button-surface="editor"] a)),
+a:where(:not(.ant-btn))[class~="min-h-12"]:not(:where([data-bd-button-surface="editor"] a)) {
   min-height: var(--bd-control-height-touch);
 }
 
-button[class~="border-slate-300"]:not([aria-pressed="true"]):not(:where([data-bd-button-surface="editor"] button)),
-a[class~="border-slate-300"]:not([aria-current="page"]):not(:where([data-bd-button-surface="editor"] a)) {
+button:where(:not(.ant-btn, [class^="ant-"], [class*=" ant-"], .ant-popover *, .ant-dropdown *))[class~="border-slate-300"]:not([aria-pressed="true"]):not(:where([data-bd-button-surface="editor"] button)),
+a:where(:not(.ant-btn))[class~="border-slate-300"]:not([aria-current="page"]):not(:where([data-bd-button-surface="editor"] a)) {
   border-color: var(--bd-line-strong);
   color: var(--bd-ink);
 }
 
-button[class~="bg-slate-950"]:not([data-bd-button-appearance="status"]):not(:where([data-bd-button-surface="editor"] button)),
-button[class~="bg-slate-900"]:not([data-bd-button-appearance="status"]):not(:where([data-bd-button-surface="editor"] button)),
-button[class~="bg-[#001e40]"]:not([data-bd-button-appearance="status"]):not(:where([data-bd-button-surface="editor"] button)),
-button[class~="bg-[#002FA7]"]:not([data-bd-button-appearance="status"]):not(:where([data-bd-button-surface="editor"] button)),
-button[class~="bg-blue-600"]:not([data-bd-button-appearance="status"]):not(:where([data-bd-button-surface="editor"] button)),
-button[class~="bg-blue-700"]:not([data-bd-button-appearance="status"]):not(:where([data-bd-button-surface="editor"] button)),
-button[class~="bg-indigo-700"]:not([data-bd-button-appearance="status"]):not(:where([data-bd-button-surface="editor"] button)),
-button[class~="bg-emerald-600"]:not([data-bd-button-appearance="status"]):not(:where([data-bd-button-surface="editor"] button)),
-button[class~="bg-emerald-700"]:not([data-bd-button-appearance="status"]):not(:where([data-bd-button-surface="editor"] button)),
-a[class~="bg-slate-950"]:not(:where([data-bd-button-surface="editor"] a)),
-a[class~="bg-slate-900"]:not(:where([data-bd-button-surface="editor"] a)),
-a[class~="bg-[#001e40]"]:not(:where([data-bd-button-surface="editor"] a)),
-a[class~="bg-[#002FA7]"]:not(:where([data-bd-button-surface="editor"] a)),
-a[class~="bg-blue-700"]:not(:where([data-bd-button-surface="editor"] a)) {
+button:where(:not(.ant-btn, [class^="ant-"], [class*=" ant-"], .ant-popover *, .ant-dropdown *))[class~="bg-slate-950"]:not([data-bd-button-appearance="status"]):not(:where([data-bd-button-surface="editor"] button)),
+button:where(:not(.ant-btn, [class^="ant-"], [class*=" ant-"], .ant-popover *, .ant-dropdown *))[class~="bg-slate-900"]:not([data-bd-button-appearance="status"]):not(:where([data-bd-button-surface="editor"] button)),
+button:where(:not(.ant-btn, [class^="ant-"], [class*=" ant-"], .ant-popover *, .ant-dropdown *))[class~="bg-[#001e40]"]:not([data-bd-button-appearance="status"]):not(:where([data-bd-button-surface="editor"] button)),
+button:where(:not(.ant-btn, [class^="ant-"], [class*=" ant-"], .ant-popover *, .ant-dropdown *))[class~="bg-[#002FA7]"]:not([data-bd-button-appearance="status"]):not(:where([data-bd-button-surface="editor"] button)),
+button:where(:not(.ant-btn, [class^="ant-"], [class*=" ant-"], .ant-popover *, .ant-dropdown *))[class~="bg-blue-600"]:not([data-bd-button-appearance="status"]):not(:where([data-bd-button-surface="editor"] button)),
+button:where(:not(.ant-btn, [class^="ant-"], [class*=" ant-"], .ant-popover *, .ant-dropdown *))[class~="bg-blue-700"]:not([data-bd-button-appearance="status"]):not(:where([data-bd-button-surface="editor"] button)),
+button:where(:not(.ant-btn, [class^="ant-"], [class*=" ant-"], .ant-popover *, .ant-dropdown *))[class~="bg-indigo-700"]:not([data-bd-button-appearance="status"]):not(:where([data-bd-button-surface="editor"] button)),
+button:where(:not(.ant-btn, [class^="ant-"], [class*=" ant-"], .ant-popover *, .ant-dropdown *))[class~="bg-emerald-600"]:not([data-bd-button-appearance="status"]):not(:where([data-bd-button-surface="editor"] button)),
+button:where(:not(.ant-btn, [class^="ant-"], [class*=" ant-"], .ant-popover *, .ant-dropdown *))[class~="bg-emerald-700"]:not([data-bd-button-appearance="status"]):not(:where([data-bd-button-surface="editor"] button)),
+a:where(:not(.ant-btn))[class~="bg-slate-950"]:not(:where([data-bd-button-surface="editor"] a)),
+a:where(:not(.ant-btn))[class~="bg-slate-900"]:not(:where([data-bd-button-surface="editor"] a)),
+a:where(:not(.ant-btn))[class~="bg-[#001e40]"]:not(:where([data-bd-button-surface="editor"] a)),
+a:where(:not(.ant-btn))[class~="bg-[#002FA7]"]:not(:where([data-bd-button-surface="editor"] a)),
+a:where(:not(.ant-btn))[class~="bg-blue-700"]:not(:where([data-bd-button-surface="editor"] a)) {
   border-color: var(--bd-ink);
   background-color: var(--bd-ink);
   color: var(--bd-surface) !important;
@@ -317,20 +317,20 @@ a[class~="bg-blue-700"]:not(:where([data-bd-button-surface="editor"] a)) {
 }
 
 @media (hover: hover) and (pointer: fine) {
-  button[class~="bg-slate-950"]:not(:disabled):not([data-bd-button-appearance="status"]):not(:where([data-bd-button-surface="editor"] button)):hover,
-  button[class~="bg-slate-900"]:not(:disabled):not([data-bd-button-appearance="status"]):not(:where([data-bd-button-surface="editor"] button)):hover,
-  button[class~="bg-[#001e40]"]:not(:disabled):not([data-bd-button-appearance="status"]):not(:where([data-bd-button-surface="editor"] button)):hover,
-  button[class~="bg-[#002FA7]"]:not(:disabled):not([data-bd-button-appearance="status"]):not(:where([data-bd-button-surface="editor"] button)):hover,
-  button[class~="bg-blue-600"]:not(:disabled):not([data-bd-button-appearance="status"]):not(:where([data-bd-button-surface="editor"] button)):hover,
-  button[class~="bg-blue-700"]:not(:disabled):not([data-bd-button-appearance="status"]):not(:where([data-bd-button-surface="editor"] button)):hover,
-  button[class~="bg-indigo-700"]:not(:disabled):not([data-bd-button-appearance="status"]):not(:where([data-bd-button-surface="editor"] button)):hover,
-  button[class~="bg-emerald-600"]:not(:disabled):not([data-bd-button-appearance="status"]):not(:where([data-bd-button-surface="editor"] button)):hover,
-  button[class~="bg-emerald-700"]:not(:disabled):not([data-bd-button-appearance="status"]):not(:where([data-bd-button-surface="editor"] button)):hover,
-  a[class~="bg-slate-950"]:not(:where([data-bd-button-surface="editor"] a)):hover,
-  a[class~="bg-slate-900"]:not(:where([data-bd-button-surface="editor"] a)):hover,
-  a[class~="bg-[#001e40]"]:not(:where([data-bd-button-surface="editor"] a)):hover,
-  a[class~="bg-[#002FA7]"]:not(:where([data-bd-button-surface="editor"] a)):hover,
-  a[class~="bg-blue-700"]:not(:where([data-bd-button-surface="editor"] a)):hover {
+  button:where(:not(.ant-btn, [class^="ant-"], [class*=" ant-"], .ant-popover *, .ant-dropdown *))[class~="bg-slate-950"]:not(:disabled):not([data-bd-button-appearance="status"]):not(:where([data-bd-button-surface="editor"] button)):hover,
+  button:where(:not(.ant-btn, [class^="ant-"], [class*=" ant-"], .ant-popover *, .ant-dropdown *))[class~="bg-slate-900"]:not(:disabled):not([data-bd-button-appearance="status"]):not(:where([data-bd-button-surface="editor"] button)):hover,
+  button:where(:not(.ant-btn, [class^="ant-"], [class*=" ant-"], .ant-popover *, .ant-dropdown *))[class~="bg-[#001e40]"]:not(:disabled):not([data-bd-button-appearance="status"]):not(:where([data-bd-button-surface="editor"] button)):hover,
+  button:where(:not(.ant-btn, [class^="ant-"], [class*=" ant-"], .ant-popover *, .ant-dropdown *))[class~="bg-[#002FA7]"]:not(:disabled):not([data-bd-button-appearance="status"]):not(:where([data-bd-button-surface="editor"] button)):hover,
+  button:where(:not(.ant-btn, [class^="ant-"], [class*=" ant-"], .ant-popover *, .ant-dropdown *))[class~="bg-blue-600"]:not(:disabled):not([data-bd-button-appearance="status"]):not(:where([data-bd-button-surface="editor"] button)):hover,
+  button:where(:not(.ant-btn, [class^="ant-"], [class*=" ant-"], .ant-popover *, .ant-dropdown *))[class~="bg-blue-700"]:not(:disabled):not([data-bd-button-appearance="status"]):not(:where([data-bd-button-surface="editor"] button)):hover,
+  button:where(:not(.ant-btn, [class^="ant-"], [class*=" ant-"], .ant-popover *, .ant-dropdown *))[class~="bg-indigo-700"]:not(:disabled):not([data-bd-button-appearance="status"]):not(:where([data-bd-button-surface="editor"] button)):hover,
+  button:where(:not(.ant-btn, [class^="ant-"], [class*=" ant-"], .ant-popover *, .ant-dropdown *))[class~="bg-emerald-600"]:not(:disabled):not([data-bd-button-appearance="status"]):not(:where([data-bd-button-surface="editor"] button)):hover,
+  button:where(:not(.ant-btn, [class^="ant-"], [class*=" ant-"], .ant-popover *, .ant-dropdown *))[class~="bg-emerald-700"]:not(:disabled):not([data-bd-button-appearance="status"]):not(:where([data-bd-button-surface="editor"] button)):hover,
+  a:where(:not(.ant-btn))[class~="bg-slate-950"]:not(:where([data-bd-button-surface="editor"] a)):hover,
+  a:where(:not(.ant-btn))[class~="bg-slate-900"]:not(:where([data-bd-button-surface="editor"] a)):hover,
+  a:where(:not(.ant-btn))[class~="bg-[#001e40]"]:not(:where([data-bd-button-surface="editor"] a)):hover,
+  a:where(:not(.ant-btn))[class~="bg-[#002FA7]"]:not(:where([data-bd-button-surface="editor"] a)):hover,
+  a:where(:not(.ant-btn))[class~="bg-blue-700"]:not(:where([data-bd-button-surface="editor"] a)):hover {
     border-color: var(--bd-accent-dark);
     background-color: var(--bd-accent-dark);
   }
@@ -522,7 +522,7 @@ button:disabled:not([class~="text-white"]):not([class~="!text-white"]) {
 }
 
 .app-header-menu-trigger:hover,
-.app-header-menu[open] .app-header-menu-trigger {
+.app-header-menu[data-open] .app-header-menu-trigger {
   border-color: #1960a3;
   background: #eff6ff;
   color: #0f4c81;
@@ -869,6 +869,67 @@ button:disabled:not([class~="text-white"]):not([class~="!text-white"]) {
   padding: 1.25rem 1.5rem;
 }
 
+/* The property browser is a dense desktop list; keep its secondary scope/filter
+ * chrome compact without changing the shared list shell used by other objects. */
+.property-list-browser [data-list-report-slot="scope"] {
+  padding-block: var(--bd-space-2);
+}
+
+.property-list-browser [data-list-report-slot="filters"] {
+  padding-block: var(--bd-space-3);
+}
+
+.bd-property-list-up {
+  align-items: center;
+  display: inline-flex;
+  gap: .35rem;
+  min-height: 32px;
+  border-radius: 4px;
+  color: var(--bd-muted);
+  font-size: .8125rem;
+  font-weight: 500;
+}
+.bd-property-list-up:hover { text-decoration: underline; color: var(--bd-ink); }
+.bd-property-list-up:focus-visible { outline: 2px solid var(--bd-accent); outline-offset: 3px; }
+
+/* The property list already has persistent navigation and a primary action in
+ * the toolbar. Keep the page title on the canvas and the records on one surface. */
+@media (min-width: 1024px) {
+  .property-list-browser [data-list-report-slot="summary"] {
+    padding-block: .55rem;
+    align-content: center;
+    background: var(--bd-surface);
+  }
+  .property-list-browser [role="columnheader"] {
+    font-size: .75rem;
+    font-weight: 550;
+  }
+  .property-list-browser [role="row"] > [role="cell"]:last-child > [data-list-row-ignore] p[data-list-row-ignore] {
+    /* The reversible archive action explains its consequence again in the confirmation. */
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    padding: 0;
+    overflow: hidden;
+    clip-path: inset(50%);
+    white-space: nowrap;
+  }
+
+  .bd-property-list-page > header.bd-page-header {
+    margin-block: 0 1rem;
+    border: 0;
+    border-radius: 0;
+    padding: 0;
+    background: transparent;
+  }
+
+  .bd-property-list-page > header.bd-page-header h1 {
+    font-size: 1.5rem;
+    font-weight: 650;
+    line-height: 1.35;
+  }
+}
+
 .bd-back-to-parent {
   margin-bottom: 1rem;
 }
@@ -1012,8 +1073,8 @@ button:disabled:not([class~="text-white"]):not([class~="!text-white"]) {
   background-color: #f5f7ff !important;
 }
 
-.bd-organize-page .organize-object-browser [data-organize-object-filters] > button,
-.bd-organize-page .organize-object-browser [data-organize-object-filters] > a {
+.bd-organize-page .organize-object-browser [data-organize-object-filters] > button:not(.ant-btn),
+.bd-organize-page .organize-object-browser [data-organize-object-filters] > a:not(.ant-btn) {
   min-height: var(--bd-control-height-touch) !important;
 }
 
@@ -1107,3 +1168,35 @@ button:disabled:not([class~="text-white"]):not([class~="!text-white"]) {
     transform: translateY(0) scale(1);
   }
 }
+
+/* Prevent document heading margins from shifting a neighbouring help control. */
+.bd-title-with-help { display: flex; align-items: center; gap: .5rem; }
+.bd-title-with-help > h1 { margin-block: 0; }
+
+/* Shared desktop frame. Public authentication and printed documents keep their own layout. */
+.bd-native-property-shell { display:none }
+.bd-legacy-property-shell { display:contents }
+@media(min-width:1024px){
+ .bd-native-property-shell {display:contents}
+ .bd-legacy-property-shell {display:none}
+ .bd-native-property-shell > header {position:fixed;inset:0 0 auto;z-index:42}
+ .bd-native-property-shell > aside {position:fixed;inset:52px auto 0 0;overflow:auto;z-index:40}
+ body:has(.bd-native-property-shell) main.app-main {padding:68px 24px 48px 224px;min-height:100vh;background:#f5f5f5}
+ body:has(.bd-native-property-shell[data-folded="true"]) main.app-main {padding-left:96px}
+ body:has(.bd-native-property-shell[data-object-editor]) .bd-back-to-parent {display:none}
+}
+
+.bd-shell-location { min-width:0; overflow:hidden; }
+.bd-shell-location > nav { min-width:0; overflow:hidden; }
+.bd-shell-location .ant-breadcrumb ol { flex-wrap:nowrap; }
+body:has(.broker-desk-auth-route) .bd-native-property-shell { display:none; }
+body:has(.broker-desk-auth-route) main.app-main { padding:0; }
+@media print {
+  .bd-native-property-shell, .app-mobile-header, .bd-back-to-parent {display:none !important}
+  body:has(.bd-native-property-shell) main.app-main { padding:0; background:white; }
+}
+.bd-card-heading { margin:0; font:inherit; white-space:normal; }
+.bd-card-description { margin:0 0 16px; color:var(--bd-muted); }
+.bd-state-heading { font:inherit; margin:0; }
+.bd-system-state { width:min(100%, 640px); margin:8vh auto; }
+.bd-settings-content { width:min(320px,calc(100vw - 48px)); max-height:72vh; overflow:auto; }

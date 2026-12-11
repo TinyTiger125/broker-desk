@@ -9,10 +9,10 @@ export type GuaranteeFormsMessages = {
 
 const MESSAGES: Record<Locale, GuaranteeFormsMessages> = {
   ja: {
-    title: "会社書式ライブラリ",
-    disabled: "会社書式ライブラリは現在、対象の非本番ワークスペースでのみ利用できます。",
-    permissionDenied: "この会社書式ライブラリを利用する権限がありません。",
-    returnHome: "会社ホームへ戻る",
+    title: "会社の書式一覧",
+    disabled: "会社の書式一覧は現在、指定のテスト用ワークスペースでのみ利用できます。",
+    permissionDenied: "この会社の書式一覧を利用する権限がありません。",
+    returnHome: "ホームに戻る",
   },
   zh: {
     title: "公司表格库",

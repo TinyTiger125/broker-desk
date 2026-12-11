@@ -1,15 +1,16 @@
-import Link from "next/link";
+import { RelationshipTreePanel, RelationshipTreeState } from "@/components/relationship-tree-panel";
 import { listBrokerageCasesForContext, type BrokerageCase } from "@/lib/data";
 import { listHubParties, listHubProperties } from "@/lib/hub";
 import { getLocale, type Locale } from "@/lib/locale";
 import { requireTenantSession } from "@/lib/tenant-session";
 import { createRequestContext } from "@/lib/visibility-resolver";
+import { buildCaseFromPropertyRelationshipHref, buildPropertyEditHref, normalizeRelationshipReturnTo } from "@/lib/relationship-navigation";
 import { notFound } from "next/navigation";
 
 export const dynamic = "force-dynamic";
 
 type RelationshipTreePageProps = {
-  searchParams?: Promise<{ type?: string; id?: string }>;
+  searchParams?: Promise<{ type?: string; id?: string; returnTo?: string }>;
 };
 
 type TreeType = "case" | "party" | "property";
@@ -24,17 +25,17 @@ type RelationNode = {
 
 const copyByLocale = {
   ja: {
-    title: "関係エクスプローラー",
-    desc: "保存済みの明示的な関係だけを確認します。推測されたつながりは表示しません。",
+    title: "関係図",
+    desc: "登録済みの関係だけを表示します。推測によるつながりは表示しません。",
     root: "選択した対象",
-    connections: "明示的な関係",
+    connections: "登録済みの関係",
     case: "案件",
     party: "関係者",
     property: "物件",
-    back: "整理情報へ戻る",
+    back: "情報整理へ戻る",
     open: "開く",
-    empty: "保存済みの明示的な関係はありません。",
-    noSelection: "対象を選択すると、確認できる明示的な関係を表示します。",
+    empty: "登録済みの関係はありません。",
+    noSelection: "対象を選択すると、登録済みの関係を表示します。",
     noObject: "対象が見つかりません。",
   },
   zh: {
@@ -76,31 +77,11 @@ function getPrimaryPartyId(confirmedDataJson: Record<string, unknown>): string |
   return typeof value === "string" && value.trim() ? value.trim() : undefined;
 }
 
-function nodeLink(node: RelationNode, copy: Record<string, string>) {
-  const content = (
-    <div className="flex min-w-0 items-start justify-between gap-4 py-3">
-      <div className="min-w-0">
-        <p className="truncate text-sm font-bold text-slate-950">{node.title}</p>
-        <p className="mt-1 truncate text-xs text-slate-500">{node.subtitle}</p>
-      </div>
-      {node.href ? <span className="shrink-0 text-xs font-bold text-[#002FA7]">{copy.open}</span> : null}
-    </div>
-  );
-
-  if (!node.href) return <li key={`${node.kind}-${node.id}`} className="border-b border-slate-100 last:border-0">{content}</li>;
-  return (
-    <li key={`${node.kind}-${node.id}`} className="border-b border-slate-100 last:border-0">
-      <Link href={node.href} className="block rounded-md px-2 hover:bg-blue-50 focus:outline-none focus:ring-2 focus:ring-[#002FA7]">
-        {content}
-      </Link>
-    </li>
-  );
-}
-
 export default async function RelationshipTreePage({ searchParams }: RelationshipTreePageProps) {
   const [locale, session] = await Promise.all([getLocale(), requireTenantSession({ permission: "record.read" })]);
   const copy = copyByLocale[locale];
   const params = searchParams ? await searchParams : undefined;
+  const relationshipReturnTo = normalizeRelationshipReturnTo(params?.returnTo);
   if (params?.type && !isTreeType(params.type)) notFound();
   const requestedType = isTreeType(params?.type) ? params.type : undefined;
   const requestedId = String(params?.id ?? "").trim();
@@ -121,21 +102,21 @@ export default async function RelationshipTreePage({ searchParams }: Relationshi
   const root: RelationNode | undefined = selectedCase
     ? { id: selectedCase.id, title: displayCaseTitle(selectedCase), subtitle: copy.case, href: `/cases/${encodeURIComponent(selectedCase.id)}`, kind: "case" }
     : selectedParty
-      ? { id: selectedParty.id, title: selectedParty.name, subtitle: copy.party, href: `/parties/${encodeURIComponent(selectedParty.id)}/edit`, kind: "party" }
+      ? { id: selectedParty.id, title: selectedParty.name, subtitle: copy.party, href: `/clients/${encodeURIComponent(selectedParty.id)}/edit`, kind: "party" }
       : selectedProperty
-        ? { id: selectedProperty.id, title: selectedProperty.name, subtitle: selectedProperty.area || copy.property, href: `/properties/${encodeURIComponent(selectedProperty.id)}/edit`, kind: "property" }
+        ? { id: selectedProperty.id, title: selectedProperty.name, subtitle: selectedProperty.area || copy.property, href: buildPropertyEditHref(selectedProperty.id, relationshipReturnTo), kind: "property" }
         : undefined;
 
   const relatedNodes: RelationNode[] = [];
   if (selectedCase) {
     if (selectedCase.primaryPropertyId) {
       const property = properties.find((item) => item.id === selectedCase.primaryPropertyId);
-      if (property) relatedNodes.push({ id: property.id, title: property.name, subtitle: copy.property, href: `/properties/${encodeURIComponent(property.id)}/edit`, kind: "property" });
+      if (property) relatedNodes.push({ id: property.id, title: property.name, subtitle: copy.property, href: buildPropertyEditHref(property.id, relationshipReturnTo), kind: "property" });
     }
     const primaryPartyId = getPrimaryPartyId(selectedCase.confirmedDataJson);
     if (primaryPartyId) {
       const party = parties.find((item) => item.id === primaryPartyId);
-      if (party) relatedNodes.push({ id: party.id, title: party.name, subtitle: copy.party, href: `/parties/${encodeURIComponent(party.id)}/edit`, kind: "party" });
+      if (party) relatedNodes.push({ id: party.id, title: party.name, subtitle: copy.party, href: `/clients/${encodeURIComponent(party.id)}/edit`, kind: "party" });
     }
   } else if (selectedParty) {
     for (const item of cases) {
@@ -146,7 +127,7 @@ export default async function RelationshipTreePage({ searchParams }: Relationshi
   } else if (selectedProperty) {
     for (const item of cases) {
       if (item.primaryPropertyId === selectedProperty.id) {
-        relatedNodes.push({ id: item.id, title: displayCaseTitle(item), subtitle: copy.case, href: `/cases/${encodeURIComponent(item.id)}`, kind: "case" });
+        relatedNodes.push({ id: item.id, title: displayCaseTitle(item), subtitle: copy.case, href: buildCaseFromPropertyRelationshipHref(item.id, selectedProperty.id, relationshipReturnTo), kind: "case" });
       }
     }
   }
@@ -157,6 +138,7 @@ export default async function RelationshipTreePage({ searchParams }: Relationshi
     ? [{ label: copy.connections, nodes: relatedNodes }]
     : [];
 
+  const backHref = selectedProperty ? buildPropertyEditHref(selectedProperty.id, relationshipReturnTo) : "/organize-center";
   return (
     <div className="space-y-6 pb-12">
       <header className="flex flex-col gap-3 border-b border-slate-200 pb-5 md:flex-row md:items-end md:justify-between">
@@ -164,40 +146,17 @@ export default async function RelationshipTreePage({ searchParams }: Relationshi
           <h1 className="text-3xl font-black tracking-tight text-slate-950">{copy.title}</h1>
           <p className="mt-2 max-w-3xl text-sm font-semibold leading-6 text-slate-600">{copy.desc}</p>
         </div>
-        <Link href="/organize-center" className="inline-flex min-h-10 items-center justify-center rounded-lg border border-slate-300 bg-white px-4 text-sm font-black text-slate-800 hover:bg-slate-50">
+        <a href={backHref} className="inline-flex min-h-10 items-center justify-center rounded-lg border border-slate-300 bg-white px-4 text-sm font-black text-slate-800 hover:bg-slate-50">
           {copy.back}
-        </Link>
+        </a>
       </header>
 
       {!requestedType || !requestedId ? (
-        <section className="border-l-4 border-slate-300 bg-slate-50 p-5 text-sm font-semibold text-slate-600">{copy.noSelection}</section>
+        <RelationshipTreeState type="info" message={copy.noSelection} />
       ) : !root ? (
-        <section className="border-l-4 border-amber-300 bg-amber-50 p-5 text-sm font-semibold text-amber-800">{copy.noObject}</section>
+        <RelationshipTreeState type="warning" message={copy.noObject} />
       ) : (
-        <section className="grid min-w-0 gap-5 lg:grid-cols-[minmax(17rem,20rem)_minmax(0,1fr)]">
-          <aside className="min-w-0 border-b border-slate-200 pb-4 lg:border-b-0 lg:border-r lg:pb-0 lg:pr-5">
-            <p className="text-xs font-black text-[#002FA7]">{copy.root}</p>
-            <div className="mt-3 border-l-4 border-[#002FA7] bg-blue-50 px-4 py-3">
-              <p className="truncate text-base font-black text-slate-950">{root.title}</p>
-              <p className="mt-1 text-xs font-semibold text-slate-600">{root.subtitle}</p>
-            </div>
-          </aside>
-          <div className="min-w-0">
-            {groups.map((group) => (
-              <section key={group.label}>
-                <div className="flex items-center justify-between border-b border-slate-200 pb-2">
-                  <h2 className="text-base font-black text-slate-950">{group.label}</h2>
-                  <span className="text-xs font-semibold text-slate-500">{group.nodes.length}</span>
-                </div>
-                {group.nodes.length > 0 ? (
-                  <ul className="mt-1">{group.nodes.map((node) => nodeLink(node, copy))}</ul>
-                ) : (
-                  <p className="mt-4 border-l-4 border-slate-200 bg-slate-50 p-4 text-sm font-semibold text-slate-500">{copy.empty}</p>
-                )}
-              </section>
-            ))}
-          </div>
-        </section>
+        <RelationshipTreePanel root={root} groups={groups} copy={copy} />
       )}
     </div>
   );

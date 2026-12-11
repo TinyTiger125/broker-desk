@@ -15,7 +15,9 @@ import { HelpHint } from "@/components/help-hint";
 import { handleFocusDialogEscape, requestFocusDialogClose } from "@/components/focus-dialog-guards";
 import { ActionBar, FormSection, PageFrame, PageHeader, ResponsiveFormShell, StateSurface } from "@/components/layout-system";
 import layoutStyles from "@/components/layout-system/layout-system.module.css";
-import { Button } from "@/components/ui-foundation";
+import { AntFormSelect } from "@/components/native-form-select";
+import { EntryArea, EntryInput } from "@/components/entry-controls";
+import { Button as AntButton, Checkbox } from "antd";
 import type { Locale } from "@/lib/locale";
 import { safeEntryPreviewCandidates, type EntryPreviewState } from "@/lib/entry-preview";
 import { CASE_FIELD_DEFINITIONS, CASE_FIELD_KEY_SET } from "@/lib/case-field-catalog";
@@ -80,12 +82,12 @@ const copy = {
   ja: {
     close: "閉じる",
     title: "案件を新規作成",
-    description: "案件項目、人物・物件の関連、資料を一つの画面で整理します。案件名を入力して資料を読み取ると、判読できた既存項目は正式な案件記録としてすぐ保存され、保存後も確認・修正できます。",
+    description: "案件項目、関係者・物件の関連、資料を一つの画面で整理します。案件名を入力して資料を読み取ると、判読できた既存項目は正式な案件記録としてすぐ保存され、保存後も確認・修正できます。",
     caseInfo: "案件情報",
     workflowType: "案件種別",
     caseTitle: "案件名",
     upload: "案件資料",
-    uploadDescription: "先に案件名を入力してください。資料の読み取りが終わると、判読できた案件項目と原本は正式な案件記録としてすぐ保存されます。人物・物件は別途選択します。",
+    uploadDescription: "先に案件名を入力してください。資料の読み取りが終わると、判読できた案件項目と原本は正式な案件記録としてすぐ保存されます。関係者・物件は別途選択します。",
     titleNeeded: "自動保存には案件名が必要です。先に入力してください。",
     existingCase: "類似する既存案件",
     existingCaseHint: "現在のアカウントで確認できる候補です。開いて内容を確認し、同名作成は明示して続けてください。",
@@ -96,11 +98,11 @@ const copy = {
     uploadKindCustomer: "顧客・申込人資料",
     uploadKindProperty: "物件資料",
     uploadFile: "PDF、画像、Excel を選択",
-    draft: "案件草稿",
-    draftSummary: "現在の案件草稿の概要",
-    draftSessionOnly: "この概要と草稿は現在のページセッション内のみ保持され、ページを再読み込みすると引き継がれません。",
+    draft: "案件下書き",
+    draftSummary: "案件概要",
+    draftSessionOnly: "この案件概要と下書きは現在のページセッション内のみ保持され、ページを再読み込みすると引き継がれません。",
     draftNote: "案件作成前は正式な関連付けを保存しません",
-    draftPeopleCount: "人物草稿",
+    draftPeopleCount: "関係者の下書き",
     draftRoles: "役割の概要",
     draftPrimaryApplicant: "主たる申込人",
     draftPrimaryProperty: "主たる物件",
@@ -109,38 +111,38 @@ const copy = {
     guaranteeRequirementsMissing: "保証申請の出力には、主たる申込人と主たる物件の両方が必要です。案件の作成自体は妨げません。",
     guaranteeRequirementsReady: "保証申請の出力に必要な主たる申込人と主たる物件が設定されています。",
     outputEligibilityNote: "主たる申込人または主たる物件が未設定でも案件は作成できます。保証申請の出力には、両方の設定が必要です。",
-    peopleDraft: "人物草稿",
-    selectPerson: "既存の人物を選択",
-    peopleEmpty: "人物はまだ草稿に追加されていません。",
-    removeDraft: "草稿から外す",
-    quickCreatePerson: "人物をクイック作成",
-    propertyDraft: "主たる物件草稿",
+    peopleDraft: "関係者の下書き",
+    selectPerson: "既存の関係者を選択",
+    peopleEmpty: "関係者はまだ下書きに追加されていません。",
+    removeDraft: "下書きから外す",
+    quickCreatePerson: "関係者を作成",
+    propertyDraft: "主たる物件の下書き",
     selectProperty: "既存の物件を選択",
-    propertyEmpty: "主たる物件はまだ草稿に追加されていません。",
-    quickCreateProperty: "物件をクイック作成",
+    propertyEmpty: "主たる物件はまだ下書きに追加されていません。",
+    quickCreateProperty: "物件を作成",
     cancel: "キャンセル",
     create: "案件を作成",
     creating: "作成中…",
-    caseSaveError: "案件を保存できませんでした。現在の草稿を残したまま、もう一度お試しください。",
-    createPerson: "人物を作成",
-    choosePerson: "既存の人物を選択",
+    caseSaveError: "案件を保存できませんでした。現在の下書きを残したまま、もう一度お試しください。",
+    createPerson: "関係者を作成",
+    choosePerson: "既存の関係者を選択",
     createProperty: "物件を作成",
     chooseProperty: "主たる物件を選択",
     searchPerson: "氏名、電話番号、またはIDで検索",
     searchProperty: "物件名、所在地、またはIDで検索",
-    quickCreate: "クイック作成",
+    quickCreate: "作成",
     quickCreateRoles: "作成後の案件内役割",
     noCandidates: "関連付け可能な資料がありません。",
     select: "選択",
-    alreadyInDraft: "この草稿に追加済み",
+    alreadyInDraft: "この下書きに追加済み",
     roles: "案件での役割",
-    addToDraft: "草稿に追加",
-    personRequired: "先に人物を選択してください。",
+    addToDraft: "下書きに追加",
+    personRequired: "先に関係者を選択してください。",
     roleRequired: "案件での役割を1つ以上選択してください。",
     primaryApplicantUnique: "主たる申込人は1案件につき1名までです。",
-    replacePropertyConfirm: "この案件草稿の主たる物件を変更しますか？",
-    cancelCaseConfirm: "案件作成をキャンセルしますか？作成済みの主資料は残ります。",
-    quickCreateFeedback: "主資料を作成し、この案件草稿に追加しました。案件作成後に正式に関連付けられます。",
+    replacePropertyConfirm: "この案件下書きの主たる物件を変更しますか？",
+    cancelCaseConfirm: "案件作成をキャンセルしますか？作成済みの関係者・物件は残ります。",
+    quickCreateFeedback: "関係者または物件を作成し、この案件下書きに追加しました。案件作成後に正式に関連付けられます。",
   },
   zh: {
     close: "关闭",
@@ -352,7 +354,7 @@ export function FocusDialog({ title, closeLabel, onClose, returnFocusRef, closeD
       <div ref={dialogRef} role="dialog" aria-modal="true" aria-labelledby="case-association-dialog-title" className={layoutStyles.dialogSurface}>
         <header className={layoutStyles.dialogHeader}>
           <h2 id="case-association-dialog-title" className="text-base font-black text-slate-950">{title}</h2>
-          <button type="button" onClick={requestClose} disabled={closeDisabled} aria-disabled={closeDisabled || undefined} aria-label={closeLabel} className={layoutStyles.dialogClose}>×</button>
+          <AntButton type="text" onClick={requestClose} disabled={closeDisabled} aria-disabled={closeDisabled || undefined} aria-label={closeLabel} className={layoutStyles.dialogClose}>×</AntButton>
         </header>
         <div className={layoutStyles.dialogBody}>{children}</div>
         {footer ? <div className={layoutStyles.dialogFooter}>{footer}</div> : null}
@@ -617,8 +619,8 @@ export function CaseAssociationDraft({
         <FormSection className="space-y-3">
           <h2 className="text-base font-black text-slate-950">{text.caseInfo}</h2>
           <div className="grid gap-3 md:grid-cols-2">
-            <label className="space-y-1 text-sm font-semibold text-slate-700"><span>{text.workflowType}</span><select name="workflowType" value={workflowType} onChange={(event) => setWorkflowType(event.target.value)} className="min-h-11 w-full rounded-lg border border-slate-300 bg-white px-3 py-2.5 text-base text-slate-900 focus:border-[#0046ad] focus:ring-2 focus:ring-blue-100 sm:text-sm">{workflowGroups.map((group) => <optgroup key={group.id} label={group.label}>{group.options.map((option) => <option key={option.value} value={option.value}>{option.label}</option>)}</optgroup>)}</select></label>
-            <div className="space-y-1 text-sm font-semibold text-slate-700"><label htmlFor="new-case-title">{text.caseTitle}</label><input id="new-case-title" name="caseTitle" value={caseTitle} onChange={(event) => { setCaseTitle(event.target.value); setAllowDuplicateCase(false); }} className="min-h-11 w-full rounded-lg border border-slate-300 px-3 py-2.5 text-base text-slate-900 focus:border-[#0046ad] focus:ring-2 focus:ring-blue-100 sm:text-sm" />{caseTitle.trim() ? <label className="flex items-start gap-2 pt-1 text-xs font-semibold text-slate-700"><input type="checkbox" data-case-allow-duplicate checked={allowDuplicateCase} onChange={(event) => setAllowDuplicateCase(event.target.checked)} className="mt-0.5" />{text.allowDuplicateCase}</label> : null}{existingCaseMatches.length > 0 ? <div className="space-y-1 rounded-lg border border-amber-200 bg-amber-50 p-2 text-xs text-amber-900"><p className="font-bold">{text.existingCase}</p><p className="font-normal leading-5 text-amber-800">{text.existingCaseHint}</p>{existingCaseMatches.map((item) => <Link key={item.id} href={`/cases/${encodeURIComponent(item.id)}`} className="block rounded px-1 py-1 underline hover:bg-amber-100 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-[#0046ad]">{item.title}</Link>)}{existingCaseMatchesAll.length > existingCaseMatches.length ? <p className="font-normal text-amber-800">+{existingCaseMatchesAll.length - existingCaseMatches.length}</p> : null}{existingCaseExactMatch ? <><p role="alert" className="pt-1 font-bold text-rose-800">{text.duplicateCase}</p><button type="button" onClick={() => setAllowDuplicateCase(true)} className="mt-1 rounded border border-amber-300 bg-white px-2 py-1 font-bold text-amber-900 hover:bg-amber-100 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-[#0046ad]">{text.continueDuplicateCase}</button></> : null}</div> : null}</div>
+            <label className="space-y-1 text-sm font-semibold text-slate-700"><span>{text.workflowType}</span><select name="workflowType" value={workflowType} onChange={(event) => setWorkflowType(event.target.value)} className="min-h-11 w-full">{workflowGroups.map((group) => <optgroup key={group.id} label={group.label}>{group.options.map((option) => <option key={option.value} value={option.value}>{option.label}</option>)}</optgroup>)}</select></label>
+            <div className="space-y-1 text-sm font-semibold text-slate-700"><label htmlFor="new-case-title">{text.caseTitle}</label><EntryInput id="new-case-title" name="caseTitle" value={caseTitle} onChange={(event) => { setCaseTitle(event.target.value); setAllowDuplicateCase(false); }} aria-label={text.caseTitle} />{caseTitle.trim() ? <div className="pt-1 text-xs font-semibold text-slate-700"><Checkbox data-case-allow-duplicate checked={allowDuplicateCase} onChange={(event) => setAllowDuplicateCase(event.target.checked)}>{text.allowDuplicateCase}</Checkbox></div> : null}{existingCaseMatches.length > 0 ? <div className="space-y-1 rounded-lg border border-amber-200 bg-amber-50 p-2 text-xs text-amber-900"><p className="font-bold">{text.existingCase}</p><p className="font-normal leading-5 text-amber-800">{text.existingCaseHint}</p>{existingCaseMatches.map((item) => <Link key={item.id} href={`/cases/${encodeURIComponent(item.id)}`} className="block rounded px-1 py-1 underline hover:bg-amber-100 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-[#0046ad]">{item.title}</Link>)}{existingCaseMatchesAll.length > existingCaseMatches.length ? <p className="font-normal text-amber-800">+{existingCaseMatchesAll.length - existingCaseMatches.length}</p> : null}{existingCaseExactMatch ? <><p role="alert" className="pt-1 font-bold text-rose-800">{text.duplicateCase}</p><AntButton type="default" onClick={() => setAllowDuplicateCase(true)}>{text.continueDuplicateCase}</AntButton></> : null}</div> : null}</div>
           </div>
         </FormSection>
 
@@ -632,15 +634,13 @@ export function CaseAssociationDraft({
           <div className="grid gap-3 md:grid-cols-2">
             <label className="space-y-2 text-sm font-semibold text-slate-700">
               <span className="flex min-h-7 items-center">{text.uploadKind}</span>
-                <select
-                name="previewKind"
-                value={previewKind}
-                onChange={(event) => setPreviewKind(event.target.value as PreviewKind)}
-                className="min-h-11 w-full rounded-lg border border-slate-300 bg-white px-3 py-2.5 text-base text-slate-900 focus:border-[#0046ad] focus:ring-2 focus:ring-blue-100 sm:text-sm"
-              >
-                <option value="customer">{text.uploadKindCustomer}</option>
-                <option value="property">{text.uploadKindProperty}</option>
-              </select>
+                <AntFormSelect
+                  name="previewKind"
+                  value={previewKind}
+                  onValueChange={(value) => setPreviewKind(value as PreviewKind)}
+                  options={[{ value: "customer", label: text.uploadKindCustomer }, { value: "property", label: text.uploadKindProperty }]}
+                  aria-label={text.uploadKind}
+                />
             </label>
             <EntryFilePicker locale={locale} files={entryFiles} onFilesChange={updateEntryFiles} name="caseUploadFile" disabled={pending} compact />
           </div>
@@ -650,7 +650,7 @@ export function CaseAssociationDraft({
 
         <FormSection className="space-y-3" aria-labelledby="case-fields-heading">
           <div className="flex flex-wrap items-center justify-between gap-3">
-            <h2 id="case-fields-heading" className="inline-flex items-center gap-2 text-base font-black text-slate-950">{locale === "zh" ? "案件字段草稿" : locale === "ko" ? "안건 필드 초안" : "案件項目の草稿"}<HelpHint id="case-fields-help" label={locale === "zh" ? "案件字段草稿" : locale === "ko" ? "안건 필드 초안" : "案件項目の草稿"}>{locale === "zh" ? "仅使用现有案件字段；保存前不会创建人物或物件" : locale === "ko" ? "기존 안건 필드만 사용하며 저장 전에는 관계자나 매물을 만들지 않습니다" : "既存の案件項目だけを使用し、保存前に人物・物件は作成しません"}</HelpHint></h2>
+            <h2 id="case-fields-heading" className="inline-flex items-center gap-2 text-base font-black text-slate-950">{locale === "zh" ? "案件字段草稿" : locale === "ko" ? "안건 필드 초안" : "案件項目の下書き"}<HelpHint id="case-fields-help" label={locale === "zh" ? "案件字段草稿" : locale === "ko" ? "안건 필드 초안" : "案件項目の下書き"}>{locale === "zh" ? "仅使用现有案件字段；保存前不会创建人物或物件" : locale === "ko" ? "기존 안건 필드만 사용하며 저장 전에는 관계자나 매물을 만들지 않습니다" : "既存の案件項目だけを使用し、保存前に関係者・物件は作成しません"}</HelpHint></h2>
           </div>
           <div data-case-entry-fields className="space-y-2">
             {CASE_ENTRY_FIELD_GROUPS.map((group) => <details key={group.id} data-case-entry-group={group.id} className="rounded-lg border border-slate-200 bg-white px-3 py-2">
@@ -662,7 +662,7 @@ export function CaseAssociationDraft({
               return (
                 <label key={field.fieldKey} className={`space-y-1 text-sm font-semibold text-slate-700 ${isTextarea ? "md:col-span-2" : ""}`}>
                   <span>{field.label}</span>
-                  {isTextarea ? <textarea id={`case-${field.fieldKey}`} name={`casePreviewField:${field.fieldKey}`} value={value} onChange={(event) => updateCaseField(field.fieldKey, event.target.value)} rows={2} className="min-h-11 w-full rounded-lg border border-slate-300 px-3 py-2.5 text-base text-slate-900 focus:border-[#0046ad] focus:ring-2 focus:ring-blue-100 sm:text-sm" /> : <input id={`case-${field.fieldKey}`} name={`casePreviewField:${field.fieldKey}`} type={inputType} value={value} onChange={(event) => updateCaseField(field.fieldKey, event.target.value)} inputMode={field.valueKind === "number" || field.valueKind.startsWith("money") ? "decimal" : undefined} className="min-h-11 w-full rounded-lg border border-slate-300 px-3 py-2.5 text-base text-slate-900 focus:border-[#0046ad] focus:ring-2 focus:ring-blue-100 sm:text-sm" />}
+                  {isTextarea ? <EntryArea id={`case-${field.fieldKey}`} name={`casePreviewField:${field.fieldKey}`} value={value} onChange={(event) => updateCaseField(field.fieldKey, event.target.value)} rows={2} aria-label={field.label} /> : <EntryInput id={`case-${field.fieldKey}`} name={`casePreviewField:${field.fieldKey}`} type={inputType} value={value} onChange={(event) => updateCaseField(field.fieldKey, event.target.value)} inputMode={field.valueKind === "number" || field.valueKind.startsWith("money") ? "decimal" : undefined} aria-label={field.label} />}
                 </label>
               );
               })}</div>
@@ -690,14 +690,14 @@ export function CaseAssociationDraft({
           <p role="note" className="text-sm text-slate-500">{text.draftSessionOnly}</p>
           <div className="grid gap-4 border-t border-slate-200 pt-4 lg:grid-cols-2">
             <div className="space-y-2">
-              <div className="flex items-center justify-between gap-2"><h3 className="text-sm font-black text-slate-900">{text.peopleDraft} ({parties.length})</h3><button type="button" data-case-association-focus-target onClick={(event) => { focusReturnRef.current = event.currentTarget; openPersonDrawer(); }} className="min-h-11 rounded-lg border border-slate-300 px-3 py-2 text-sm font-black text-slate-700 hover:bg-slate-50 focus-visible:outline focus-visible:outline-2 focus-visible:outline-[#0046ad]">{text.selectPerson}</button></div>
-              {parties.length === 0 ? <p className="text-sm text-slate-500">{text.peopleEmpty}</p> : <div className="space-y-2">{parties.map((party) => <div key={party.partyId} className="flex items-start justify-between gap-3 rounded-lg bg-slate-50 px-3 py-2"><div className="min-w-0"><p className="truncate text-sm font-bold text-slate-900">{candidates.find((candidate) => candidate.id === party.partyId)?.name ?? party.partyId}</p><p className="mt-1 text-xs text-slate-600">{party.roles.map((role) => getCasePersonRoleLabel(locale, role)).join("、")}</p></div><button type="button" onClick={() => removeParty(party.partyId)} className="shrink-0 min-h-11 rounded px-2 py-1 text-sm font-bold text-slate-600 hover:bg-white">{text.removeDraft}</button></div>)}</div>}
-              <button type="button" data-case-association-focus-target onClick={(event) => { focusReturnRef.current = event.currentTarget; openPersonDrawer(); openPersonCreate(); }} className="inline-flex min-h-11 items-center text-sm font-bold text-[#0046ad] underline underline-offset-2">{text.quickCreatePerson}</button>
+              <div className="flex items-center justify-between gap-2"><h3 className="text-sm font-black text-slate-900">{text.peopleDraft} ({parties.length})</h3><AntButton type="default" data-case-association-focus-target onClick={(event) => { focusReturnRef.current = event.currentTarget; openPersonDrawer(); }}>{text.selectPerson}</AntButton></div>
+              {parties.length === 0 ? <p className="text-sm text-slate-500">{text.peopleEmpty}</p> : <div className="space-y-2">{parties.map((party) => <div key={party.partyId} className="flex items-start justify-between gap-3 rounded-lg bg-slate-50 px-3 py-2"><div className="min-w-0"><p className="truncate text-sm font-bold text-slate-900">{candidates.find((candidate) => candidate.id === party.partyId)?.name ?? party.partyId}</p><p className="mt-1 text-xs text-slate-600">{party.roles.map((role) => getCasePersonRoleLabel(locale, role)).join("、")}</p></div><AntButton type="text" onClick={() => removeParty(party.partyId)}>{text.removeDraft}</AntButton></div>)}</div>}
+              <AntButton type="link" data-case-association-focus-target onClick={(event) => { focusReturnRef.current = event.currentTarget; openPersonDrawer(); openPersonCreate(); }}>{text.quickCreatePerson}</AntButton>
             </div>
             <div className="space-y-2">
-              <div className="flex items-center justify-between gap-2"><h3 className="text-sm font-black text-slate-900">{text.propertyDraft} ({primaryPropertyId ? 1 : 0})</h3><button type="button" data-case-association-focus-target onClick={(event) => { focusReturnRef.current = event.currentTarget; openPropertyDrawer(); }} className="min-h-11 rounded-lg border border-slate-300 px-3 py-2 text-sm font-black text-slate-700 hover:bg-slate-50 focus-visible:outline focus-visible:outline-2 focus-visible:outline-[#0046ad]">{text.selectProperty}</button></div>
-              {primaryPropertyId ? <div className="flex items-start justify-between gap-3 rounded-lg bg-slate-50 px-3 py-2"><p className="min-w-0 truncate text-sm font-bold text-slate-900">{properties.find((property) => property.id === primaryPropertyId)?.name ?? primaryPropertyId}</p><button type="button" onClick={() => setPrimaryPropertyId(undefined)} className="shrink-0 min-h-11 rounded px-2 py-1 text-sm font-bold text-slate-600 hover:bg-white">{text.removeDraft}</button></div> : <p className="text-sm text-slate-500">{text.propertyEmpty}</p>}
-              <button type="button" data-case-association-focus-target onClick={(event) => { focusReturnRef.current = event.currentTarget; openPropertyDrawer(); setDrawerView("create"); }} className="inline-flex min-h-11 items-center text-sm font-bold text-[#0046ad] underline underline-offset-2">{text.quickCreateProperty}</button>
+              <div className="flex items-center justify-between gap-2"><h3 className="text-sm font-black text-slate-900">{text.propertyDraft} ({primaryPropertyId ? 1 : 0})</h3><AntButton type="default" data-case-association-focus-target onClick={(event) => { focusReturnRef.current = event.currentTarget; openPropertyDrawer(); }}>{text.selectProperty}</AntButton></div>
+              {primaryPropertyId ? <div className="flex items-start justify-between gap-3 rounded-lg bg-slate-50 px-3 py-2"><p className="min-w-0 truncate text-sm font-bold text-slate-900">{properties.find((property) => property.id === primaryPropertyId)?.name ?? primaryPropertyId}</p><AntButton type="text" onClick={() => setPrimaryPropertyId(undefined)}>{text.removeDraft}</AntButton></div> : <p className="text-sm text-slate-500">{text.propertyEmpty}</p>}
+              <AntButton type="link" data-case-association-focus-target onClick={(event) => { focusReturnRef.current = event.currentTarget; openPropertyDrawer(); setDrawerView("create"); }}>{text.quickCreateProperty}</AntButton>
             </div>
           </div>
         </FormSection>
@@ -705,21 +705,52 @@ export function CaseAssociationDraft({
         {quickCreateFeedback ? <div role="status" className="rounded-lg border border-emerald-200 bg-emerald-50 px-4 py-3 text-sm font-semibold text-emerald-900">{quickCreateFeedback}</div> : null}
         <ActionBar mobileFixed>
           <a href={backHref} data-page-action-cancel onClick={confirmLeave} className={`${layoutStyles.pageActionCancel} inline-flex min-h-11 items-center justify-center rounded-lg border border-slate-300 px-4 py-2.5 text-sm font-bold text-slate-700 hover:bg-slate-50 focus-visible:outline focus-visible:outline-2 focus-visible:outline-[#0046ad]`}>{text.cancel}</a>
-          <Button type="submit" disabled={pending || autoSavingCase || (existingCaseExactMatch && !allowDuplicateCase)} loading={pending || autoSavingCase} controlSize="touch">{pending || autoSavingCase ? text.creating : text.create}</Button>
+          <AntButton htmlType="submit" type="primary" size="large" disabled={pending || autoSavingCase || (existingCaseExactMatch && !allowDuplicateCase)} loading={pending || autoSavingCase}>{pending || autoSavingCase ? text.creating : text.create}</AntButton>
         </ActionBar>
       </ResponsiveFormShell></div>
 
-      {drawer === "person" ? <FocusDialog title={drawerView === "create" ? text.createPerson : text.choosePerson} closeLabel={text.close} closeDisabled={drawerView === "create" && personCreatePending} closeDisabledRef={personCreatePendingRef} onClose={closeDrawer} returnFocusRef={focusReturnRef} footer={drawerView === "create" ? <div className="flex justify-end gap-3"><button type="button" onClick={() => closeDrawer()} disabled={personCreatePending} className="min-h-11 rounded-lg border border-slate-300 px-4 py-2 text-sm font-bold text-slate-700 disabled:cursor-wait disabled:opacity-60">{text.cancel}</button><button type="submit" form="case-association-person-create" disabled={personCreatePending} aria-busy={personCreatePending || undefined} onClick={(event) => { if (!validatePersonCreate()) event.preventDefault(); }} className="min-h-11 rounded-lg bg-slate-950 px-4 py-2 text-sm font-black text-white disabled:cursor-wait disabled:opacity-60">{personCreatePending ? text.creating : text.createPerson}</button></div> : <div className="flex justify-end gap-3"><button type="button" onClick={() => closeDrawer()} className="min-h-11 rounded-lg border border-slate-300 px-4 py-2 text-sm font-bold text-slate-700">{text.cancel}</button><button type="button" onClick={applyPerson} className="min-h-11 rounded-lg bg-slate-950 px-4 py-2 text-sm font-black text-white">{text.addToDraft}</button></div>}>
-        {drawerView === "create" ? <div onSubmitCapture={(event) => { if (!validatePersonCreate()) { event.preventDefault(); event.stopPropagation(); } }}><div className="mb-4 space-y-3 rounded-lg border border-slate-200 bg-slate-50 p-4"><h3 className="text-sm font-black text-slate-900">{text.quickCreateRoles}</h3><div className="grid gap-2 sm:grid-cols-2">{CASE_PERSON_ROLES.map((role) => <label key={role} className="flex min-h-11 items-center gap-2 text-sm font-semibold text-slate-700"><input type="checkbox" checked={personCreateRoles.includes(role)} disabled={personCreatePending} onChange={(event) => { setPersonCreateRoles((current) => event.target.checked ? [...current, role] : current.filter((item) => item !== role)); setSelectionError(undefined); }} />{getCasePersonRoleLabel(locale, role)}</label>)}</div>{selectionError ? <p role="alert" className="text-xs font-bold text-rose-700">{selectionError}</p> : null}</div><ClientForm action={createPersonAction} mode="create" locale={locale} returnTo="/cases/new" formId="case-association-person-create" hideActions onSubmitStart={startPersonCreate} onPendingChange={updatePersonCreatePending} onCreated={(record) => { const roles = [...personCreateRolesRef.current]; updatePersonCreatePending(false); personCreateRolesRef.current = []; setCandidates((current) => [...current, record]); setParties((current) => addOrReplaceParty(current, record.id, roles)); setHasIndependentCreatedMaster(true); setQuickCreateFeedback(text.quickCreateFeedback); closeDrawer(true); }} /></div> : <div className="space-y-5">
-          <div className="flex gap-2"><input autoFocus value={query} onChange={(event) => setQuery(event.target.value)} placeholder={text.searchPerson} className="min-w-0 flex-1 rounded-lg border border-slate-300 px-3 py-2.5 text-base sm:text-sm focus:border-[#0046ad] focus:ring-2 focus:ring-blue-100" /><button type="button" onClick={openPersonCreate} className="shrink-0 min-h-11 rounded-lg border border-slate-300 px-3 py-2 text-sm font-bold text-slate-700">{text.quickCreate}</button></div>
-          <div className="space-y-2">{filteredCandidates.map((candidate) => <button type="button" key={candidate.id} onClick={() => selectPerson(candidate.id)} className={`flex min-h-11 w-full items-center justify-between rounded-lg border px-3 py-3 text-left ${selectedPersonId === candidate.id ? "border-blue-700 bg-blue-50" : "border-slate-200 hover:bg-slate-50"}`}><span className="min-w-0 truncate text-sm font-bold text-slate-900">{candidate.name}</span>{parties.some((party) => party.partyId === candidate.id) ? <span className="ml-3 shrink-0 text-xs font-bold text-slate-600">{text.alreadyInDraft}</span> : <span className="ml-3 shrink-0 text-xs font-bold text-[#0046ad]">{text.select}</span>}</button>)}{filteredCandidates.length === 0 ? <StateSurface tone="empty">{text.noCandidates}</StateSurface> : null}</div>
-          {selectedPersonId ? <div className="space-y-3 rounded-lg border border-slate-200 p-4"><h3 className="text-sm font-black text-slate-900">{text.roles}</h3><div className="grid gap-2 sm:grid-cols-2">{CASE_PERSON_ROLES.map((role) => <label key={role} className="flex min-h-11 items-center gap-2 text-sm font-semibold text-slate-700"><input type="checkbox" checked={selectedRoles.includes(role)} onChange={(event) => setSelectedRoles((current) => event.target.checked ? [...current, role] : current.filter((item) => item !== role))} />{getCasePersonRoleLabel(locale, role)}</label>)}</div>{selectionError ? <p role="alert" className="text-xs font-bold text-rose-700">{selectionError}</p> : null}</div> : null}
-        </div>}
-      </FocusDialog> : null}
+      {drawer === "person" ? (
+        <FocusDialog
+          title={drawerView === "create" ? text.createPerson : text.choosePerson}
+          closeLabel={text.close}
+          closeDisabled={drawerView === "create" && personCreatePending}
+          closeDisabledRef={personCreatePendingRef}
+          onClose={closeDrawer}
+          returnFocusRef={focusReturnRef}
+          footer={drawerView === "create" ? <div className="flex justify-end gap-3"><AntButton type="default" onClick={() => closeDrawer()} disabled={personCreatePending}>{text.cancel}</AntButton><AntButton type="primary" htmlType="submit" form="case-association-person-create" disabled={personCreatePending} aria-busy={personCreatePending || undefined} onClick={(event) => { if (!validatePersonCreate()) event.preventDefault(); }}>{personCreatePending ? text.creating : text.createPerson}</AntButton></div> : <div className="flex justify-end gap-3"><AntButton type="default" onClick={() => closeDrawer()}>{text.cancel}</AntButton><AntButton type="primary" onClick={applyPerson}>{text.addToDraft}</AntButton></div>}
+        >
+          {drawerView === "create" ? (
+            <div onSubmitCapture={(event) => { if (!validatePersonCreate()) { event.preventDefault(); event.stopPropagation(); } }}>
+              <div className="mb-4 space-y-3 rounded-lg border border-slate-200 bg-slate-50 p-4">
+                <h3 className="text-sm font-black text-slate-900">{text.quickCreateRoles}</h3>
+                <div className="grid gap-2 sm:grid-cols-2">{CASE_PERSON_ROLES.map((role) => <Checkbox key={role} checked={personCreateRoles.includes(role)} disabled={personCreatePending} onChange={(event) => { setPersonCreateRoles((current) => event.target.checked ? [...current, role] : current.filter((item) => item !== role)); setSelectionError(undefined); }}>{getCasePersonRoleLabel(locale, role)}</Checkbox>)}</div>
+                {selectionError ? <p role="alert" className="text-xs font-bold text-rose-700">{selectionError}</p> : null}
+              </div>
+              <ClientForm action={createPersonAction} mode="create" locale={locale} returnTo="/cases/new" formId="case-association-person-create" hideActions onSubmitStart={startPersonCreate} onPendingChange={updatePersonCreatePending} onCreated={(record) => { const roles = [...personCreateRolesRef.current]; updatePersonCreatePending(false); personCreateRolesRef.current = []; setCandidates((current) => [...current, record]); setParties((current) => addOrReplaceParty(current, record.id, roles)); setHasIndependentCreatedMaster(true); setQuickCreateFeedback(text.quickCreateFeedback); closeDrawer(true); }} />
+            </div>
+          ) : (
+            <div className="space-y-5">
+              <div className="flex gap-2"><EntryInput autoFocus value={query} onChange={(event) => { setQuery(event.target.value); setSelectionError(undefined); }} placeholder={text.searchPerson} aria-label={text.searchPerson} /><AntButton type="default" onClick={openPersonCreate}>{text.quickCreate}</AntButton></div>
+              <div className="space-y-2">{filteredCandidates.map((candidate) => <AntButton block type={selectedPersonId === candidate.id ? "primary" : "default"} key={candidate.id} onClick={() => selectPerson(candidate.id)}>{candidate.name}{parties.some((party) => party.partyId === candidate.id) ? ` · ${text.alreadyInDraft}` : ` · ${text.select}`}</AntButton>)}{filteredCandidates.length === 0 ? <StateSurface tone="empty">{text.noCandidates}</StateSurface> : null}</div>
+              {selectedPersonId ? <div className="space-y-3 rounded-lg border border-slate-200 p-4"><h3 className="text-sm font-black text-slate-900">{text.roles}</h3><div className="grid gap-2 sm:grid-cols-2">{CASE_PERSON_ROLES.map((role) => <Checkbox key={role} checked={selectedRoles.includes(role)} onChange={(event) => setSelectedRoles((current) => event.target.checked ? [...current, role] : current.filter((item) => item !== role))}>{getCasePersonRoleLabel(locale, role)}</Checkbox>)}</div>{selectionError ? <p role="alert" className="text-xs font-bold text-rose-700">{selectionError}</p> : null}</div> : null}
+            </div>
+          )}
+        </FocusDialog>
+      ) : null}
 
-      {drawer === "property" ? <FocusDialog title={drawerView === "create" ? text.createProperty : text.chooseProperty} closeLabel={text.close} closeDisabled={drawerView === "create" && propertyCreatePending} closeDisabledRef={propertyCreatePendingRef} onClose={closeDrawer} returnFocusRef={focusReturnRef} footer={drawerView === "create" ? <div className="flex justify-end gap-3"><button type="button" onClick={() => closeDrawer()} disabled={propertyCreatePending} className="min-h-11 rounded-lg border border-slate-300 px-4 py-2 text-sm font-bold text-slate-700 disabled:cursor-wait disabled:opacity-60">{text.cancel}</button><button type="submit" form="case-association-property-create" disabled={propertyCreatePending} aria-busy={propertyCreatePending || undefined} className="min-h-11 rounded-lg bg-slate-950 px-4 py-2 text-sm font-black text-white disabled:cursor-wait disabled:opacity-60">{propertyCreatePending ? text.creating : text.createProperty}</button></div> : <div className="flex justify-end"><button type="button" onClick={() => closeDrawer()} className="min-h-11 rounded-lg border border-slate-300 px-4 py-2 text-sm font-bold text-slate-700">{text.cancel}</button></div>}>
-        {drawerView === "create" ? <PropertyResponsiveForm action={createPropertyAction} locale={locale} initialValues={{ name: "", area: "", address: "", furigana: "", roomNumber: "", postalCode: "", usage: "", sizeSqm: "", listingPrice: "", listingRent: "", listingCommonFee: "", managementFee: "", repairFee: "", notes: "" }} returnTo="/cases/new" formId="case-association-property-create" hideActions onSubmitStart={startPropertyCreate} onPendingChange={updatePropertyCreatePending} onCreated={(record) => { setProperties((current) => [...current, record]); setPrimaryPropertyId(record.id); setHasIndependentCreatedMaster(true); setQuickCreateFeedback(text.quickCreateFeedback); closeDrawer(true); }} /> : <div className="space-y-5"><div className="flex gap-2"><input autoFocus value={query} onChange={(event) => setQuery(event.target.value)} placeholder={text.searchProperty} className="min-w-0 flex-1 rounded-lg border border-slate-300 px-3 py-2.5 text-base sm:text-sm focus:border-[#0046ad] focus:ring-2 focus:ring-blue-100" /><button type="button" onClick={() => setDrawerView("create")} className="shrink-0 min-h-11 rounded-lg border border-slate-300 px-3 py-2 text-sm font-bold text-slate-700">{text.quickCreate}</button></div><div className="space-y-2">{filteredProperties.map((property) => <button type="button" key={property.id} onClick={() => applyProperty(property.id)} className="flex min-h-11 w-full items-center justify-between rounded-lg border border-slate-200 px-3 py-3 text-left hover:bg-slate-50"><span className="min-w-0"><span className="block truncate text-sm font-bold text-slate-900">{property.name}</span>{property.address ? <span className="mt-1 block truncate text-xs text-slate-500">{property.address}</span> : null}</span><span className="ml-3 shrink-0 text-xs font-bold text-[#0046ad]">{text.select}</span></button>)}{filteredProperties.length === 0 ? <StateSurface tone="empty">{text.noCandidates}</StateSurface> : null}</div></div>}
-      </FocusDialog> : null}
+      {drawer === "property" ? (
+        <FocusDialog
+          title={drawerView === "create" ? text.createProperty : text.chooseProperty}
+          closeLabel={text.close}
+          closeDisabled={drawerView === "create" && propertyCreatePending}
+          closeDisabledRef={propertyCreatePendingRef}
+          onClose={closeDrawer}
+          returnFocusRef={focusReturnRef}
+          footer={drawerView === "create" ? <div className="flex justify-end gap-3"><AntButton type="default" onClick={() => closeDrawer()} disabled={propertyCreatePending}>{text.cancel}</AntButton><AntButton type="primary" htmlType="submit" form="case-association-property-create" disabled={propertyCreatePending} aria-busy={propertyCreatePending || undefined}>{propertyCreatePending ? text.creating : text.createProperty}</AntButton></div> : <div className="flex justify-end"><AntButton type="default" onClick={() => closeDrawer()}>{text.cancel}</AntButton></div>}
+        >
+          {drawerView === "create" && createPropertyAction ? <PropertyResponsiveForm action={createPropertyAction} locale={locale} initialValues={{ name: "", area: "", address: "", furigana: "", roomNumber: "", postalCode: "", usage: "", sizeSqm: "", listingPrice: "", listingRent: "", listingCommonFee: "", managementFee: "", repairFee: "", notes: "" }} returnTo="/cases/new" formId="case-association-property-create" hideActions onSubmitStart={startPropertyCreate} onPendingChange={updatePropertyCreatePending} onCreated={(record) => { setProperties((current) => [...current, record]); setPrimaryPropertyId(record.id); setHasIndependentCreatedMaster(true); setQuickCreateFeedback(text.quickCreateFeedback); closeDrawer(true); }} /> : <div className="space-y-5"><div className="flex gap-2"><EntryInput autoFocus value={query} onChange={(event) => setQuery(event.target.value)} placeholder={text.searchProperty} aria-label={text.searchProperty} /><AntButton type="default" onClick={() => setDrawerView("create")}>{text.quickCreate}</AntButton></div><div className="space-y-2">{filteredProperties.map((property) => <AntButton block type="default" key={property.id} onClick={() => applyProperty(property.id)}>{property.name}{property.address ? ` · ${property.address}` : ""} · ${text.select}</AntButton>)}{filteredProperties.length === 0 ? <StateSurface tone="empty">{text.noCandidates}</StateSurface> : null}</div></div>}
+        </FocusDialog>
+      ) : null}
     </PageFrame>
   );
 }

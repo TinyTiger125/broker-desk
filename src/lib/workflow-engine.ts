@@ -75,16 +75,16 @@ export function getAllowedStageTargets(from: ClientStage): ClientStage[] {
 
 const transitionText = {
   ja: {
-    closed: "クローズ済み案件のステージは変更できません。",
-    firstContactRequired: "初回接触の記録（フォロー履歴）を追加してから遷移してください。",
-    quoteRequired: "提案を1件以上作成してから「提案送付済み」へ遷移してください。",
-    viewingRequired: "内見タイプのフォロー履歴を追加してから「内見済み」へ遷移してください。",
-    negotiationRequired: "提案履歴とフォロー履歴の両方を整備してから「申込・条件調整」へ遷移してください。",
+    closed: "終了した案件のステージは変更できません。",
+    firstContactRequired: "初回対応の履歴を追加してから、ステージを変更してください。",
+    quoteRequired: "提案を1件以上作成してから、「提案送付済み」に変更してください。",
+    viewingRequired: "種別を「内見」にした対応履歴を追加してから、「内見済み」に変更してください。",
+    negotiationRequired: "提案履歴と対応履歴を登録してから、「申込・条件調整」に変更してください。",
     wonQuoteRequired: "成約前に提案履歴が必要です。",
     wonMatters: "重要事項説明（35条）の実施日を入力してください。",
     wonConsent: "個人情報同意の確認日を入力してください。",
     wonAml: "本人確認/AMLが確認待ちのため成約へ進めません。",
-    invalidRoute: "{{from}} から {{to}} へは直接遷移できません。",
+    invalidRoute: "「{{from}}」から「{{to}}」には直接変更できません。",
   },
   zh: {
     closed: "已关闭案件不可变更阶段。",
@@ -180,18 +180,18 @@ export function validateStageTransition(input: {
 
 const guideText = {
   ja: {
-    leadGuidance: "初回ヒアリングを記録し、次回フォロー日を確定して「初回接触済み」へ進めてください。",
+    leadGuidance: "初回ヒアリングの内容と次回対応予定日を登録し、「初回接触済み」に変更してください。",
     contactedGuidanceNoQuote: "条件ヒアリング後は、48時間以内に提案を作成して送付してください。",
     contactedGuidanceWithQuote: "提案作成済みです。送付・説明完了後に「提案送付済み」へ更新してください。",
-    quotedGuidance: "提案送付後の反応確認を行い、内見日程を確定したら「内見済み」へ進めてください。",
-    viewingGuidance: "内見後の所感を記録し、条件調整フェーズへ移行して申込可否を判断してください。",
+    quotedGuidance: "提案への反応を確認して内見日程を調整し、内見を実施したら「内見済み」に変更してください。",
+    viewingGuidance: "内見後の感想や希望を記録し、条件を調整して申込意向を確認してください。",
     negotiatingGuidance: "申込・条件調整の結論を確定し、成約または見送りを確実に記録してください。",
     wonGuidance: "成約済みです。引渡し・アフターフォローに関する記録を継続してください。",
-    lostGuidance: "見送り案件です。再アプローチ可能性がある場合は再開メモを残してください。",
-    logFollow: "フォローを記録",
+    lostGuidance: "見送りとなった案件です。再度提案できる可能性がある場合は、今後の対応をメモに残してください。",
+    logFollow: "対応履歴を追加",
     createQuote: "提案を作成",
-    nextTarget: "次の到達目標",
-    done: "完了 / クローズ",
+    nextTarget: "次の対応",
+    done: "対応完了",
     reasonContacted: "初回ヒアリング記録を完了したためステージ更新",
     reasonQuoted: "提案送付・説明完了のためステージ更新",
     reasonViewing: "内見実施を確認したためステージ更新",

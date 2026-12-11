@@ -9,7 +9,7 @@ export const OBJECT_ATTACHMENT_CATEGORY_LABELS: Record<Locale, Record<ObjectAtta
 };
 
 export const OBJECT_ATTACHMENT_COPY = {
-  ja: { title: "原資料・添付", desc: "読取に使用した原本と、この対象に追加した資料です。", empty: "添付資料はまだありません。", category: "分類", file: "ファイル", upload: "添付する", download: "ダウンロード", previewUnavailable: "プレビュー不可" },
+  ja: { title: "原資料・添付", desc: "読み取りに使用した原本と、この対象に追加した資料です。", empty: "添付資料はまだありません。", category: "分類", file: "ファイル", upload: "添付する", download: "ダウンロード", previewUnavailable: "プレビュー不可" },
   zh: { title: "原始资料与附件", desc: "这里保留读取所用的原文件及之后补充的资料。", empty: "暂无附件。", category: "资料分类", file: "选择文件", upload: "添加附件", download: "下载", previewUnavailable: "不支持预览" },
   ko: { title: "원본 자료·첨부", desc: "판독에 사용한 원본과 이 대상에 추가한 자료입니다.", empty: "첨부 자료가 없습니다.", category: "분류", file: "파일", upload: "첨부", download: "다운로드", previewUnavailable: "미리보기 불가" },
 } as const;

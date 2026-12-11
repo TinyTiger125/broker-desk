@@ -18,6 +18,8 @@ type ArchiveRecordButtonProps = {
   returnFocusKey: string;
   preserveExistingReturnState?: boolean;
   compact?: boolean;
+  tableLink?: boolean;
+  tone?: "quiet" | "warning";
 };
 
 const labels: Record<Locale, {
@@ -36,18 +38,18 @@ const labels: Record<Locale, {
   restoreHint: string;
 }> = {
   ja: {
-    archive: "保管",
+    archive: "アーカイブ",
     restore: "復元",
-    archiving: "保管中…",
+    archiving: "アーカイブ中…",
     restoring: "復元中…",
-    confirmArchive: "「{recordLabel}」を保管しますか？",
+    confirmArchive: "「{recordLabel}」をアーカイブしますか？",
     confirmRestore: "「{recordLabel}」を復元しますか？",
     failure: "操作を完了できませんでした。もう一度お試しください。",
-    accessibleArchive: (recordLabel) => `${recordLabel}を保管`,
+    accessibleArchive: (recordLabel) => `${recordLabel}をアーカイブ`,
     accessibleRestore: (recordLabel) => `${recordLabel}を復元`,
-    accessibleArchiving: (recordLabel) => `${recordLabel}を保管中`,
+    accessibleArchiving: (recordLabel) => `${recordLabel}をアーカイブ中`,
     accessibleRestoring: (recordLabel) => `${recordLabel}を復元中`,
-    archiveHint: "保管した記録は後で復元できます。",
+    archiveHint: "アーカイブした記録は後で復元できます。",
     restoreHint: "一覧に戻します。",
   },
   zh: {
@@ -93,6 +95,8 @@ export function ArchiveRecordButton({
   returnFocusKey,
   preserveExistingReturnState = false,
   compact = false,
+  tableLink = false,
+  tone,
 }: ArchiveRecordButtonProps) {
   const [isPending, startTransition] = useTransition();
   const [failureCode, setFailureCode] = useState<RecordLifecycleActionFailure["code"] | undefined>(undefined);
@@ -108,8 +112,9 @@ export function ArchiveRecordButton({
     <div className="flex min-w-0 flex-col items-start gap-2">
       <Button
         type="button"
-        tone={isArchived ? "quiet" : "warning"}
+        tone={tone ?? (isArchived ? "quiet" : "warning")}
         controlSize="touch"
+        tableLink={tableLink}
         loading={isPending}
         aria-label={isPending
           ? isArchived ? copy.accessibleRestoring(recordLabel) : copy.accessibleArchiving(recordLabel)
@@ -147,7 +152,7 @@ export function ArchiveRecordButton({
       >
         {isPending ? (isArchived ? copy.restoring : copy.archiving) : isArchived ? copy.restore : copy.archive}
       </Button>
-      <p data-list-row-ignore className={compact ? "max-w-full text-[11px] leading-4 text-slate-500" : "max-w-64 text-[11px] leading-4 text-slate-500"}>{isArchived ? copy.restoreHint : copy.archiveHint}</p>
+      {!tableLink && <p data-list-row-ignore className={compact ? "max-w-full text-[11px] leading-4 text-slate-500" : "max-w-64 text-[11px] leading-4 text-slate-500"}>{isArchived ? copy.restoreHint : copy.archiveHint}</p>}
       {failureCode ? (
         <div
           ref={errorRef}

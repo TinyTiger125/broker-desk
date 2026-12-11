@@ -1,4 +1,5 @@
 "use client";
+import { Button, Card } from "antd";
 
 import { useEffect, useRef, useState } from "react";
 import type { Locale } from "@/lib/locale";
@@ -152,7 +153,7 @@ export function SupabaseInviteFragmentConfirm({ locale }: { locale: Locale }) {
 
   return (
     <main className="broker-desk-auth-route flex min-h-screen w-full items-center justify-center bg-[#f8f9ff] px-5 py-10 sm:px-8">
-      <section className="w-full max-w-xl rounded-[2rem] border border-slate-200 bg-white p-7 shadow-[0_24px_70px_rgba(15,23,42,0.10)] sm:p-10">
+      <Card className="w-full max-w-xl">
         <p className="text-sm font-black uppercase tracking-[0.14em] text-[#1960a3]">Broker Desk</p>
         <h1 className="mt-3 text-3xl font-black text-slate-950">{copy.title}</h1>
         <p className="mt-3 text-sm leading-6 text-slate-600">{copy.description}</p>
@@ -161,17 +162,15 @@ export function SupabaseInviteFragmentConfirm({ locale }: { locale: Locale }) {
           {state === "invalid" && <p className="text-sm leading-6 text-rose-700">{copy.invalid}</p>}
           {state === "failed" && <p className="text-sm leading-6 text-rose-700">{copy.failed}</p>}
           {state === "ready" && (
-            <button
-              type="button"
+            <Button type="primary" htmlType="button"
               onClick={confirmInvite}
-              className="inline-flex min-h-11 items-center justify-center rounded-xl bg-[#1960a3] px-5 py-3 text-sm font-black text-white transition hover:bg-[#124875] focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#1960a3]"
             >
               {copy.action}
-            </button>
+            </Button>
           )}
           {state === "submitting" && <p className="text-sm text-slate-600">{copy.submitting}</p>}
         </div>
-      </section>
+      </Card>
     </main>
   );
 }

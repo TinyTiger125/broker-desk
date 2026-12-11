@@ -818,7 +818,7 @@ function analyzeHub(source) {
 }
 
 const LOADING_COPY_EXPECTED = {
-  ja: { pageTitle: "関係者", description: "関係者を検索し、連絡先・役割・状態を確認します。", results: "関係者一覧", loadingTitle: "関係者を読み込んでいます", loadingDescription: "検索条件と関係者一覧を準備しています。" },
+  ja: { pageTitle: "関係者（個人・法人）", description: "関係者を検索し、連絡先・役割・状態を確認します。", results: "関係者一覧", loadingTitle: "関係者を読み込んでいます", loadingDescription: "検索条件と関係者一覧を準備しています。" },
   zh: { pageTitle: "相关主体", description: "搜索相关主体，查看联系方式、角色和状态。", results: "主体列表", loadingTitle: "正在加载相关主体", loadingDescription: "正在准备搜索条件和主体列表。" },
   ko: { pageTitle: "관계자", description: "관계자를 검색하고 연락처, 역할, 상태를 확인합니다.", results: "관계자 목록", loadingTitle: "관계자를 불러오는 중입니다", loadingDescription: "검색 조건과 관계자 목록을 준비하고 있습니다." },
 };
@@ -1390,7 +1390,7 @@ for (const [label, mutate] of [
   ["loading wrong zh copy", (source) => source.replace('loadingTitle: "正在加载相关主体"', 'loadingTitle: "関係者を読み込んでいます"')],
   ["loading missing busy", (source) => source.replace('aria-busy="true"', 'aria-busy="false"')],
   ["loading fake count", (source) => `${source}\nconst pageCount = 12;`],
-  ["loading visible count copy", (source) => source.replace('pageTitle: "関係者",', 'pageTitle: "関係者",\n    staticCount: "12名",')],
+  ["loading visible count copy", (source) => source.replace('pageTitle: "関係者（個人・法人）",', 'pageTitle: "関係者（個人・法人）",\n    staticCount: "12名",')],
   ["loading live fake summary", (source) => source.replace('<ListReportShell\n        aria-busy="true"', '<ListReportShell\n        summary={<p>12 / 12</p>}\n        aria-busy="true"')],
   ["loading dead correct live fake summary", (source) => source.replace(
     '<ListReportShell\n        aria-busy="true"',

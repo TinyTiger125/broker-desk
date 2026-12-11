@@ -1,7 +1,14 @@
 "use client";
 
+import { Input as AntInput, Button as AntButton } from "antd";
+
+import {Button as NativeButton, Collapse, Select, Checkbox, Card, Flex, Space, Typography, Tag, theme} from "antd";
+import {CheckOutlined,LockOutlined,UnlockOutlined} from "@ant-design/icons";
 import Link from "next/link";
-import { useActionState, useCallback, useEffect, useRef, useState, type FormEvent, type KeyboardEvent, type ReactNode } from "react";
+import { ValueStateInput as NativeInput, hasFieldContent } from "./value-state-input";
+const NativePropertyPage = createContext(false);
+import { createContext, useContext, Fragment, useActionState, useCallback, useEffect, useRef, useState, useSyncExternalStore, type FormEvent, type KeyboardEvent, type ReactNode } from "react";
+import type { PropertyReviewState } from "@/lib/property-review-state";
 import type { Locale } from "@/lib/locale";
 import type { PropertyFormActionState, PropertyFormValues } from "@/app/actions";
 import { endSubmission, handleFormSubmit, type SubmissionLock } from "@/components/form-submission-lock";
@@ -33,6 +40,7 @@ type PropertyResponsiveFormProps = {
   locale: Locale;
   initialValues: PropertyFormValues;
   initialBusinessFields?: Record<string, string>;
+  initialReviewState?: PropertyReviewState;
   returnTo: string;
   propertyId?: string;
   onCreated?: (record: { id: string; name: string }) => void;
@@ -52,6 +60,15 @@ type PropertyResponsiveFormProps = {
   localSample?: {
     storageKey: string;
     reviews: readonly string[];
+    /** Local-only journey mode never invokes the supplied server action. */
+    localOnly?: boolean;
+    /** Reopen the last explicit local save rather than the current draft. */
+    resumeSaved?: boolean;
+    journey?: {
+      fileName: string;
+      values: Partial<PropertyFormValues>;
+      businessFields: Record<string, string>;
+    };
   };
   /** Local-only repeated road rows; absent on normal records and production paths. */
   localRoadRows?: readonly PropertyRoadRow[];
@@ -60,6 +77,16 @@ type PropertyResponsiveFormProps = {
 type LocalSampleReview = {
   reviewed: boolean;
   onConfirm: () => void;
+};
+
+type LocalJourneyStatus = "idle" | "reading" | "ready" | "saved" | "error";
+
+type LocalJourneyState = {
+  status: LocalJourneyStatus;
+  readAt?: string;
+  savedAt?: string;
+  nextAction?: "room" | "review" | "resume";
+  error?: string;
 };
 
 const copy = {
@@ -102,11 +129,30 @@ const copy = {
     localSampleConfirm: "この値を確認済みにする",
     localSampleConfirmGroup: (remaining: number) => `残り${remaining}件を確認`,
     localSampleLock: "基本情報をロック",
-    localSampleUnlock: "基本情報のロックを解除",
+    localSampleUnlock: "基本情報をロック解除",
     localSampleLockGroup: (group: string) => `${group}をロック`,
-    localSampleUnlockGroup: (group: string) => `${group}のロックを解除`,
+    localSampleUnlockGroup: (group: string) => `${group}をロック解除`,
     localSampleSummary: (filled: number, filledTotal: number, reviewed: number, reviewTotal: number, remaining: number) => `入力済み ${filled}/${filledTotal}・確認済み ${reviewed}/${reviewTotal}（残り${remaining}）`,
     collapseAll: "すべて折りたたむ",
+    localJourneyTitle: "合成の重要事項説明書",
+    localJourneyDescription: "これはローカル専用の合成資料です。実際の物件記録や読み取りサービスには接続しません。",
+    localJourneyRead: "合成資料を読み取る",
+    localJourneyReading: "合成資料を読み取り中…",
+    localJourneyReady: "読み取り完了。確認できた項目だけフォームに反映しました。",
+    localJourneySaved: "ローカル記録を保存しました。次回もこの画面から続けられます。",
+    localJourneyNextRoom: "次の操作：部屋番号を入力して、保存を続けます（空欄のままでも全体の必須項目ではありません）。",
+    localJourneyNextReview: "次の操作：未確認の項目を確認するか、保存済みの内容を続けます。",
+    localJourneySavedAt: (time: string) => `前回保存：${time}`,
+    localJourneyLastReadAt: (time: string) => `読み取り時刻：${time}`,
+    localJourneyResume: "保存済みサンプルを再開",
+    localJourneyClose: "サンプルを閉じる",
+    localJourneyFocusRoom: "部屋番号へ移動",
+    localJourneyFocusReview: "次の未確認項目へ",
+    localJourneyProperty: "物件",
+    localJourneyRoom: "部屋番号",
+    localJourneyDocument: "資料",
+    localJourneyRoomEmpty: "未入力",
+    localJourneyRoomHint: "部屋番号は未入力です。このローカルサンプルでは任意項目です。全体の必須条件は変わりません。",
   },
   zh: {
     basic: "基本信息",
@@ -152,6 +198,25 @@ const copy = {
     localSampleUnlockGroup: (group: string) => `解除${group}锁定`,
     localSampleSummary: (filled: number, filledTotal: number, reviewed: number, reviewTotal: number, remaining: number) => `已填 ${filled}/${filledTotal}・已核对 ${reviewed}/${reviewTotal}（剩余${remaining}）`,
     collapseAll: "全部收起",
+    localJourneyTitle: "模拟重要事项说明书",
+    localJourneyDescription: "这是仅限本地的合成资料，不连接真实物件记录或读取服务。",
+    localJourneyRead: "读取合成资料",
+    localJourneyReading: "正在读取合成资料…",
+    localJourneyReady: "读取完成；仅将有限且可复核的项目写入表单。",
+    localJourneySaved: "本地记录已保存；下次仍可从此页面继续。",
+    localJourneyNextRoom: "下一步：补填房号后继续保存（房号不是全局必填项）。",
+    localJourneyNextReview: "下一步：确认未复核项目，或继续处理已保存内容。",
+    localJourneySavedAt: (time: string) => `上次保存：${time}`,
+    localJourneyLastReadAt: (time: string) => `读取时间：${time}`,
+    localJourneyResume: "继续本地记录",
+    localJourneyClose: "关闭样例",
+    localJourneyFocusRoom: "定位并展开房号",
+    localJourneyFocusReview: "定位下一个待核对项",
+    localJourneyProperty: "物件",
+    localJourneyRoom: "房号",
+    localJourneyDocument: "资料",
+    localJourneyRoomEmpty: "未填写",
+    localJourneyRoomHint: "房号当前为空；这是可在原位置补填的本地样例，不改变全局必填规则。",
   },
   ko: {
     basic: "기본 정보",
@@ -197,6 +262,25 @@ const copy = {
     localSampleUnlockGroup: (group: string) => `${group} 잠금 해제`,
     localSampleSummary: (filled: number, filledTotal: number, reviewed: number, reviewTotal: number, remaining: number) => `입력 ${filled}/${filledTotal}·확인 ${reviewed}/${reviewTotal}（남은 항목 ${remaining}）`,
     collapseAll: "모두 접기",
+    localJourneyTitle: "합성 중요사항설명서",
+    localJourneyDescription: "로컬 전용 합성 자료입니다. 실제 매물 기록이나 읽기 서비스에 연결하지 않습니다.",
+    localJourneyRead: "합성 자료 읽기",
+    localJourneyReading: "합성 자료를 읽는 중…",
+    localJourneyReady: "읽기 완료. 확인 가능한 제한 항목만 양식에 반영했습니다.",
+    localJourneySaved: "로컬 기록을 저장했습니다. 다음에도 이 화면에서 계속할 수 있습니다.",
+    localJourneyNextRoom: "다음 단계: 호수를 보완한 뒤 계속 저장합니다(호수는 전역 필수 항목이 아닙니다).",
+    localJourneyNextReview: "다음 단계: 미확인 항목을 확인하거나 저장된 내용을 계속합니다.",
+    localJourneySavedAt: (time: string) => `마지막 저장: ${time}`,
+    localJourneyLastReadAt: (time: string) => `읽은 시간: ${time}`,
+    localJourneyResume: "로컬 기록 계속",
+    localJourneyClose: "샘플 닫기",
+    localJourneyFocusRoom: "호수 위치로 이동해 펼치기",
+    localJourneyFocusReview: "다음 미확인 항목으로 이동",
+    localJourneyProperty: "매물",
+    localJourneyRoom: "호수",
+    localJourneyDocument: "자료",
+    localJourneyRoomEmpty: "미입력",
+    localJourneyRoomHint: "호수가 비어 있습니다. 원래 위치에서 보완하는 로컬 샘플이며 전역 필수 규칙을 변경하지 않습니다.",
   },
 } as const;
 
@@ -205,6 +289,21 @@ const inputClass =
 
 const localSampleLegacyKeys = new Set<keyof PropertyFormValues>(["name", "area", "address", "furigana", "roomNumber", "postalCode", "usage"]);
 const localSampleBusinessGroupId = PROPERTY_BUSINESS_GROUPS[0]?.id;
+const basicInlineBusinessKeys = new Set(["c3_001", "c3_002", "c3_003", "c3_004", "c3_005"]);
+const desktopBasicLayoutQuery = "(min-width: 768px)";
+
+function useDesktopBasicLayout(): boolean {
+  return useSyncExternalStore(
+    (onStoreChange) => {
+      const media = window.matchMedia(desktopBasicLayoutQuery);
+      const handleChange = () => onStoreChange();
+      media.addEventListener("change", handleChange);
+      return () => media.removeEventListener("change", handleChange);
+    },
+    () => window.matchMedia(desktopBasicLayoutQuery).matches,
+    () => true,
+  );
+}
 
 function normalizePropertyReviewKey(key: string): string {
   const trimmed = key.trim();
@@ -243,16 +342,69 @@ function isFilledValue(value: string): boolean {
 
 export function LocalSampleReviewControl({ locale, reviewed, locked, onConfirm, children, widthClassName }: LocalSampleReview & { locale: Locale; locked: boolean; children: ReactNode; widthClassName?: string }) {
   const text = copy[locale];
+  const native = useContext(NativePropertyPage);
   const confirmClass = locked
     ? "border-slate-300 bg-slate-200 text-slate-500"
     : "border-emerald-300 bg-emerald-50 text-emerald-800 hover:bg-emerald-100";
+  const fillsRow = widthClassName?.split(/\s+/).includes("w-full") === true;
   return (
-    <div className="mt-2 inline-flex max-w-full min-w-0 items-stretch gap-2 align-middle text-xs" data-testid="local-sample-field-review">
-      <div className={`min-w-0 ${widthClassName ?? ""}`}>{children}</div>
-      <div className="flex shrink-0 items-stretch gap-1">
-        {reviewed ? <span className="inline-block h-full min-h-8 min-w-8" aria-hidden="true" /> : <button type="button" disabled={locked} aria-disabled={locked || undefined} aria-label={text.localSampleConfirm} title={text.localSampleConfirm} className={`inline-flex h-full min-h-8 min-w-8 items-center justify-center rounded-md border px-1 font-black ${confirmClass} disabled:cursor-not-allowed`} onClick={onConfirm}>✓</button>}
+    <div className={`mt-2 ${fillsRow ? "flex w-full" : "inline-flex max-w-full"} min-w-0 items-start gap-2 align-middle text-xs`} data-testid="local-sample-field-review">
+      <div className={`min-w-0 ${fillsRow ? "flex-1" : ""} ${widthClassName ?? ""}`}>{children}</div>
+      <div className="flex shrink-0 items-start gap-1">
+        {reviewed ? <span className="inline-block h-8 w-8" aria-hidden="true" /> : native ? <NativeButton htmlType="button" aria-label={text.localSampleConfirm} title={text.localSampleConfirm} disabled={locked} icon={<CheckOutlined/>} onClick={onConfirm}/> : <button type="button" disabled={locked} aria-disabled={locked || undefined} aria-label={text.localSampleConfirm} title={text.localSampleConfirm} className={`inline-flex h-8 w-8 shrink-0 items-center justify-center rounded-md border px-1 font-black ${confirmClass} disabled:cursor-not-allowed`} onClick={onConfirm}>✓</button>}
       </div>
     </div>
+  );
+}
+
+function LocalPropertyJourneyPanel({
+  locale,
+  fileName,
+  propertyName,
+  roomNumber,
+  state,
+  onRead,
+  onFocusRoom,
+  onFocusReview,
+}: {
+  locale: Locale;
+  fileName: string;
+  propertyName: string;
+  roomNumber: string;
+  state: LocalJourneyState;
+  onRead: () => void;
+  onFocusRoom: () => void;
+  onFocusReview: () => void;
+}) {
+  const text = copy[locale];
+  const formatTime = (value: string | undefined) => value ? new Date(value).toLocaleString(locale === "zh" ? "zh-CN" : locale === "ko" ? "ko-KR" : "ja-JP", { dateStyle: "medium", timeStyle: "short" }) : "";
+  const message = state.status === "reading"
+    ? text.localJourneyReading
+    : state.status === "saved"
+      ? text.localJourneySaved
+      : state.status === "ready"
+        ? text.localJourneyReady
+        : state.error ?? text.localJourneyDescription;
+  return (
+    <section data-testid="local-property-journey" aria-labelledby="local-property-journey-heading" className="space-y-3 rounded-xl border border-slate-300 bg-white p-4 shadow-sm">
+      <div className="flex flex-wrap items-start justify-between gap-3">
+        <div className="min-w-0">
+          <h2 id="local-property-journey-heading" className="text-base font-black text-slate-950">{text.localJourneyTitle}</h2>
+          <p className="mt-1 text-xs text-slate-600">{text.localJourneyDescription}</p>
+          <p className="mt-2 truncate text-xs font-semibold text-slate-700" title={fileName}>{text.localJourneyDocument}：{fileName}</p>
+          <p className="mt-1 text-xs text-slate-600">{text.localJourneyProperty}：{propertyName || "—"} · {text.localJourneyRoom}：{roomNumber || text.localJourneyRoomEmpty}</p>
+        </div>
+        <button type="button" data-testid="local-property-read" onClick={onRead} disabled={state.status === "reading"} className={`inline-flex min-h-10 items-center rounded-lg border px-4 py-2 text-sm font-bold disabled:cursor-wait disabled:opacity-60 ${state.status === "idle" || state.status === "reading" ? "border-indigo-700 bg-indigo-700 text-white hover:bg-indigo-800" : "border-slate-300 bg-white text-slate-700 hover:bg-slate-50"}`}>
+          {state.status === "reading" ? <span role="status" className="inline-flex items-center gap-2"><span aria-hidden="true" className="inline-block h-4 w-4 animate-spin rounded-full border-2 border-white/40 border-t-white" />{text.localJourneyReading}</span> : text.localJourneyRead}
+        </button>
+      </div>
+      {state.status !== "idle" ? <p data-testid="local-property-journey-status" role={state.status === "error" ? "alert" : "status"} className={`text-sm font-bold ${state.status === "error" ? "text-rose-700" : state.status === "saved" ? "text-emerald-700" : "text-slate-700"}`}>{message}</p> : null}
+      {state.readAt ? <p className="text-xs text-slate-500">{text.localJourneyLastReadAt(formatTime(state.readAt))}</p> : null}
+      {state.savedAt ? <p className="text-xs text-slate-500">{text.localJourneySavedAt(formatTime(state.savedAt))}</p> : null}
+      {state.status === "ready" || state.status === "saved" ? <p data-testid="local-property-next-action" className={`rounded-lg border px-3 py-2 text-sm font-semibold ${state.nextAction === "room" ? "border-amber-300 bg-amber-50 text-amber-950" : "border-slate-200 bg-slate-50 text-slate-700"}`}>{state.nextAction === "room" ? text.localJourneyNextRoom : text.localJourneyNextReview}</p> : null}
+      {state.status === "ready" || state.status === "saved" ? <div className="flex flex-wrap items-center gap-2"><button type="button" data-testid="local-property-focus-next" onClick={state.nextAction === "room" ? onFocusRoom : onFocusReview} className="inline-flex min-h-9 items-center rounded-lg border border-indigo-700 bg-indigo-700 px-3 py-2 text-xs font-bold text-white hover:bg-indigo-800">{state.nextAction === "room" ? text.localJourneyFocusRoom : text.localJourneyFocusReview}</button></div> : null}
+      {state.status === "ready" || state.status === "saved" ? <div className="flex flex-wrap items-center gap-3 text-xs font-semibold text-slate-600"><Link href="/properties/new?sample=c3-local-journey" className="underline underline-offset-2 hover:text-slate-950">{text.localJourneyResume}</Link><Link href="/properties" className="underline underline-offset-2 hover:text-slate-950">{text.localJourneyClose}</Link></div> : null}
+    </section>
   );
 }
 
@@ -282,21 +434,23 @@ function PropertyRoadRows({ rows, locked, reviewState, locale, onChange, onConfi
   onChange: (rowId: string, fieldKey: PropertyRoadFieldKey, value: string) => void;
   onConfirm: (rowId: string, fieldKey: PropertyRoadFieldKey) => void;
 }) {
+  const native = useContext(NativePropertyPage);
+  const { token } = theme.useToken();
   return <div data-testid="property-road-rows" className="space-y-4 rounded-lg border border-slate-200 bg-slate-50 p-3">
     <p className="text-sm font-bold text-slate-900">接道一覧</p>
     {rows.map((row) => <fieldset key={row.id} data-testid="property-road-row" data-road-row-id={row.id} className="rounded-lg border border-slate-300 bg-white p-3">
       <legend className="px-1 text-sm font-black text-slate-950">{row.label}</legend>
-      <div className="grid min-w-0 gap-3 md:grid-cols-2">
+      <div data-density-grid className="grid min-w-0 gap-3 md:grid-cols-2">
         {PROPERTY_ROAD_FIELD_DEFINITIONS.map((definition) => {
           const cell = row.fields[definition.key];
           const reviewKey = `${row.id}.${definition.key}`;
           const reviewed = reviewState[reviewKey] === true;
           const id = `property-road-${row.id}-${definition.key}`;
           const control = definition.kind === "textarea"
-            ? <textarea id={id} name={`roadRows.${row.id}.${definition.key}`} value={cell?.value ?? ""} readOnly={locked || undefined} aria-readonly={locked || undefined} rows={2} onChange={(event) => onChange(row.id, definition.key, event.target.value)} className="min-h-11 w-full rounded-lg border border-slate-300 bg-white px-3 py-2.5 text-sm text-slate-900 outline-none focus:border-[#0046ad] focus:ring-2 focus:ring-blue-100" />
-            : <div className="flex min-w-0 items-center rounded-lg border border-slate-300 bg-white"><input id={id} name={`roadRows.${row.id}.${definition.key}`} type={definition.kind === "number" ? "number" : "text"} inputMode={definition.kind === "number" ? "decimal" : undefined} step={definition.kind === "number" ? "any" : undefined} value={cell?.value ?? ""} readOnly={locked || undefined} aria-readonly={locked || undefined} onChange={(event) => onChange(row.id, definition.key, event.target.value)} className="min-h-11 min-w-0 flex-1 rounded-lg border-0 bg-transparent px-3 py-2.5 text-sm text-slate-900 outline-none" />{(cell?.unit ?? definition.unit) ? <span className="pr-3 text-xs font-semibold text-slate-500">{cell?.unit ?? definition.unit}</span> : null}</div>;
+            ? <textarea id={id} name={`roadRows.${row.id}.${definition.key}`} value={cell?.value ?? ""} readOnly={locked || undefined} aria-readonly={locked || undefined} rows={2} data-value-filled={hasFieldContent(cell?.value)} style={native ? {backgroundColor: hasFieldContent(cell?.value) ? token.colorPrimaryBg : token.colorBgContainer} : undefined} onChange={(event) => onChange(row.id, definition.key, event.target.value)} className="min-h-11 w-full rounded-lg border border-slate-300 bg-white px-3 py-2.5 text-sm text-slate-900 outline-none focus:border-[#0046ad] focus:ring-2 focus:ring-blue-100" />
+            : <div data-value-filled={hasFieldContent(cell?.value)} style={native ? {backgroundColor: hasFieldContent(cell?.value) ? token.colorPrimaryBg : token.colorBgContainer} : undefined} className="flex min-w-0 items-center rounded-lg border border-slate-300 bg-white"><input id={id} name={`roadRows.${row.id}.${definition.key}`} type={definition.kind === "number" ? "number" : "text"} inputMode={definition.kind === "number" ? "decimal" : undefined} step={definition.kind === "number" ? "any" : undefined} value={cell?.value ?? ""} readOnly={locked || undefined} aria-readonly={locked || undefined} onChange={(event) => onChange(row.id, definition.key, event.target.value)} className="min-h-11 min-w-0 flex-1 rounded-lg border-0 bg-transparent px-3 py-2.5 text-sm text-slate-900 outline-none" />{(cell?.unit ?? definition.unit) ? <span className="pr-3 text-xs font-semibold text-slate-500">{cell?.unit ?? definition.unit}</span> : null}</div>;
           const reviewedControl = <div className="min-w-0">{control}{cell?.sourceText ? <p data-testid="road-source-evidence" className="mt-1 truncate text-[10px] text-slate-500" title={cell.sourceText}>{cell.approximate ? "約 " : ""}{cell.sourceText}{cell.pageNumber ? ` · p.${cell.pageNumber}` : ""}</p> : null}</div>;
-          return <div key={definition.key} data-road-field-key={definition.key} className="min-w-0"><label htmlFor={id} className="block text-xs font-semibold text-slate-700">{definition.label}</label>{reviewed || cell?.value ? <LocalSampleReviewControl locale={locale} locked={locked} reviewed={reviewed} onConfirm={() => onConfirm(row.id, definition.key)} widthClassName="w-full">{reviewedControl}</LocalSampleReviewControl> : reviewedControl}</div>;
+          return <div key={definition.key} data-density-field data-road-field-key={definition.key} className="min-w-0"><label htmlFor={id} className="block text-xs font-semibold text-slate-700">{definition.label}</label>{reviewed || cell?.value ? <LocalSampleReviewControl locale={locale} locked={locked} reviewed={reviewed} onConfirm={() => onConfirm(row.id, definition.key)} widthClassName="w-full">{reviewedControl}</LocalSampleReviewControl> : reviewedControl}</div>;
         })}
       </div>
     </fieldset>)}
@@ -325,6 +479,8 @@ function PropertyBusinessSection({
   roadReviewState,
   onRoadRowChange,
   onRoadRowConfirm,
+  autoExpandOnValue,
+  highlightRoomEmpty,
 }: {
   group: PropertyBusinessGroup;
   fields: readonly PropertyBusinessField[];
@@ -334,7 +490,7 @@ function PropertyBusinessSection({
   initialExpanded: boolean;
   onBusinessChange: (key: string, value: string) => void;
   onLegacyChange: (key: "name" | "roomNumber" | "address" | "sizeSqm", value: string) => void;
-  beforeFields?: ReactNode;
+  beforeFields?: ReactNode | ((renderField: (field: PropertyBusinessField, layoutClassName?: string) => ReactNode) => ReactNode);
   localSampleReviews?: Record<string, LocalSampleReview>;
   localSampleSummary?: { filled: number; filledTotal: number; reviewed: number; reviewTotal: number; remaining: number };
   onConfirmLocalSampleGroup?: () => void;
@@ -347,17 +503,30 @@ function PropertyBusinessSection({
   roadReviewState?: Record<string, boolean>;
   onRoadRowChange?: (rowId: string, fieldKey: PropertyRoadFieldKey, value: string) => void;
   onRoadRowConfirm?: (rowId: string, fieldKey: PropertyRoadFieldKey) => void;
+  autoExpandOnValue?: boolean;
+  highlightRoomEmpty?: boolean;
 }) {
+  const native=useContext(NativePropertyPage);
+  const {token}=theme.useToken();
+  const FieldInput=native?NativeInput:AntInput;
   const [expanded, setExpanded] = useState(initialExpanded);
+  const manualExpansionRef = useRef(false);
   const headingId = `property-business-${group.id}-heading`;
   const contentId = `property-business-${group.id}-content`;
   const yes = locale === "zh" ? "是" : locale === "ko" ? "예" : "有";
   const no = locale === "zh" ? "否" : locale === "ko" ? "아니오" : "無";
   const empty = locale === "zh" ? "未填写" : locale === "ko" ? "미입력" : "未入力";
   const locked = localSampleLocked === true;
+  useEffect(() => {
+    if (autoExpandOnValue && !manualExpansionRef.current) setExpanded(true);
+  }, [autoExpandOnValue]);
   const filledCount = fields.filter((field) => isFilledValue(propertyBusinessFieldValue(field, values, legacy)) || isFilledValue(propertyBusinessFieldDetailValue(field, values))).length;
-  const displayedFields = roadRows ? fields.filter((field) => field.groupId !== "接道状況") : fields;
-  const renderField = (field: PropertyBusinessField) => {
+  const displayedFields = roadRows
+    ? fields.filter((field) => field.groupId !== "接道状況")
+    : group.id === localSampleBusinessGroupId
+      ? fields.filter((field) => !basicInlineBusinessKeys.has(field.key))
+      : fields;
+  const renderField = (field: PropertyBusinessField, layoutClassName?: string) => {
     const id = field.legacyKey ? `property-${field.legacyKey}` : `property-business-${field.key}-${field.sourceRow}`;
     const value = propertyBusinessFieldValue(field, values, legacy);
     const onChange = (next: string) => {
@@ -380,71 +549,78 @@ function PropertyBusinessSection({
     const updateDetail = (next: string) => {
       if (!locked) onBusinessChange(propertyBusinessFieldDetailKey(field), next);
     };
-    const controlWidth = semantics.unit === "%" ? "w-full max-w-xs" : semantics.unit ? "w-full max-w-sm" : effectiveKind === "textarea" ? "w-full max-w-2xl" : "w-full max-w-lg";
+    const isBasicLayoutField = field.groupId === localSampleBusinessGroupId && basicInlineBusinessKeys.has(field.key);
+    const controlWidth = isBasicLayoutField ? "w-full" : semantics.unit === "%" ? "w-full max-w-xs" : semantics.unit ? "w-full max-w-sm" : effectiveKind === "textarea" ? "w-full max-w-2xl" : "w-full max-w-lg";
     const sampleReviewKey = field.legacyKey ?? field.key;
     const fieldReview = localSampleReviews?.[sampleReviewKey];
     const detailReviewKey = propertyBusinessFieldDetailKey(field);
     const detailReview = localSampleReviews?.[detailReviewKey];
-    const detailControl = semantics.detailLabel ? <input id={`${id}-detail`} name={`businessFields.${detailReviewKey}`} value={detailValue} readOnly={locked || undefined} aria-readonly={locked || undefined} onChange={(event) => updateDetail(event.target.value)} className={`${inputClass} ${locked ? "!bg-slate-100" : ""}`} /> : null;
-    const reviewControlWidth = effectiveKind === "textarea" ? "w-[672px] max-w-full" : "w-[358px] max-w-full";
+    const detailControl = semantics.detailLabel && native ? <NativeInput id={id+"-detail"} name={"businessFields."+detailReviewKey} value={detailValue} readOnly={locked} onChange={e=>updateDetail(e.target.value)} /> : semantics.detailLabel ? <input id={`${id}-detail`} name={`businessFields.${detailReviewKey}`} value={detailValue} readOnly={locked || undefined} aria-readonly={locked || undefined} onChange={(event) => updateDetail(event.target.value)} className={`${inputClass} ${locked ? "!bg-slate-100" : ""}`} /> : null;
+    const reviewControlWidth = isBasicLayoutField ? "w-full" : effectiveKind === "textarea" ? "w-[672px] max-w-full" : "w-[358px] max-w-full";
     const detail = semantics.detailLabel ? <div className="mt-4 w-full max-w-lg space-y-2"><label htmlFor={`${id}-detail`} className="block text-xs font-medium text-slate-600">{semantics.detailLabel}</label>{detailReview && detailControl ? <LocalSampleReviewControl locale={locale} locked={locked} widthClassName="w-[358px] max-w-full" {...detailReview}>{detailControl}</LocalSampleReviewControl> : detailControl}</div> : null;
     const detailOptionIndex = effectiveKind === "multi" && semantics.detailLabel ? (semantics.options ?? []).findIndex((option) => option.includes("その他")) : -1;
-    const fieldClassName = effectiveKind === "textarea" || effectiveKind === "multi" ? "min-w-0 space-y-0 md:col-span-2" : "min-w-0 space-y-0";
+    const roomNeedsAttention = highlightRoomEmpty === true && field.legacyKey === "roomNumber" && !value.trim();
+    const fieldClassName = `${effectiveKind === "textarea" || effectiveKind === "multi" ? "min-w-0 space-y-0 md:col-span-2" : "min-w-0 space-y-0"}`;
     const controlMargin = fieldReview ? "" : "mt-2";
     const control = effectiveKind === "multi" ? (
-      <fieldset id={id} aria-labelledby={`${id}-label`} aria-disabled={locked || undefined} onClick={(event) => { if (locked) event.preventDefault(); }} onKeyDown={(event) => { if (locked) event.preventDefault(); }} className={`${controlMargin} grid w-full max-w-4xl items-start gap-x-4 gap-y-1 overflow-x-hidden rounded-lg border border-slate-300 bg-white p-2 sm:grid-cols-2 ${locked ? "border-slate-300 bg-slate-200" : ""}`}>
+      <fieldset id={id} data-value-filled={hasFieldContent(value)} style={native ? {backgroundColor: hasFieldContent(value) ? token.colorPrimaryBg : token.colorBgContainer} : undefined} aria-labelledby={`${id}-label`} aria-disabled={locked || undefined} onClick={(event) => { if (locked) event.preventDefault(); }} onKeyDown={(event) => { if (locked) event.preventDefault(); }} className={`${controlMargin} grid w-full max-w-4xl items-start gap-x-4 gap-y-1 overflow-x-hidden rounded-lg border border-slate-300 bg-white p-2 sm:grid-cols-2 ${locked ? "border-slate-300 bg-slate-200" : ""}`}>
         <legend id={`${id}-legend`} className="sr-only" style={{ display: "block", width: "1px", height: "1px", overflow: "hidden", position: "absolute" }}>{label}</legend>
         {(semantics.options ?? []).map((option, optionIndex) => {
           const checked = parseMultiValue(value).includes(option);
-          const optionControl = <label className="flex min-h-9 items-center gap-2 text-sm text-slate-800"><input type="checkbox" name={`${fieldName}[]`} value={option} checked={checked} aria-disabled={locked || undefined} tabIndex={locked ? -1 : undefined} onChange={(event) => { if (locked) return; const current = new Set(parseMultiValue(value)); if (event.target.checked) current.add(option); else current.delete(option); onChange(JSON.stringify([...current])); }} className="h-4 w-4 accent-[#0046ad]" />{option}</label>;
+          const optionControl = native ? <Checkbox name={fieldName+"[]"} value={option} checked={checked} disabled={locked} onChange={e=>{const selected=new Set(parseMultiValue(value));if(e.target.checked)selected.add(option);else selected.delete(option);onChange(JSON.stringify([...selected]));}}>{option}</Checkbox> : <label className="flex min-h-9 items-center gap-2 text-sm text-slate-800"><input type="checkbox" name={`${fieldName}[]`} value={option} checked={checked} aria-disabled={locked || undefined} tabIndex={locked ? -1 : undefined} onChange={(event) => { if (locked) return; const current = new Set(parseMultiValue(value)); if (event.target.checked) current.add(option); else current.delete(option); onChange(JSON.stringify([...current])); }} className="h-4 w-4 accent-[#0046ad]" />{option}</label>;
           if (optionIndex === detailOptionIndex) return <div key={option} className={`self-start space-y-0 ${optionIndex % 2 === 0 ? "sm:col-start-1" : "sm:col-start-2"}`}>{optionControl}{detail}</div>;
           return <div key={option} className="self-start">{optionControl}</div>;
         })}
       </fieldset>
     ) : effectiveKind === "select" ? (
       <div className={`${controlMargin} ${controlWidth}`}>
-        <select id={id} name={fieldName} value={value} aria-disabled={locked || undefined} tabIndex={locked ? -1 : undefined} onMouseDown={(event) => { if (locked) event.preventDefault(); }} onKeyDown={(event) => { if (locked) event.preventDefault(); }} onChange={(event) => { if (!locked) onChange(event.target.value); }} className={`${inputClass} block w-full ${locked ? "!bg-slate-100 text-slate-700" : ""}`}>
+        {native ? <><input type="hidden" name={fieldName} value={value}/><Select id={id} data-value-filled={hasFieldContent(value)} aria-labelledby={id+"-label"} value={value || undefined} allowClear placeholder={empty} disabled={locked} onChange={v=>onChange(v??"")} style={{width:"100%",backgroundColor:locked?undefined:hasFieldContent(value)?token.colorPrimaryBg:token.colorBgContainer}} options={[...new Set([...(semantics.options??[]),...(value?[value]:[])])].map(v=>({value:v,label:v==="有"?yes:v==="無"?no:v}))}/></> : <select id={id} name={fieldName} value={value} aria-disabled={locked || undefined} tabIndex={locked ? -1 : undefined} onMouseDown={(event) => { if (locked) event.preventDefault(); }} onKeyDown={(event) => { if (locked) event.preventDefault(); }} onChange={(event) => { if (!locked) onChange(event.target.value); }} className={`${inputClass} block w-full ${locked ? "!bg-slate-100 text-slate-700" : ""}`}>
           <option value="">{empty}</option>
           {(semantics.options ?? []).map((option) => <option key={option} value={option}>{option === "有" ? yes : option === "無" ? no : option}</option>)}
           {value.trim() && !(semantics.options ?? []).includes(value.trim()) ? <option value={value}>{value}</option> : null}
-        </select>
+        </select>}
       </div>
     ) : effectiveKind === "textarea" ? (
       <div className={`${controlMargin} ${controlWidth}`}>
-        <textarea id={id} name={fieldName} value={value} readOnly={locked || undefined} aria-readonly={locked || undefined} onChange={(event) => onChange(event.target.value)} rows={2} className={`${inputClass} block w-full resize-y ${locked ? "!bg-slate-100" : ""}`} />
+        <FieldInput.TextArea id={id} name={fieldName} value={value} readOnly={locked || undefined} aria-readonly={locked || undefined} onChange={(event) => onChange(event.target.value)} rows={2} style={{resize:"vertical"}} />
       </div>
     ) : (
-      <div className={`${controlMargin} flex items-center rounded-lg border border-slate-300 bg-white focus-within:border-[#0046ad] focus-within:ring-2 focus-within:ring-blue-100 ${controlWidth} ${locked ? "bg-slate-100" : ""}`}>
-        <input id={id} name={fieldName} type={isShareRatio ? "text" : effectiveKind === "number" ? "number" : "text"} inputMode={isShareRatio ? "text" : effectiveKind === "number" ? "decimal" : undefined} step={isShareRatio ? undefined : effectiveKind === "number" ? "any" : undefined} value={value} readOnly={locked || undefined} aria-readonly={locked || undefined} onChange={(event) => onChange(event.target.value)} required={field.legacyKey === "name"} aria-required={field.legacyKey === "name" || undefined} className="min-h-11 min-w-0 flex-1 rounded-lg border-0 bg-transparent px-3 py-2.5 text-base text-slate-900 outline-none sm:text-sm" />
-        {semantics.unit ? <span className="pr-3 text-xs font-semibold text-slate-500">{semantics.unit}</span> : null}
+      <div className={`${controlMargin} ${controlWidth}`}>
+        <FieldInput size={native?"middle":"large"} id={id} name={fieldName} type={isShareRatio ? "text" : effectiveKind === "number" ? "number" : "text"} inputMode={isShareRatio ? "text" : effectiveKind === "number" ? "decimal" : undefined} step={isShareRatio ? undefined : effectiveKind === "number" ? "any" : undefined} value={value} readOnly={locked || undefined} aria-readonly={locked || undefined} onChange={(event) => onChange(event.target.value)} required={field.legacyKey === "name"} aria-required={field.legacyKey === "name" || undefined} suffix={semantics.unit || undefined} />
       </div>
     );
     return (
-        <div key={`${field.sourceRow}-${field.key}`} className={fieldClassName}>
+        <div data-density-field key={`${field.sourceRow}-${field.key}`} className={`${fieldClassName}${layoutClassName ? ` ${layoutClassName}` : ""}`}>
           <label id={`${id}-label`} htmlFor={id} className="block text-sm font-semibold text-slate-700">{label}</label>
           {fieldReview ? <LocalSampleReviewControl locale={locale} locked={locked} widthClassName={reviewControlWidth} {...fieldReview}>{control}</LocalSampleReviewControl> : control}
+          {roomNeedsAttention ? <p className="mt-2 rounded-md border border-amber-300 bg-amber-50 px-3 py-2 text-xs font-semibold text-amber-900">{copy[locale].localJourneyRoomHint}</p> : null}
           {effectiveKind !== "multi" || detailOptionIndex < 0 ? detail : null}
           {field.legacyKey && legacyErrors?.[field.legacyKey] ? <p id={`${id}-error`} className="text-xs font-semibold text-rose-700">{legacyErrors[field.legacyKey]}</p> : null}
         </div>
     );
   };
+  const contents = (<div id={contentId} aria-labelledby={headingId} className={native ? "" : expanded ? "mt-3" : "hidden"}>
+        <div className="mb-3 flex items-center justify-end gap-1">
+          {native && <Space size="small">{localSampleSummary && localSampleSummary.remaining>0 && onConfirmLocalSampleGroup && <NativeButton data-testid="local-sample-confirm-group" disabled={locked} icon={<CheckOutlined/>} onClick={onConfirmLocalSampleGroup}>{copy[locale].localSampleConfirmGroup(localSampleSummary.remaining)}</NativeButton>}{onToggleLocalSampleLock && <NativeButton data-testid="local-sample-lock-toggle" aria-label={locked?localSampleUnlockLabel:localSampleLockLabel} title={locked?localSampleUnlockLabel:localSampleLockLabel} aria-pressed={locked} icon={locked?<LockOutlined/>:<UnlockOutlined/>} onClick={onToggleLocalSampleLock}/>}</Space>}
+          {!native && localSampleSummary && localSampleSummary.remaining > 0 && onConfirmLocalSampleGroup ? <button type="button" disabled={locked} aria-disabled={locked || undefined} data-testid="local-sample-confirm-group" onClick={onConfirmLocalSampleGroup} className={`inline-flex min-h-8 shrink-0 items-center rounded-md border px-2 py-1 text-xs font-bold ${locked ? "border-slate-300 bg-slate-200 text-slate-500" : "border-emerald-300 bg-emerald-50 text-emerald-800 hover:bg-emerald-100"} disabled:cursor-not-allowed`} aria-label={copy[locale].localSampleConfirmGroup(localSampleSummary.remaining)}>{copy[locale].localSampleConfirmGroup(localSampleSummary.remaining)}</button> : null}
+          {!native && onToggleLocalSampleLock ? <button type="button" data-testid="local-sample-lock-toggle" aria-pressed={locked} aria-label={locked ? (localSampleUnlockLabel ?? copy[locale].localSampleUnlock) : (localSampleLockLabel ?? copy[locale].localSampleLock)} title={locked ? (localSampleUnlockLabel ?? copy[locale].localSampleUnlock) : (localSampleLockLabel ?? copy[locale].localSampleLock)} onClick={onToggleLocalSampleLock} className={`inline-flex min-h-8 min-w-8 items-center justify-center rounded-md border px-1 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#0046ad] ${locked ? "border-slate-500 bg-white text-slate-800 hover:bg-slate-50" : "border-slate-400 bg-white text-slate-800 hover:bg-slate-100"}`}><span aria-hidden="true" className="material-symbols-outlined text-[18px]">{locked ? "lock" : "lock_open"}</span></button> : null}
+        </div>
+        {typeof beforeFields === "function" ? beforeFields(renderField) : beforeFields}
+        {roadRows && roadReviewState && onRoadRowChange && onRoadRowConfirm ? <PropertyRoadRows rows={roadRows} locked={locked} reviewState={roadReviewState} locale={locale} onChange={onRoadRowChange} onConfirm={onRoadRowConfirm} /> : null}
+        <div data-density-grid className="grid max-w-5xl gap-x-6 gap-y-6 md:grid-cols-2">{displayedFields.map((field) => renderField(field))}</div>
+      </div>);
+  if(native) return <section aria-labelledby={headingId} data-native-property-group data-locked={locked}>
+    <Collapse activeKey={expanded?["fields"]:[]} onChange={keys=>{manualExpansionRef.current=true;setExpanded(keys.includes("fields"))}} styles={locked?{header:{background:token.colorFillSecondary},body:{background:token.colorFillQuaternary}}:undefined} items={[{key:"fields",forceRender:true,label:<Space wrap><Typography.Text strong id={headingId}>{group.label}</Typography.Text><Typography.Text type="secondary">{localSampleSummary?copy[locale].localSampleSummary(localSampleSummary.filled,localSampleSummary.filledTotal,localSampleSummary.reviewed,localSampleSummary.reviewTotal,localSampleSummary.remaining):copy[locale].filledCount(filledCount,fields.length)}</Typography.Text></Space>,children:contents}]} />
+  </section>;
   return (
     <section aria-labelledby={headingId} className={`rounded-md ${locked ? (expanded ? "border border-slate-300 bg-slate-100 p-3" : "bg-slate-200 px-3 py-2") : (expanded ? "border border-slate-300 bg-white p-3" : "bg-slate-100 px-3 py-2")}`}>
       <div className="flex min-w-0 items-start justify-between gap-3">
-        <button type="button" aria-expanded={expanded} aria-controls={contentId} onClick={() => setExpanded((current) => !current)} className="group inline-flex min-h-7 min-w-0 cursor-pointer items-center justify-start gap-2 rounded-md text-left text-sm font-bold text-slate-950 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#0046ad]">
+        <button type="button" aria-expanded={expanded} aria-controls={contentId} onClick={() => { manualExpansionRef.current = true; setExpanded((current) => !current); }} className="group inline-flex min-h-7 min-w-0 cursor-pointer items-center justify-start gap-2 rounded-md text-left text-sm font-bold text-slate-950 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#0046ad]">
           <span aria-hidden="true" className="material-symbols-outlined shrink-0 text-[20px] text-slate-500">{expanded ? "expand_more" : "chevron_right"}</span>
           <span id={headingId} role="heading" aria-level={2}>{group.label}<span className="ml-2 text-xs font-semibold text-slate-500">{localSampleSummary ? copy[locale].localSampleSummary(localSampleSummary.filled, localSampleSummary.filledTotal, localSampleSummary.reviewed, localSampleSummary.reviewTotal, localSampleSummary.remaining) : copy[locale].filledCount(filledCount, fields.length)}</span></span>
         </button>
       </div>
-      <div id={contentId} aria-labelledby={headingId} className={expanded ? "mt-3" : "hidden"}>
-        <div className="mb-3 flex items-center justify-end gap-1">
-          {localSampleSummary && localSampleSummary.remaining > 0 && onConfirmLocalSampleGroup ? <button type="button" disabled={locked} aria-disabled={locked || undefined} data-testid="local-sample-confirm-group" onClick={onConfirmLocalSampleGroup} className={`inline-flex min-h-8 shrink-0 items-center rounded-md border px-2 py-1 text-xs font-bold ${locked ? "border-slate-300 bg-slate-200 text-slate-500" : "border-emerald-300 bg-emerald-50 text-emerald-800 hover:bg-emerald-100"} disabled:cursor-not-allowed`} aria-label={copy[locale].localSampleConfirmGroup(localSampleSummary.remaining)}>{copy[locale].localSampleConfirmGroup(localSampleSummary.remaining)}</button> : null}
-          {onToggleLocalSampleLock ? <button type="button" data-testid="local-sample-lock-toggle" aria-pressed={locked} aria-label={locked ? (localSampleUnlockLabel ?? copy[locale].localSampleUnlock) : (localSampleLockLabel ?? copy[locale].localSampleLock)} title={locked ? (localSampleUnlockLabel ?? copy[locale].localSampleUnlock) : (localSampleLockLabel ?? copy[locale].localSampleLock)} onClick={onToggleLocalSampleLock} className={`inline-flex min-h-8 min-w-8 items-center justify-center rounded-md border px-1 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#0046ad] ${locked ? "border-slate-500 bg-white text-slate-800 hover:bg-slate-50" : "border-slate-400 bg-white text-slate-800 hover:bg-slate-100"}`}><span aria-hidden="true" className="material-symbols-outlined text-[18px]">{locked ? "lock" : "lock_open"}</span></button> : null}
-        </div>
-        {beforeFields}
-        {roadRows && roadReviewState && onRoadRowChange && onRoadRowConfirm ? <PropertyRoadRows rows={roadRows} locked={locked} reviewState={roadReviewState} locale={locale} onChange={onRoadRowChange} onConfirm={onRoadRowConfirm} /> : null}
-        <div className="grid max-w-5xl gap-x-6 gap-y-6 md:grid-cols-2">{displayedFields.map(renderField)}</div>
-      </div>
+      {contents}
     </section>
   );
 }
@@ -466,8 +642,14 @@ const initialState: PropertyFormActionState = { status: "idle", fieldErrors: {},
   notes: "",
 } };
 
-export function PropertyResponsiveForm({ action, locale, initialValues, initialBusinessFields = {}, returnTo, propertyId, onCreated, onSaved, onCancel, formId, hideActions = false, onPendingChange, onSubmitStart, entryUpload = false, entryDraftKey, entryAppliedFields = [], localSample, localRoadRows }: PropertyResponsiveFormProps) {
+export function PropertyResponsiveForm({ action, locale, initialValues, initialBusinessFields = {}, returnTo, propertyId, onCreated, onSaved, onCancel, formId, hideActions = false, onPendingChange, onSubmitStart, entryUpload = false, entryDraftKey, entryAppliedFields = [], localSample, initialReviewState, localRoadRows: seedRoadRows }: PropertyResponsiveFormProps) {
   const text = copy[locale];
+  const { token } = theme.useToken();
+  const savedReview = initialReviewState ?? (initialValues as PropertyFormValues & { reviewState?: PropertyReviewState }).reviewState;
+  const localRoadRows = savedReview?.roadRows ?? seedRoadRows;
+  const desktopBasicLayout = useDesktopBasicLayout();
+  const nativePage = Boolean(formId?.startsWith("property-")) && desktopBasicLayout;
+  const BasicInput=nativePage?NativeInput:AntInput;const LookupButton=nativePage?NativeButton:AntButton;
   const { values, setValues, hydrated } = useEntryDraft({ storageKey: entryDraftKey, serverValues: initialValues, appliedFields: entryAppliedFields });
   const embeddedBusinessFields = (initialValues as PropertyFormValues & { businessFields?: Record<string, string> }).businessFields ?? {};
   const initialBusinessSeed = localSample
@@ -475,7 +657,7 @@ export function PropertyResponsiveForm({ action, locale, initialValues, initialB
       .sort(([left], [right]) => left.localeCompare(right))
       .map(([key, value]) => `${key}=${value}`)
       .join("\u001e") + (localRoadRows ? `\u001d${serializePropertyRoadRows(localRoadRows)}` : "")
-    : undefined;
+    : propertyId ? JSON.stringify([initialBusinessFields, savedReview ?? null]) : undefined;
   const businessReviewStorageKey = localSample?.storageKey
     ? `${localSample.storageKey}:state`
     : entryDraftKey
@@ -483,17 +665,21 @@ export function PropertyResponsiveForm({ action, locale, initialValues, initialB
       : undefined;
   const [businessFields, setBusinessFields] = useState<Record<string, string>>({ ...embeddedBusinessFields, ...initialBusinessFields });
   const [roadRows, setRoadRows] = useState<PropertyRoadRow[]>(() => normalizePropertyRoadRows(localRoadRows ?? []));
-  const [roadReviewState, setRoadReviewState] = useState<Record<string, boolean>>({});
+  const [roadReviewState, setRoadReviewState] = useState<Record<string, boolean>>(savedReview?.roadReviewed ?? {});
   const [entryFiles, setEntryFiles] = useState<File[]>([]);
   const [entryIntentId] = useState(() => createEntryIntentId());
   const [entryReadFileKeys, setEntryReadFileKeys] = useState<string[]>([]);
-  const [businessReviewState, setBusinessReviewState] = useState<Record<string, boolean>>({});
-  const [businessGroupLocks, setBusinessGroupLocks] = useState<Record<string, boolean>>({});
+  const [businessReviewState, setBusinessReviewState] = useState<Record<string, boolean>>(savedReview?.reviewed ?? {});
+  const [businessGroupLocks, setBusinessGroupLocks] = useState<Record<string, boolean>>(savedReview?.lockedByGroup ?? {});
   const [businessReviewStateHydrated, setBusinessReviewStateHydrated] = useState(!businessReviewStorageKey);
+  const [localJourneyState, setLocalJourneyState] = useState<LocalJourneyState>({ status: "idle" });
+  const localJourneyEnabled = localSample?.localOnly === true && Boolean(localSample.journey);
+  const localJourneySavedStorageKey = localJourneyEnabled && localSample?.storageKey ? `${localSample.storageKey}:saved` : undefined;
+  const [expandRequests, setExpandRequests] = useState<Record<string, number>>({});
   const formRef = useRef<HTMLFormElement>(null);
   const entryFilesRef = useRef<File[]>([]);
   const entryReadFileKeysRef = useRef<string[]>([]);
-  const businessGroupLocksRef = useRef<Record<string, boolean>>({});
+  const businessGroupLocksRef = useRef<Record<string, boolean>>(savedReview?.lockedByGroup ?? {});
   const businessLockVersionRef = useRef(0);
   const [collapseAllToken, setCollapseAllToken] = useState(0);
   const compatibilityDetailsRef = useRef<HTMLDetailsElement>(null);
@@ -513,25 +699,35 @@ export function PropertyResponsiveForm({ action, locale, initialValues, initialB
     }
     let active = true;
     let restoredBusinessFields: Record<string, string> | undefined;
+    let restoredValues: Partial<PropertyFormValues> | undefined;
     let restoredRoadRows: PropertyRoadRow[] | undefined;
     let restoredReviewState: Record<string, boolean> | undefined;
     let restoredRoadReviewState: Record<string, boolean> | undefined;
-    let restoredLocks: Record<string, boolean> = {};
+    let restoredLocks: Record<string, boolean> = savedReview?.lockedByGroup ?? {};
+    let restoredJourney: LocalJourneyState | undefined;
     try {
-      const raw = window.sessionStorage.getItem(businessReviewStorageKey);
+      const storage = localJourneyEnabled ? window.localStorage : window.sessionStorage;
+      const restoreKey = localJourneyEnabled && localSample?.resumeSaved && localJourneySavedStorageKey ? localJourneySavedStorageKey : businessReviewStorageKey;
+      const raw = storage.getItem(restoreKey);
       if (raw) {
-        const parsed = JSON.parse(raw) as { seed?: string; businessFields?: Record<string, string>; roadRows?: unknown; reviewed?: Record<string, boolean>; roadReviewed?: Record<string, boolean>; locked?: boolean; lockedByGroup?: Record<string, boolean> };
-        const matchesSampleSeed = !localSample || parsed.seed === initialBusinessSeed;
+        const parsed = JSON.parse(raw) as { seed?: string; values?: Record<string, string>; businessFields?: Record<string, string>; roadRows?: unknown; reviewed?: Record<string, boolean>; roadReviewed?: Record<string, boolean>; locked?: boolean; lockedByGroup?: Record<string, boolean>; journey?: LocalJourneyState };
+        const matchesSampleSeed = parsed.seed === initialBusinessSeed;
         if (matchesSampleSeed) {
+          if (parsed.values && typeof parsed.values === "object") restoredValues = Object.fromEntries(Object.entries(parsed.values).filter((entry): entry is [keyof PropertyFormValues, string] => entry[0] in initialValues && typeof entry[1] === "string"));
           if (parsed.businessFields && typeof parsed.businessFields === "object") restoredBusinessFields = parsed.businessFields;
-          if (parsed.roadRows) restoredRoadRows = normalizePropertyRoadRows(parsed.roadRows);
-          if (parsed.reviewed && typeof parsed.reviewed === "object") restoredReviewState = Object.fromEntries(Object.entries(parsed.reviewed).filter((entry): entry is [string, boolean] => typeof entry[1] === "boolean"));
-          if (parsed.roadReviewed && typeof parsed.roadReviewed === "object") restoredRoadReviewState = Object.fromEntries(Object.entries(parsed.roadReviewed).filter((entry): entry is [string, boolean] => typeof entry[1] === "boolean"));
+          if (!propertyId && parsed.roadRows) restoredRoadRows = normalizePropertyRoadRows(parsed.roadRows);
+          if (!propertyId && parsed.reviewed && typeof parsed.reviewed === "object") restoredReviewState = Object.fromEntries(Object.entries(parsed.reviewed).filter((entry): entry is [string, boolean] => typeof entry[1] === "boolean"));
+          if (!propertyId && parsed.roadReviewed && typeof parsed.roadReviewed === "object") restoredRoadReviewState = Object.fromEntries(Object.entries(parsed.roadReviewed).filter((entry): entry is [string, boolean] => typeof entry[1] === "boolean"));
           const nextLocks = parsed.lockedByGroup && typeof parsed.lockedByGroup === "object"
             ? Object.fromEntries(Object.entries(parsed.lockedByGroup).filter((entry): entry is [string, boolean] => typeof entry[1] === "boolean"))
             : {};
           if (parsed.locked === true) nextLocks[localSampleBusinessGroupId] = true;
-          restoredLocks = nextLocks;
+          if (!propertyId) restoredLocks = nextLocks;
+          if (localJourneyEnabled && parsed.journey && typeof parsed.journey === "object") {
+            restoredJourney = parsed.journey.status === "reading"
+              ? { ...parsed.journey, status: "idle", error: undefined }
+              : parsed.journey;
+          }
         }
       }
     } catch {
@@ -539,33 +735,38 @@ export function PropertyResponsiveForm({ action, locale, initialValues, initialB
     }
     queueMicrotask(() => {
       if (!active) return;
+      if (restoredValues) setValues((current) => ({ ...current, ...restoredValues }));
       if (restoredBusinessFields) setBusinessFields((current) => ({ ...current, ...restoredBusinessFields }));
       if (restoredRoadRows) setRoadRows(restoredRoadRows);
       if (restoredReviewState) setBusinessReviewState(restoredReviewState);
       if (restoredRoadReviewState) setRoadReviewState(restoredRoadReviewState);
       businessGroupLocksRef.current = restoredLocks;
       setBusinessGroupLocks(restoredLocks);
+      if (restoredJourney) setLocalJourneyState(restoredJourney);
       setBusinessReviewStateHydrated(true);
     });
     return () => { active = false; };
-  }, [businessReviewStorageKey, initialBusinessSeed, localSample]);
+  }, [businessReviewStorageKey, initialBusinessSeed, initialValues, localJourneyEnabled, localJourneySavedStorageKey, localSample, propertyId, savedReview, setValues]);
   useEffect(() => {
     if (!businessReviewStorageKey || !businessReviewStateHydrated) return;
     try {
-      window.sessionStorage.setItem(businessReviewStorageKey, JSON.stringify({
+      const storage = localJourneyEnabled ? window.localStorage : window.sessionStorage;
+      storage.setItem(businessReviewStorageKey, JSON.stringify({
         version: 2,
         ...(initialBusinessSeed ? { seed: initialBusinessSeed } : {}),
+        ...(localJourneyEnabled ? { values } : {}),
         businessFields,
         ...(localRoadRows ? { roadRows } : {}),
         reviewed: businessReviewState,
         ...(localRoadRows ? { roadReviewed: roadReviewState } : {}),
         lockedByGroup: businessGroupLocks,
         ...(localSample ? { locked: businessGroupLocks[localSampleBusinessGroupId] === true } : {}),
+        ...(localJourneyEnabled ? { journey: localJourneyState } : {}),
       }));
     } catch {
       // A local preview must remain usable when sessionStorage is unavailable.
     }
-  }, [businessFields, businessGroupLocks, businessReviewState, businessReviewStateHydrated, businessReviewStorageKey, initialBusinessSeed, localRoadRows, roadReviewState, roadRows, localSample]);
+  }, [businessFields, businessGroupLocks, businessReviewState, businessReviewStateHydrated, businessReviewStorageKey, initialBusinessSeed, localJourneyEnabled, localJourneyState, localRoadRows, roadReviewState, roadRows, localSample, values]);
   const applyPropertyReviewValue = useCallback((key: string, value: string, source?: EntryPreviewCandidate, automatic = false) => {
     const road = parsePropertyRoadReviewKey(key);
     if (road) {
@@ -621,7 +822,11 @@ export function PropertyResponsiveForm({ action, locale, initialValues, initialB
     }
     return true;
   }, [businessFields, localRoadRows, roadRows, setBusinessFields, setRoadRows, setValues, values]);
-  const openSectionForField = useCallback((_field: keyof PropertyFormValues) => { void _field; }, []);
+  const openSectionForField = useCallback((field: keyof PropertyFormValues) => {
+    const mapped = PROPERTY_BUSINESS_FIELDS.find((candidate) => candidate.legacyKey === field);
+    const groupId = mapped?.groupId ?? localSampleBusinessGroupId;
+    setExpandRequests((current) => ({ ...current, [groupId]: (current[groupId] ?? 0) + 1 }));
+  }, []);
   const appliedFieldKey = entryAppliedFields.at(-1) ?? "";
   useEffect(() => {
     if (!hydrated || !appliedFieldKey || !propertyEntryFieldKeys.has(appliedFieldKey as keyof PropertyFormValues)) return;
@@ -646,6 +851,28 @@ export function PropertyResponsiveForm({ action, locale, initialValues, initialB
   const composingRef = useRef(false);
   const notifiedCreatedId = useRef<string | undefined>(undefined);
   const submissionLockRef = useRef<SubmissionLock>({ current: false });
+
+  const runLocalJourneyRead = useCallback(() => {
+    if (!localJourneyEnabled || !localSample?.journey || localJourneyState.status === "reading") return;
+    setLocalJourneyState((current) => ({ ...current, status: "reading", error: undefined }));
+    window.setTimeout(() => {
+      const journey = localSample.journey;
+      if (!journey) return;
+      setValues((current) => {
+        const next = { ...current };
+        for (const [key, value] of Object.entries(journey.values)) {
+          if (typeof value === "string" && !String(next[key as keyof PropertyFormValues] ?? "").trim()) next[key as keyof PropertyFormValues] = value as never;
+        }
+        return next;
+      });
+      setBusinessFields((current) => {
+        const next = { ...current };
+        for (const [key, value] of Object.entries(journey.businessFields)) if (!String(next[key] ?? "").trim()) next[key] = value;
+        return next;
+      });
+      setLocalJourneyState((current) => ({ ...current, status: "ready", readAt: new Date().toISOString(), nextAction: "room", error: undefined }));
+    }, 650);
+  }, [localJourneyEnabled, localJourneyState.status, localSample, setValues]);
 
   useEffect(() => {
     if (state.status !== "error") return;
@@ -672,7 +899,14 @@ export function PropertyResponsiveForm({ action, locale, initialValues, initialB
   }, [onPendingChange, pending]);
 
   const errorEntries = Object.entries(state.fieldErrors) as Array<[keyof PropertyFormValues, string]>;
+  const markLocalJourneyDirty = () => {
+    if (!localJourneyEnabled) return;
+    setLocalJourneyState((current) => current.status === "saved"
+      ? { ...current, status: "ready", savedAt: undefined, nextAction: values.roomNumber.trim() ? "review" : "room" }
+      : current);
+  };
   const updateValue = (field: keyof PropertyFormValues, value: string) => {
+    markLocalJourneyDirty();
     setValues((current) => ({ ...current, [field]: field === "postalCode" ? formatJapanesePostalCode(value) : value }));
   };
   const updateLegacyValue = (field: "name" | "roomNumber" | "address" | "sizeSqm", value: string) => {
@@ -681,6 +915,7 @@ export function PropertyResponsiveForm({ action, locale, initialValues, initialB
     if (mappedField) setBusinessFields((current) => ({ ...current, [mappedField.key]: value }));
   };
   const updateBusinessValue = (key: string, value: string) => {
+    markLocalJourneyDirty();
     setBusinessFields((current) => ({ ...current, [key]: value }));
   };
   const updateRoadRow = (rowId: string, fieldKey: PropertyRoadFieldKey, value: string) => {
@@ -749,6 +984,14 @@ export function PropertyResponsiveForm({ action, locale, initialValues, initialB
     setCollapseAllToken((current) => current + 1);
     compatibilityDetailsRef.current?.removeAttribute("open");
   }, []);
+  useEffect(() => {
+    const handleGlobalCollapse = () => collapseAllPropertyGroups();
+    window.addEventListener("broker-desk:property-collapse-all", handleGlobalCollapse);
+    return () => window.removeEventListener("broker-desk:property-collapse-all", handleGlobalCollapse);
+  }, [collapseAllPropertyGroups]);
+  useEffect(() => {
+    window.dispatchEvent(new CustomEvent("broker-desk:property-form-state", { detail: { formId, pending } }));
+  }, [formId, pending]);
   const onKeyDown = (event: KeyboardEvent<HTMLInputElement | HTMLTextAreaElement>) => {
     if (event.key === "Enter" && (composingRef.current || event.nativeEvent.isComposing || event.nativeEvent.keyCode === 229)) {
       event.preventDefault();
@@ -780,6 +1023,42 @@ export function PropertyResponsiveForm({ action, locale, initialValues, initialB
     "aria-describedby": fieldError(field) ? `${id}-error` : undefined,
   });
   const handleSubmit = (event: FormEvent<HTMLFormElement>) => {
+    if (localJourneyEnabled) {
+      event.preventDefault();
+      if (localJourneyState.status === "reading") return;
+      const savedAt = new Date().toISOString();
+      const savedState: LocalJourneyState = {
+        status: "saved",
+        readAt: localJourneyState.readAt,
+        savedAt,
+        nextAction: values.roomNumber.trim() ? "review" : "room",
+      };
+      try {
+        const storage = window.localStorage;
+        storage.setItem(businessReviewStorageKey!, JSON.stringify({
+          version: 2,
+          ...(initialBusinessSeed ? { seed: initialBusinessSeed } : {}),
+          values,
+          businessFields,
+          reviewed: businessReviewState,
+          lockedByGroup: businessGroupLocks,
+          journey: savedState,
+        }));
+        if (localJourneySavedStorageKey) storage.setItem(localJourneySavedStorageKey, JSON.stringify({
+          version: 2,
+          ...(initialBusinessSeed ? { seed: initialBusinessSeed } : {}),
+          values,
+          businessFields,
+          reviewed: businessReviewState,
+          lockedByGroup: businessGroupLocks,
+          journey: savedState,
+        }));
+        setLocalJourneyState(savedState);
+      } catch {
+        setLocalJourneyState((current) => ({ ...current, status: "error", error: locale === "ja" ? "この端末に保存できませんでした。ブラウザーの保存設定を確認してください。" : "本地存储不可用，未报告保存成功。" }));
+      }
+      return;
+    }
     handleFormSubmit(event, submissionLockRef.current, onSubmitStart);
   };
   const handleInvalid = (event: FormEvent<HTMLFormElement>) => {
@@ -854,15 +1133,40 @@ export function PropertyResponsiveForm({ action, locale, initialValues, initialB
     }];
   }));
   const basicGroupLocked = isGroupLocked(localSampleBusinessGroupId);
+  const roadHasActualContent = localRoadRows !== undefined && roadRows.some((row) => PROPERTY_ROAD_FIELD_DEFINITIONS.some((definition) => row.fields[definition.key]?.value.trim()));
   const renderLocalSampleReview = (fieldKey: string, children: ReactNode) => {
     const review = reviewControlsByGroup[localSampleBusinessGroupId]?.[normalizePropertyReviewKey(fieldKey)];
-    return review ? <LocalSampleReviewControl locale={locale} locked={basicGroupLocked} {...review}>{children}</LocalSampleReviewControl> : <div className="mt-2">{children}</div>;
+    return review ? <LocalSampleReviewControl locale={locale} locked={basicGroupLocked} widthClassName="w-full" {...review}>{children}</LocalSampleReviewControl> : <div className="mt-2">{children}</div>;
   };
+  const focusLocalJourneyReview = () => {
+    const nextKey = reviewSourceKeys.find((key) => isFilledValue(reviewValue(key)) && businessReviewState[key] !== true);
+    if (!nextKey) return;
+    const field = findPropertyReviewField(nextKey);
+    const groupId = field?.groupId ?? localSampleBusinessGroupId;
+    const targetId = field
+      ? field.legacyKey ? `property-${field.legacyKey}` : `property-business-${field.key}-${field.sourceRow}`
+      : `property-${nextKey}`;
+    setExpandRequests((current) => ({ ...current, [groupId]: (current[groupId] ?? 0) + 1 }));
+    window.requestAnimationFrame(() => {
+      const target = document.getElementById(targetId);
+      target?.focus();
+      target?.scrollIntoView({ block: "center", behavior: "smooth" });
+    });
+  };
+  const focusLocalJourneyRoom = useCallback(() => {
+    openSectionForField("roomNumber");
+    window.requestAnimationFrame(() => {
+      const target = document.getElementById("property-roomNumber");
+      target?.focus();
+      target?.scrollIntoView({ block: "center", behavior: "smooth" });
+    });
+  }, [openSectionForField]);
 
   return (
-    <form ref={formRef} id={formId} action={formAction} onSubmit={handleSubmit} onInvalidCapture={handleInvalid} noValidate className="space-y-3">
+    <NativePropertyPage.Provider value={nativePage}><form ref={formRef} id={formId} data-property-form data-property-form-pending={pending ? "true" : "false"} action={formAction} onSubmit={handleSubmit} onInvalidCapture={handleInvalid} noValidate className="space-y-3">
       <input type="hidden" name="returnTo" value={returnTo} />
       <input type="hidden" name="businessFields" value={JSON.stringify(businessFields)} />
+      <input type="hidden" name="propertyReviewState" value={JSON.stringify({ version: 1, lockedByGroup: businessGroupLocks, reviewed: businessReviewState, roadReviewed: roadReviewState })} />
       {localRoadRows ? <input type="hidden" name="roadRows" value={serializePropertyRoadRows(roadRows)} /> : null}
       {onCreated ? <input type="hidden" name="caseDraftReturn" value="1" /> : null}
       {propertyId ? <input type="hidden" name="propertyId" value={propertyId} /> : null}
@@ -874,6 +1178,19 @@ export function PropertyResponsiveForm({ action, locale, initialValues, initialB
         </div>
         <input type="hidden" name="entryReadFileKeys" value={JSON.stringify(entryReadFileKeys)} />
       </> : null}
+
+      {localJourneyEnabled && localSample?.journey ? (
+        <LocalPropertyJourneyPanel
+          locale={locale}
+          fileName={localSample.journey.fileName}
+          propertyName={values.name}
+          roomNumber={values.roomNumber}
+          state={localJourneyState}
+          onRead={runLocalJourneyRead}
+          onFocusRoom={focusLocalJourneyRoom}
+          onFocusReview={focusLocalJourneyReview}
+        />
+      ) : null}
 
       {state.status === "error" ? (
         <div
@@ -895,41 +1212,65 @@ export function PropertyResponsiveForm({ action, locale, initialValues, initialB
       ) : null}
 
       <section aria-labelledby="property-business-fields-heading" className="space-y-3 border-t border-slate-200 pt-3">
-        <div className="pointer-events-none fixed right-20 top-4 z-50 hidden lg:flex">
-          <button type="button" data-testid="property-collapse-all" onClick={collapseAllPropertyGroups} className="pointer-events-auto inline-flex min-h-8 items-center rounded-md border border-slate-300 bg-white/95 px-2.5 py-1 text-xs font-bold text-slate-700 shadow-sm backdrop-blur hover:bg-slate-50 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#0046ad]" aria-label={text.collapseAll} title={text.collapseAll}>{text.collapseAll}</button>
-        </div>
         <div>
-          <h2 id="property-business-fields-heading" className="text-base font-black text-slate-950">重要事項説明書の物件項目</h2>
+          <Flex justify="space-between" align="center" wrap gap="small"><h2 id="property-business-fields-heading" className="text-base font-black text-slate-950">重要事項説明書の物件項目</h2>{nativePage && <Space size="small"><Tag color="blue">{locale==="zh"?"已填写":locale==="ko"?"입력됨":"入力済み"}</Tag><Tag>{locale==="zh"?"未填写":locale==="ko"?"미입력":"未入力"}</Tag></Space>}</Flex>
         </div>
         {PROPERTY_BUSINESS_GROUPS.map((group, index) => {
           const fields = PROPERTY_BUSINESS_FIELDS.filter((field) => field.groupId === group.id && !field.duplicateOf);
           const hasValue = fields.some((field) => propertyBusinessFieldValue(field, businessFields, { name: values.name, roomNumber: values.roomNumber, address: values.address, sizeSqm: values.sizeSqm }).trim());
-          const basicCompatibility = index === 0 ? (
-            <div className={`mb-6 grid max-w-5xl gap-x-6 gap-y-6 rounded-lg border px-0 py-3 md:grid-cols-2 ${basicGroupLocked ? "border-slate-300 bg-slate-200/80" : "border-blue-100 bg-blue-50/50"}`}>
-              <div className="min-w-0 md:col-span-2"><p className="text-xs font-bold uppercase tracking-wide text-slate-500">{locale === "zh" ? "物件基本信息" : locale === "ko" ? "매물 기본 정보" : "物件の基本情報"}</p></div>
-              <div className="min-w-0 space-y-0">
-                <label htmlFor="property-postalCode" className="block text-sm font-semibold text-slate-700">{text.postalCode}</label>
-                {renderLocalSampleReview("postalCode", <>
-                  <div className="grid grid-cols-[minmax(0,1fr)_auto] gap-2">
-                    <input {...fieldProps("postalCode", "property-postalCode", basicGroupLocked)} onChange={(event) => { if (!basicGroupLocked) { updateValue("postalCode", event.target.value); setPostalLookupStatus("idle"); } }} onBlur={() => { if (!basicGroupLocked && values.postalCode && !isValidJapanesePostalCode(values.postalCode)) setPostalLookupStatus("invalid"); }} inputMode="numeric" autoComplete="postal-code" className={`${inputClass} ${basicGroupLocked ? "!bg-slate-100" : ""}`} />
-                    <button type="button" onClick={() => void lookupPostalCode(values.postalCode)} disabled={basicGroupLocked || postalLookupStatus === "loading"} className={`min-h-11 rounded-lg border px-3 text-sm font-bold disabled:cursor-not-allowed ${basicGroupLocked ? "border-slate-300 bg-slate-200 text-slate-500" : "border-slate-300 bg-white text-slate-700 hover:bg-slate-50"}`}>{text.postalSearch}</button>
-                  </div>
-                  {postalLookupStatus === "loading" ? <p role="status" className="text-xs font-semibold text-slate-600">{text.postalLookupLoading}</p> : postalLookupStatus === "found" ? <p role="status" className="text-xs font-semibold text-emerald-700">{text.postalLookup}</p> : postalLookupStatus === "not_found" ? <p role="status" className="text-xs font-semibold text-amber-700">{text.postalLookupNotFound}</p> : (postalLookupStatus === "unavailable" || postalLookupStatus === "error") ? <p role="alert" className="text-xs font-semibold text-amber-700">{text.postalLookupUnavailable}</p> : postalLookupStatus === "invalid" ? <p role="alert" className="text-xs font-semibold text-rose-700">{text.postalLookupInvalid}</p> : null}
-                </>)}
+          const basicCompatibility = index === 0 ? (renderField: (field: PropertyBusinessField, layoutClassName?: string) => ReactNode) => {
+            const basicItemClass: Record<string, string> = {
+              c3_001: "md:col-span-2",
+              furigana: "md:col-span-2",
+              c3_002: "md:col-span-1",
+              c3_003: "md:col-span-1",
+              c3_004: "md:col-span-1",
+              usage: "md:col-span-1",
+              postalCode: "md:col-span-2",
+              c3_005: "md:col-span-4",
+              area: "md:col-span-2",
+            };
+            const basicOrder = desktopBasicLayout
+              ? ["c3_001", "furigana", "c3_002", "c3_003", "c3_004", "usage", "location-heading", "postalCode", "c3_005", "area"]
+              : ["postalCode", "area", "furigana", "usage", "c3_001", "c3_002", "c3_003", "c3_004", "c3_005"];
+            const renderBasicItem = (key: string) => {
+              const layoutClassName = basicItemClass[key] ?? "";
+              if (key === "location-heading") return <p className="md:col-span-4 pt-1 text-xs font-bold text-slate-600">{locale === "zh" ? "所在地" : locale === "ko" ? "소재지" : "所在地"}</p>;
+              const field = fields.find((candidate) => candidate.key === key);
+              if (field) return renderField(field, layoutClassName);
+              if (key === "furigana") return <div data-density-field className={`min-w-0 space-y-0 ${layoutClassName}`}><label htmlFor="property-furigana" className="block text-sm font-semibold text-slate-700">{text.furigana}</label>{renderLocalSampleReview("furigana", <BasicInput size={nativePage?"middle":"large"} {...fieldProps("furigana", "property-furigana", basicGroupLocked)} />)}</div>;
+              if (key === "usage") return <div data-density-field className={`min-w-0 space-y-0 ${layoutClassName}`}><label htmlFor="property-usage" className="block text-sm font-semibold text-slate-700">{text.usage}</label>{renderLocalSampleReview("usage", <BasicInput size={nativePage?"middle":"large"} {...fieldProps("usage", "property-usage", basicGroupLocked)} />)}</div>;
+              if (key === "postalCode") return <div data-density-field className={`min-w-0 space-y-0 ${layoutClassName}`}><label htmlFor="property-postalCode" className="block text-sm font-semibold text-slate-700">{text.postalCode}</label>{renderLocalSampleReview("postalCode", <>
+                <div className="grid w-full max-w-xl grid-cols-[minmax(0,1fr)_auto] gap-2">
+                  <BasicInput size={nativePage?"middle":"large"} {...fieldProps("postalCode", "property-postalCode", basicGroupLocked)} onChange={(event) => { if (!basicGroupLocked) { updateValue("postalCode", event.target.value); setPostalLookupStatus("idle"); } }} onBlur={() => { if (!basicGroupLocked && values.postalCode && !isValidJapanesePostalCode(values.postalCode)) setPostalLookupStatus("invalid"); }} inputMode="numeric" autoComplete="postal-code" />
+                  <LookupButton size={nativePage?"middle":"large"} htmlType="button" onClick={() => void lookupPostalCode(values.postalCode)} disabled={basicGroupLocked} loading={postalLookupStatus === "loading"}>{text.postalSearch}</LookupButton>
+                </div>
+                {postalLookupStatus === "loading" ? <p role="status" className="text-xs font-semibold text-slate-600">{text.postalLookupLoading}</p> : postalLookupStatus === "found" ? <p role="status" className="text-xs font-semibold text-emerald-700">{text.postalLookup}</p> : postalLookupStatus === "not_found" ? <p role="status" className="text-xs font-semibold text-amber-700">{text.postalLookupNotFound}</p> : (postalLookupStatus === "unavailable" || postalLookupStatus === "error") ? <p role="alert" className="text-xs font-semibold text-amber-700">{text.postalLookupUnavailable}</p> : postalLookupStatus === "invalid" ? <p role="alert" className="text-xs font-semibold text-rose-700">{text.postalLookupInvalid}</p> : null}
+              </>)}</div>;
+              if (key === "area") return <div data-density-field className={`min-w-0 space-y-0 ${layoutClassName}`}><label htmlFor="property-area" className="block text-sm font-semibold text-slate-700">{text.area}</label>{renderLocalSampleReview("area", <BasicInput size={nativePage?"middle":"large"} {...fieldProps("area", "property-area", basicGroupLocked)} />)}</div>;
+              return null;
+            };
+            if(nativePage) return <Card type="inner" title={locale==="zh"?"物件基本信息":locale==="ko"?"매물 기본 정보":"物件の基本情報"} style={{background:basicGroupLocked?"transparent":undefined}}><div data-density-grid className="grid min-w-0 gap-x-6 gap-y-5 md:grid-cols-4">{basicOrder.map(key=><Fragment key={key}>{renderBasicItem(key)}</Fragment>)}</div></Card>;
+            return (
+              <div className={`property-basic-compatibility mb-6 max-w-5xl rounded-lg border px-4 py-4 md:px-5 md:py-5 ${basicGroupLocked ? "border-slate-300 bg-slate-200/80" : "border-blue-100 bg-blue-50/50"}`}>
+                <div className="min-w-0 md:border-b md:border-blue-100 md:pb-2"><p style={{ margin: 0 }} className="text-xs font-bold uppercase tracking-wide text-slate-500 md:text-sm md:normal-case md:text-slate-700">{locale === "zh" ? "物件基本信息" : locale === "ko" ? "매물 기본 정보" : "物件の基本情報"}</p></div>
+                <div className="mt-3 grid min-w-0 gap-x-6 gap-y-5 md:mt-4 md:grid-cols-4">
+                  {basicOrder.map((key) => <Fragment key={key}>{renderBasicItem(key)}</Fragment>)}
+                </div>
               </div>
-              <div className="min-w-0 space-y-0"><label htmlFor="property-area" className="block text-sm font-semibold text-slate-700">{text.area}</label>{renderLocalSampleReview("area", <input {...fieldProps("area", "property-area", basicGroupLocked)} className={`${inputClass} ${basicGroupLocked ? "!bg-slate-100" : ""}`} />)}</div>
-              <div className="min-w-0 space-y-0"><label htmlFor="property-furigana" className="block text-sm font-semibold text-slate-700">{text.furigana}</label>{renderLocalSampleReview("furigana", <input {...fieldProps("furigana", "property-furigana", basicGroupLocked)} className={`${inputClass} ${basicGroupLocked ? "!bg-slate-100" : ""}`} />)}</div>
-              <div className="min-w-0 space-y-0"><label htmlFor="property-usage" className="block text-sm font-semibold text-slate-700">{text.usage}</label>{renderLocalSampleReview("usage", <input {...fieldProps("usage", "property-usage", basicGroupLocked)} className={`${inputClass} ${basicGroupLocked ? "!bg-slate-100" : ""}`} />)}</div>
-            </div>
-          ) : null;
+            );
+          } : null;
           const groupSummary = reviewSummaryByGroup[group.id];
           const groupLockLabel = group.id === localSampleBusinessGroupId ? copy[locale].localSampleLock : copy[locale].localSampleLockGroup(group.label);
           const groupUnlockLabel = group.id === localSampleBusinessGroupId ? copy[locale].localSampleUnlock : copy[locale].localSampleUnlockGroup(group.label);
-          return <PropertyBusinessSection key={`${group.id}-${collapseAllToken}`} group={group} fields={fields} values={businessFields} legacy={{ name: values.name, roomNumber: values.roomNumber, address: values.address, sizeSqm: values.sizeSqm }} locale={locale} initialExpanded={collapseAllToken === 0 && (index === 0 || hasValue || (group.id === "接道状況" && localRoadRows !== undefined))} beforeFields={basicCompatibility} localSampleReviews={reviewControlsByGroup[group.id]} localSampleSummary={groupSummary} onConfirmLocalSampleGroup={groupSummary?.remaining ? () => confirmReviewGroup(group.id) : undefined} localSampleLocked={isGroupLocked(group.id)} onToggleLocalSampleLock={() => toggleBusinessGroupLock(group.id)} localSampleLockLabel={groupLockLabel} localSampleUnlockLabel={groupUnlockLabel} legacyErrors={{ name: fieldError("name"), roomNumber: fieldError("roomNumber"), address: fieldError("address"), sizeSqm: fieldError("sizeSqm") }} onBusinessChange={updateBusinessValue} onLegacyChange={updateLegacyValue} roadRows={group.id === "接道状況" ? localRoadRows ? roadRows : undefined : undefined} roadReviewState={group.id === "接道状況" ? roadReviewState : undefined} onRoadRowChange={group.id === "接道状況" ? updateRoadRow : undefined} onRoadRowConfirm={group.id === "接道状況" ? confirmRoadRowField : undefined} />;
+          const roadGroupHasContent = group.id === "接道状況" && (localRoadRows !== undefined ? roadHasActualContent : hasValue);
+          return <PropertyBusinessSection key={`${group.id}-${collapseAllToken}-${expandRequests[group.id] ?? 0}`} group={group} fields={fields} values={businessFields} legacy={{ name: values.name, roomNumber: values.roomNumber, address: values.address, sizeSqm: values.sizeSqm }} locale={locale} initialExpanded={collapseAllToken === 0 && (index === 0 || (group.id === "接道状況" ? roadGroupHasContent : hasValue)) || (expandRequests[group.id] ?? 0) > 0} beforeFields={basicCompatibility} localSampleReviews={reviewControlsByGroup[group.id]} localSampleSummary={groupSummary} onConfirmLocalSampleGroup={groupSummary?.remaining ? () => confirmReviewGroup(group.id) : undefined} localSampleLocked={isGroupLocked(group.id)} onToggleLocalSampleLock={() => toggleBusinessGroupLock(group.id)} localSampleLockLabel={groupLockLabel} localSampleUnlockLabel={groupUnlockLabel} legacyErrors={{ name: fieldError("name"), roomNumber: fieldError("roomNumber"), address: fieldError("address"), sizeSqm: fieldError("sizeSqm") }} onBusinessChange={updateBusinessValue} onLegacyChange={updateLegacyValue} roadRows={group.id === "接道状況" ? localRoadRows ? roadRows : undefined : undefined} roadReviewState={group.id === "接道状況" ? roadReviewState : undefined} onRoadRowChange={group.id === "接道状況" ? updateRoadRow : undefined} onRoadRowConfirm={group.id === "接道状況" ? confirmRoadRowField : undefined} autoExpandOnValue={group.id === "接道状況" && collapseAllToken === 0 && roadGroupHasContent} highlightRoomEmpty={localJourneyEnabled && (localJourneyState.status === "ready" || localJourneyState.status === "saved") && !values.roomNumber.trim()} />;
         })}
       </section>
 
-      <details ref={compatibilityDetailsRef} aria-labelledby="property-compatibility-heading" className="rounded-md border border-slate-200 bg-slate-50 p-3">
+      {nativePage ? <Collapse key={collapseAllToken} items={[{key:"other",forceRender:true,label:<strong id="property-compatibility-heading">{locale==="zh"?"其他物件信息":locale==="ko"?"기타 매물 정보":"その他の物件情報"}</strong>,children:<div data-density-grid className="grid gap-4 md:grid-cols-2">{([
+        ["sizeSqm",locale==="zh"?"专有面积（测定方法未确认）":locale==="ko"?"전용 면적（측정 방법 미확인）":"専有面積（測定方法未確認）","㎡"],["listingPrice",text.listingPrice,text.yen],["listingRent",text.listingRent,text.yen],["listingCommonFee",text.listingCommonFee,text.yen],["managementFee",text.managementFee,text.yen],["repairFee",text.repairFee,text.yen],
+      ] as const).map(([field,label,unit])=><div data-density-field key={field}><label htmlFor={"property-"+field}>{label}</label><NativeInput {...fieldProps(field,"property-"+field)} type="number" inputMode="decimal" step={field==="sizeSqm"?"any":undefined} suffix={unit}/>{fieldError(field)&&<p id={"property-"+field+"-error"}>{fieldError(field)}</p>}</div>)}<div data-density-field className="md:col-span-2"><label htmlFor="property-notes">{text.notes}</label><NativeInput.TextArea {...fieldProps("notes","property-notes")} rows={3}/>{fieldError("notes")&&<p id="property-notes-error">{fieldError("notes")}</p>}</div></div>}]} /> : <details ref={compatibilityDetailsRef} aria-labelledby="property-compatibility-heading" className="rounded-md border border-slate-200 bg-slate-50 p-3">
         <summary id="property-compatibility-heading" className="cursor-pointer text-sm font-black text-slate-900">{locale === "zh" ? "其他物件信息" : locale === "ko" ? "기타 매물 정보" : "その他の物件情報"}</summary>
         <div className="mt-3 grid max-w-5xl gap-x-6 gap-y-6 md:grid-cols-2">
           <div className="min-w-0 space-y-0"><label htmlFor="property-sizeSqm" className="block text-sm font-semibold text-slate-700">{locale === "zh" ? "专有面积（测定方法未确认）" : locale === "ko" ? "전용 면적（측정 방법 미확인）" : "専有面積（測定方法未確認）"}</label><div className="mt-2 flex w-full max-w-sm items-center rounded-lg border border-slate-300 bg-white"><input {...fieldProps("sizeSqm", "property-sizeSqm")} type="number" inputMode="decimal" step="any" className="min-h-11 min-w-0 flex-1 rounded-lg border-0 bg-transparent px-3 py-2.5 text-base text-slate-900 outline-none sm:text-sm" /><span className="pr-3 text-xs font-semibold text-slate-500">㎡</span></div>{fieldError("sizeSqm") ? <p id="property-sizeSqm-error" className="text-xs font-semibold text-rose-700">{fieldError("sizeSqm")}</p> : null}</div>
@@ -942,15 +1283,15 @@ export function PropertyResponsiveForm({ action, locale, initialValues, initialB
           })}
           <div className="min-w-0 space-y-0 md:col-span-2"><label htmlFor="property-notes" className="block text-sm font-semibold text-slate-700">{text.notes}</label><div className="mt-2 w-full max-w-2xl"><textarea {...fieldProps("notes", "property-notes")} rows={3} className={`${inputClass} block resize-y`} /></div>{fieldError("notes") ? <p id="property-notes-error" className="text-xs font-semibold text-rose-700">{fieldError("notes")}</p> : null}</div>
         </div>
-      </details>
+      </details>}
 
-      {hideActions ? null : <div className="flex flex-wrap items-center justify-end gap-3 border-t border-slate-200 pt-5">
+      {hideActions ? null : nativePage ? <Flex data-testid="property-bottom-actions" justify="end" gap="small" style={{paddingBlock:token.paddingLG}}><NativeButton href={returnTo}>{text.cancel}</NativeButton><NativeButton type="primary" htmlType="submit" loading={pending}>{pending?text.saving:entryUpload && entryFiles.length>entryReadFileKeys.length?text.saveAndRead:text.save}</NativeButton></Flex> : <div className="flex flex-wrap items-center justify-end gap-3 border-t border-slate-200 pt-5">
         {onCancel ? <button type="button" onClick={onCancel} className="inline-flex min-h-11 items-center rounded-lg border border-slate-300 px-4 py-2.5 text-sm font-semibold text-slate-700 hover:bg-slate-50">{text.cancel}</button> : <Link href={returnTo} className="inline-flex min-h-11 items-center rounded-lg border border-slate-300 px-4 py-2.5 text-sm font-semibold text-slate-700 hover:bg-slate-50 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#0046ad]">{text.cancel}</Link>}
         <Button type="submit" loading={pending} className="min-h-11 rounded-lg bg-slate-950 px-5 py-2.5 text-sm font-bold text-white hover:bg-slate-800 disabled:cursor-wait disabled:opacity-60">
           {pending ? text.saving : entryUpload && entryFiles.length > entryReadFileKeys.length ? text.saveAndRead : text.save}
         </Button>
       </div>}
       <div className="sr-only" aria-live="polite">{pending ? text.saving : ""}</div>
-    </form>
+    </form></NativePropertyPage.Provider>
   );
 }

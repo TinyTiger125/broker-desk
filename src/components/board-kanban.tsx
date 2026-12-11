@@ -2,6 +2,7 @@
 
 import Link from "next/link";
 import { useMemo, useState } from "react";
+import { Alert, Badge, Card, Col, Flex, Row, Space, Tag, Typography } from "antd";
 import { formatCurrency, formatDate } from "@/lib/format";
 import { type ClientStage } from "@/lib/domain";
 import type { Locale } from "@/lib/locale";
@@ -150,20 +151,24 @@ export function BoardKanban({ initialBoard, locale = "ja" }: BoardKanbanProps) {
   }
 
   return (
-    <div className="space-y-3">
-      <p className="text-xs text-slate-500">
-        {text.dragHint}
-        {saving ? ` ${text.saving}` : ""}
-      </p>
-      {errorMessage ? (
-        <p className="rounded-lg border border-rose-200 bg-rose-50 px-3 py-2 text-xs text-rose-700">{errorMessage}</p>
-      ) : null}
-      <div className="pb-2">
-        <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-4 xl:grid-cols-7">
-          {stageOptions.map((column) => (
-            <section
-              key={column.value}
-              className="rounded-2xl border border-slate-200 bg-white p-3 shadow-sm"
+    <Space orientation="vertical" size="middle" style={{ display: "flex" }}>
+      <Flex align="center" justify="space-between" wrap="wrap" gap="small">
+        <Typography.Text type="secondary">{text.dragHint}</Typography.Text>
+        {saving ? <Tag color="processing">{text.saving}</Tag> : null}
+      </Flex>
+      {errorMessage ? <Alert type="error" showIcon title={errorMessage} /> : null}
+      <Row gutter={[12, 12]} wrap>
+        {stageOptions.map((column) => (
+          <Col key={column.value} xs={24} sm={12} lg={6} xl={24 / 7}>
+            <Card
+              size="small"
+              title={
+                <Flex align="center" justify="space-between" gap="small">
+                  <Typography.Text strong>{stageLabel[column.value]}</Typography.Text>
+                  <Badge count={counts[column.value]} showZero color="#1677ff" />
+                </Flex>
+              }
+              styles={{ body: { padding: 8, minHeight: 112 } }}
               onDragOver={(event) => event.preventDefault()}
               onDrop={(event) => {
                 event.preventDefault();
@@ -172,43 +177,34 @@ export function BoardKanban({ initialBoard, locale = "ja" }: BoardKanbanProps) {
                 void moveCard(data.id, data.from, column.value);
               }}
             >
-              <header className="mb-3 flex items-center justify-between">
-                <h2 className="text-sm font-semibold text-slate-900">{stageLabel[column.value]}</h2>
-                <span className="rounded-full bg-slate-100 px-2 py-0.5 text-xs text-slate-600">{counts[column.value]}</span>
-              </header>
-              <div className="space-y-2">
+              <Space orientation="vertical" size="small" style={{ display: "flex" }}>
                 {board[column.value].slice(0, 20).map((client) => (
-                  <article
+                  <Card
                     key={client.id}
+                    size="small"
                     draggable
                     onDragStart={(event) => {
                       const payload: DragMeta = { id: client.id, from: column.value };
                       event.dataTransfer.setData("text/plain", JSON.stringify(payload));
                       event.dataTransfer.effectAllowed = "move";
                     }}
-                    className="cursor-grab rounded-xl border border-slate-200 p-2 text-sm active:cursor-grabbing"
+                    styles={{ body: { padding: 10 } }}
                   >
-                    <Link href={`/clients/${client.id}`} className="font-medium text-slate-900 hover:underline">
-                      {client.name}
-                    </Link>
-                    <p className="mt-1 text-xs text-slate-600">{client.preferredArea ?? text.areaNotSet}</p>
-                    <p className="mt-1 text-xs text-slate-600">
-                      {client.budgetMax ? formatCurrency(client.budgetMax, locale) : text.budgetNotSet}
-                    </p>
-                    <p className="mt-1 text-xs text-slate-500">
-                      {text.lastContact} {formatDate(client.lastContactedAt, locale)}
-                    </p>
-                    <p className="mt-1 text-xs text-slate-500">
-                      {text.nextFollow} {formatDate(client.nextFollowUpAt, locale)}
-                    </p>
-                  </article>
+                    <Space orientation="vertical" size={2} style={{ display: "flex" }}>
+                      <Link href={`/clients/${client.id}`}><Typography.Text strong>{client.name}</Typography.Text></Link>
+                      <Typography.Text type="secondary">{client.preferredArea ?? text.areaNotSet}</Typography.Text>
+                      <Typography.Text type="secondary">{client.budgetMax ? formatCurrency(client.budgetMax, locale) : text.budgetNotSet}</Typography.Text>
+                      <Typography.Text type="secondary" style={{ fontSize: 12 }}>{text.lastContact} {formatDate(client.lastContactedAt, locale)}</Typography.Text>
+                      <Typography.Text type="secondary" style={{ fontSize: 12 }}>{text.nextFollow} {formatDate(client.nextFollowUpAt, locale)}</Typography.Text>
+                    </Space>
+                  </Card>
                 ))}
-                {board[column.value].length === 0 ? <p className="text-xs text-slate-500">{text.noClients}</p> : null}
-              </div>
-            </section>
+                {board[column.value].length === 0 ? <Typography.Text type="secondary">{text.noClients}</Typography.Text> : null}
+              </Space>
+            </Card>
+          </Col>
           ))}
-        </div>
-      </div>
-    </div>
+      </Row>
+    </Space>
   );
 }

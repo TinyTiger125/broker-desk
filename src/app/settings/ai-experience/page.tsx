@@ -4,6 +4,7 @@ import { listAiExperienceDrafts, type AiExperienceDraftStatus } from "@/lib/data
 import { formatDate } from "@/lib/format";
 import { getLocale, type Locale } from "@/lib/locale";
 import { requireTenantSession } from "@/lib/tenant-session";
+import { Alert, Button, Card, Space, Tag } from "antd";
 
 export const dynamic = "force-dynamic";
 
@@ -39,17 +40,11 @@ function statusLabel(locale: Locale, status: AiExperienceDraftStatus) {
   return labels[status][locale];
 }
 
-function statusClass(status: AiExperienceDraftStatus) {
-  if (status === "approved") return "bg-emerald-100 text-emerald-800";
-  if (status === "rejected") return "bg-slate-200 text-slate-700";
-  return "bg-amber-100 text-amber-800";
-}
-
 function scopeLabel(locale: Locale, scope: string) {
   const labels: Record<string, Record<Locale, string>> = {
     case_only: { ja: "現在の案件", zh: "当前案件", ko: "현재 안건" },
     user_or_team: { ja: "チーム", zh: "团队", ko: "팀" },
-    source_template: { ja: "資料読取", zh: "资料读取", ko: "자료 판독" },
+    source_template: { ja: "資料の読み取り", zh: "资料读取", ko: "자료 판독" },
     output_template: { ja: "書類作成", zh: "文书生成", ko: "문서 작성" },
     field_dictionary: { ja: "項目名", zh: "项目名称", ko: "항목명" },
     global_rule_candidate: { ja: "共通", zh: "通用", ko: "공통" },
@@ -82,7 +77,7 @@ export default async function AiExperiencePage({ searchParams }: AiExperiencePag
 
   return (
     <main className="space-y-5">
-      <section className="rounded-lg border border-slate-200 bg-white p-5">
+      <Card variant="borderless" className="bd-antd-surface" styles={{ body: { padding: 24 } }}>
         <div className="flex flex-wrap items-start justify-between gap-4">
           <div>
             <p className="text-xs font-black uppercase tracking-wider text-[#002FA7]">
@@ -107,38 +102,33 @@ export default async function AiExperiencePage({ searchParams }: AiExperiencePag
             </p>
           </div>
           <form action={draftAiExperiencesAction}>
-            <button className="inline-flex items-center gap-2 rounded-lg bg-slate-950 px-4 py-2 text-sm font-black text-white hover:bg-slate-800">
-              <span className="material-symbols-outlined text-[18px]">sync</span>
+            <Button type="primary" htmlType="submit" icon={<span className="material-symbols-outlined text-[18px]">sync</span>}>
               {tr(locale, { ja: "新しい経験候補を整理", zh: "整理新的经验候选", ko: "새 경험 후보 정리" })}
-            </button>
+            </Button>
           </form>
         </div>
         {params?.flash ? (
-          <div className="mt-4 rounded-lg border border-emerald-200 bg-emerald-50 px-3 py-2 text-sm font-bold text-emerald-800">
-            {params.flash === "experience_drafted"
-              ? tr(locale, { ja: `経験候補: ${createdCount}件`, zh: `经验候选：${createdCount} 条`, ko: `경험 후보: ${createdCount}건` })
-              : tr(locale, { ja: "レビューを保存しました。", zh: "审核已保存。", ko: "검토를 저장했습니다." })}
-          </div>
+          <Alert className="mt-4" type="success" showIcon title={params.flash === "experience_drafted"
+            ? tr(locale, { ja: `経験候補: ${createdCount}件`, zh: `经验候选：${createdCount} 条`, ko: `경험 후보: ${createdCount}건` })
+            : tr(locale, { ja: "レビューを保存しました。", zh: "审核已保存。", ko: "검토를 저장했습니다." })} />
         ) : null}
-      </section>
+      </Card>
 
-      <section className="rounded-lg border border-slate-200 bg-white p-4">
-        <div className="flex flex-wrap gap-2">
+      <Card variant="borderless" className="bd-antd-surface" styles={{ body: { padding: 16 } }}>
+        <Space wrap size={[8, 8]}>
           {statusTabs.map((tab) => {
             const active = tab.value === (selectedStatus ?? "all");
             const href = tab.value === "all" ? "/settings/ai-experience" : `/settings/ai-experience?status=${tab.value}`;
             const count = counts[tab.value];
             return (
-              <Link
-                key={tab.value}
-                href={href}
-                className={`rounded-full px-3 py-1 text-xs font-black ${active ? "bg-slate-950 text-white" : "bg-slate-100 text-slate-700 hover:bg-slate-200"}`}
-              >
-                {tab.label[locale]} {count}
+              <Link key={tab.value} href={href} aria-current={active ? "page" : undefined}>
+                <Tag color={active ? "blue" : undefined} className="m-0 cursor-pointer px-3 py-1 text-xs font-black">
+                  {tab.label[locale]} {count}
+                </Tag>
               </Link>
             );
           })}
-        </div>
+        </Space>
 
         <div className="mt-4 space-y-3">
           {visibleDrafts.length > 0 ? (
@@ -147,11 +137,11 @@ export default async function AiExperiencePage({ searchParams }: AiExperiencePag
                 <div className="flex flex-wrap items-start justify-between gap-3">
                   <div className="min-w-0">
                     <div className="flex flex-wrap items-center gap-2">
-                      <span className={`rounded-full px-2 py-0.5 text-[10px] font-black ${statusClass(draft.status)}`}>
+                      <Tag color={draft.status === "approved" ? "success" : draft.status === "rejected" ? "default" : "warning"} className="m-0 text-[10px] font-black">
                         {statusLabel(locale, draft.status)}
-                      </span>
-                      <span className="rounded-full bg-white px-2 py-0.5 text-[10px] font-bold text-slate-600">{scopeLabel(locale, draft.scopeCandidate)}</span>
-                      {draft.templateId ? <span className="rounded-full bg-white px-2 py-0.5 text-[10px] font-bold text-slate-600">{tr(locale, { ja: "書類関連", zh: "文书相关", ko: "문서 관련" })}</span> : null}
+                      </Tag>
+                      <Tag className="m-0 text-[10px] font-bold">{scopeLabel(locale, draft.scopeCandidate)}</Tag>
+                      {draft.templateId ? <Tag className="m-0 text-[10px] font-bold">{tr(locale, { ja: "書類関連", zh: "文书相关", ko: "문서 관련" })}</Tag> : null}
                     </div>
                     <h2 className="mt-2 text-base font-black text-slate-950">{draft.title}</h2>
                     <p className="mt-1 text-xs font-semibold text-slate-500">
@@ -159,22 +149,22 @@ export default async function AiExperiencePage({ searchParams }: AiExperiencePag
                     </p>
                   </div>
                   {draft.status === "draft" ? (
-                    <div className="flex gap-2">
+                    <Space>
                       <form action={reviewAiExperienceDraftAction}>
                         <input type="hidden" name="draftId" value={draft.id} />
                         <input type="hidden" name="status" value="approved" />
-                        <button className="rounded-lg bg-emerald-700 px-3 py-2 text-xs font-black text-white hover:bg-emerald-800">
+                        <Button type="primary" htmlType="submit" className="bg-emerald-700 text-xs font-black">
                           {tr(locale, { ja: "使う", zh: "启用", ko: "사용" })}
-                        </button>
+                        </Button>
                       </form>
                       <form action={reviewAiExperienceDraftAction}>
                         <input type="hidden" name="draftId" value={draft.id} />
                         <input type="hidden" name="status" value="rejected" />
-                        <button className="rounded-lg border border-slate-300 bg-white px-3 py-2 text-xs font-black text-slate-700 hover:bg-slate-100">
+                        <Button htmlType="submit" className="text-xs font-black">
                           {tr(locale, { ja: "使わない", zh: "不使用", ko: "사용 안 함" })}
-                        </button>
+                        </Button>
                       </form>
-                    </div>
+                    </Space>
                   ) : null}
                 </div>
                 <pre className="mt-3 max-h-[360px] overflow-auto whitespace-pre-wrap rounded-lg bg-white p-3 text-xs leading-5 text-slate-700">
@@ -191,7 +181,7 @@ export default async function AiExperiencePage({ searchParams }: AiExperiencePag
             </div>
           )}
         </div>
-      </section>
+      </Card>
     </main>
   );
 }

@@ -1,4 +1,8 @@
-import Link from "next/link";
+import { FormDensityWorkspace, FormDensitySwitch } from "@/components/case-density";
+import densityStyles from "@/components/object-edit-density.module.css";
+import { Button as AntButton } from "antd";
+import { PropertyEditDesk } from "@/components/property-edit-desk";
+import { AntContextHelp } from "@/components/ant-context-help";
 import { notFound } from "next/navigation";
 import { updatePropertyProfileAction, type PropertyFormValues } from "@/app/actions";
 import { PropertyProfileReadOnly } from "@/components/property-profile-read-only";
@@ -17,6 +21,7 @@ import { refreshObjectImportReviewAction } from "@/app/actions";
 import type { ObjectImportCandidateRecord, ObjectImportTargetRecord } from "@/lib/object-import-repository";
 import { buildObjectVersionFingerprint } from "@/lib/object-import-contract";
 import { buildEntryDraftKey } from "@/lib/entry-draft-key";
+import { buildPropertyRelationshipHref } from "@/lib/relationship-navigation";
 
 export const dynamic = "force-dynamic";
 export const maxDuration = 60;
@@ -39,17 +44,17 @@ const copy = {
     created: "物件を作成しました。内容を確認してください。",
     attachmentUploaded: "添付資料を追加しました。",
     importQueued: "資料を受け付けました。読み取り待ちです。主資料はまだ更新されていません。",
-    importReviewed: "資料候補を確認して保存しました。現在の物件プロフィールを再確認できます。",
-    importRejected: "資料候補を棄却しました。物件プロフィールは変更されていません。",
-    importConflict: "資料候補の基準が変わりました。現在の物件プロフィールを確認して再確認してください。",
+    importReviewed: "資料候補を確認して保存しました。現在の物件情報を再確認できます。",
+    importRejected: "資料候補を棄却しました。物件情報は変更されていません。",
+    importConflict: "資料候補の基準が変わりました。現在の物件情報を確認して再確認してください。",
     importAlreadyReviewed: "この資料候補はすでに処理済みです。保存済みの値を表示しています。",
     importInvalidValue: "入力値を確認してください。今回の変更は保存されていません。候補を修正して再確認できます。",
-    importRebased: "現在の物件プロフィールを基準に再確認できる状態へ更新しました。",
+    importRebased: "現在の物件情報を基準に再確認できる状態へ更新しました。",
     importRetryQueued: "資料を再読み取り待ちに戻しました。元資料と過去の結果は保持されています。",
     importRetryRejected: "この資料は現在再読み取りできません。物件の編集権限、資料の出典、処理状態を確認してください。",
     companyRead: "会社メンバーに公開／読み取り専用",
     ownerReadOnly: "現在のアカウントは閲覧のみです。",
-    uploadFailed: "資料の読み取りアップロードに失敗しました。物件は作成済みです。資料を追加でアップロードしてください。",
+    uploadFailed: "読み取り用資料のアップロードに失敗しました。物件は作成済みです。資料を追加でアップロードしてください。",
     uploadSaveFailed: "資料の保存に失敗しました。物件は作成済みです。資料を追加でアップロードしてください。",
     entryArchiveFailed: "物件は作成されましたが、原本を保存できませんでした。同じ物件の資料欄から再アップロードしてください。",
     entryArchivePartial: "物件は作成されましたが、原本の一部だけ保存されました。資料欄で未保存の資料を再アップロードしてください。",
@@ -260,24 +265,20 @@ export default async function EditPropertyPage({ params, searchParams }: EditPro
   };
 
   return (
-    <div className="mx-auto max-w-5xl space-y-6 pb-12">
-      <header className="flex flex-wrap items-start justify-between gap-4 border-b border-slate-200 pb-4">
-        <div>
-          <div className="flex items-center gap-2"><h1 className="text-3xl font-bold tracking-tight text-slate-950">{canEdit ? text.title : text.viewTitle}</h1><details className="relative"><summary aria-label={canEdit ? text.title : text.viewTitle} className="flex h-5 w-5 cursor-help list-none items-center justify-center rounded-full border border-slate-400 text-[11px] font-black text-slate-600">?</summary><div role="tooltip" className="absolute left-0 top-7 z-30 w-80 rounded-md border border-slate-300 bg-white p-2 text-xs font-medium leading-5 text-slate-700 shadow-lg">{canEdit ? text.desc : text.viewDesc}</div></details></div>
-          <p className="mt-1 text-sm font-medium text-slate-600">{property.name}</p>
-        </div>
-        <div className="flex flex-wrap items-center gap-2">
-          {canEdit ? <button type="submit" form={`property-edit-form-${property.id}`} className="rounded-lg bg-slate-950 px-3 py-2 text-sm font-bold text-white hover:bg-slate-800">{text.save}</button> : null}
-          {canEdit ? (
-            <Link href={`/relationship-tree?type=property&id=${encodeURIComponent(property.id)}`} className="rounded-lg border border-slate-300 px-3 py-2 text-sm font-semibold text-slate-700 hover:bg-slate-50 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#0046ad]">
-              {text.relationTree}
-            </Link>
-          ) : null}
-          <Link href={returnTo} className="rounded-lg border border-slate-300 px-3 py-2 text-sm font-semibold text-slate-700 hover:bg-slate-50 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#0046ad]">
-            {text.back}
-          </Link>
-        </div>
-      </header>
+    <FormDensityWorkspace
+      className={`${densityStyles.editor} bd-property-edit-native pb-12`}
+      data-route-record-name={property.name}
+      data-route-record-type="property"
+      data-route-record-id={property.id}
+      data-route-record-path={`/properties/${encodeURIComponent(property.id)}/edit`}
+      data-route-record-list-href={returnTo}
+    >
+      <PropertyEditDesk locale={locale} title={canEdit ? text.title : text.viewTitle} name={property.name} canEdit={canEdit} files={attachments.length} values={[initialValues.name, initialValues.furigana, initialValues.postalCode, initialValues.address, initialValues.area, initialValues.roomNumber, initialValues.usage]} actions={<>
+        <FormDensitySwitch locale={locale} />
+        <AntContextHelp label={canEdit ? text.title : text.viewTitle}>{canEdit ? text.desc : text.viewDesc}</AntContextHelp>
+        {canEdit && <AntButton href={buildPropertyRelationshipHref(property.id, returnTo)}>{text.relationTree}</AntButton>}
+        <AntButton href={returnTo}>{text.back}</AntButton>
+      </>}><div className="space-y-4">
       <PageFlashBanner message={flashMessage} />
       {query.createAuditWarning === "1" ? <PageFlashBanner tone="info" message={locale === "zh" ? "档案已创建，但创建事件记录未能保存。请在此继续，不要重复新建。" : locale === "ko" ? "기록은 생성되었지만 생성 이력을 저장하지 못했습니다. 여기에서 계속하고 새로 만들지 마세요." : "記録は作成済みですが、作成履歴を保存できませんでした。この画面で続けてください。再作成は不要です。"} /> : null}
       <PropertyObjectImportSection
@@ -293,7 +294,7 @@ export default async function EditPropertyPage({ params, searchParams }: EditPro
         unavailable={!objectImportReadiness.ready}
       />
       {canEdit ? (
-        <PropertyResponsiveForm action={updatePropertyProfileAction} locale={locale} initialValues={initialValues} initialBusinessFields={property.businessFields ?? {}} returnTo={returnTo} propertyId={property.id} formId={`property-edit-form-${property.id}`} entryDraftKey={entryDraftKey} entryAppliedFields={entryAppliedFields} />
+        <PropertyResponsiveForm action={updatePropertyProfileAction} locale={locale} initialValues={initialValues} initialReviewState={property.reviewState} initialBusinessFields={property.businessFields ?? {}} returnTo={returnTo} propertyId={property.id} formId={`property-edit-form-${property.id}`} entryDraftKey={entryDraftKey} entryAppliedFields={entryAppliedFields} />
       ) : (
         <PropertyProfileReadOnly locale={locale} reason={readOnlyReason} property={{
           name: property.name,
@@ -311,9 +312,11 @@ export default async function EditPropertyPage({ params, searchParams }: EditPro
           repairFee: property.repairFee,
           notes: property.notes,
           businessFields: property.businessFields,
+          roadRows: property.reviewState?.roadRows,
         }} />
       )}
       <ObjectAttachmentSection locale={locale} targetType="property" targetId={property.id} items={attachments} canWrite={canEdit} />
-    </div>
+      </div></PropertyEditDesk>
+    </FormDensityWorkspace>
   );
 }

@@ -3,7 +3,7 @@ import { getLocale } from "@/lib/locale";
 
 const loadingCopy = {
   ja: {
-    pageTitle: "関係者",
+    pageTitle: "関係者（個人・法人）",
     description: "関係者を検索し、連絡先・役割・状態を確認します。",
     results: "関係者一覧",
     loadingTitle: "関係者を読み込んでいます",

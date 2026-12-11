@@ -35,10 +35,10 @@ export function buildHomeResumableWork(input: {
 }): HomeResumableWorkItem[] {
   const caseReason = input.locale === "zh" ? "案件尚未检查完成" : input.locale === "ko" ? "안건 검토가 완료되지 않음" : "案件の確認が未完了";
   const jobReason = (status: string) => {
-    if (status === "queued") return input.locale === "zh" ? "资料正在排队" : input.locale === "ko" ? "자료가 대기 중" : "資料は待機中";
-    if (status === "processing") return input.locale === "zh" ? "资料正在读取" : input.locale === "ko" ? "자료를 읽는 중" : "資料を読取中";
-    if (status === "mapped") return input.locale === "zh" ? "读取结果等待确认" : input.locale === "ko" ? "읽기 결과 확인 대기" : "読取結果の確認待ち";
-    return input.locale === "zh" ? "读取失败，可继续恢复" : input.locale === "ko" ? "읽기 실패, 다시 시작 가능" : "読取失敗・再開可能";
+    if (status === "queued") return input.locale === "zh" ? "资料正在排队" : input.locale === "ko" ? "자료가 대기 중" : "資料の読み取り待ち";
+    if (status === "processing") return input.locale === "zh" ? "资料正在读取" : input.locale === "ko" ? "자료를 읽는 중" : "資料の読み取り中";
+    if (status === "mapped") return input.locale === "zh" ? "读取结果等待确认" : input.locale === "ko" ? "읽기 결과 확인 대기" : "読み取り結果の確認待ち";
+    return input.locale === "zh" ? "读取失败，可继续恢复" : input.locale === "ko" ? "읽기 실패, 다시 시작 가능" : "読み取り失敗・再試行できます";
   };
   const caseItems = input.cases
     .filter((item) => item.status === "draft")

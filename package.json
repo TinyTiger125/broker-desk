@@ -123,7 +123,7 @@
     "test:archive-atomic-behavior": "node scripts/test-archive-atomic-behavior.mjs",
     "test:archive-failure": "node scripts/check-archive-failure-contract.mjs",
     "test:uiux-remediation": "node scripts/check-uiux-remediation-contract.mjs",
-    "prebuild": "npm run test:layout-system && npm run test:button-interactions && npm run test:header-popover && npm run test:navigation-consistency && npm run test:archive-failure && npm run test:uiux-remediation && npm run test:data-access-performance && npm run test:home-resumable-work && npm run test:import-center-object-actions && npm run test:platform-subscription && npm run test:invitation-reliability && npm run test:guarantee-application-recovery && npm run test:object-attachments",
+    "prebuild": "npm run test:layout-system && npm run test:button-interactions && npm run test:header-popover && npm run test:navigation-consistency && npm run test:archive-failure && npm run test:uiux-remediation && npm run test:data-access-performance && npm run test:home-resumable-work && npm run test:import-center-object-actions && npm run test:platform-subscription && npm run test:invitation-reliability && npm run test:guarantee-application-recovery && npm run test:object-attachments && npm run test:property-review-state",
     "test:button-interactions": "node scripts/check-button-interaction-contract.mjs",
     "test:action-feedback": "node scripts/check-action-feedback-contract.mjs",
     "test:header-popover": "node scripts/check-header-popover-contract.mjs",
@@ -145,6 +145,7 @@
     "test:visibility-resolver": "node scripts/check-visibility-resolver-contract.mjs",
     "test:visibility-resolver-behavior": "node scripts/test-visibility-resolver-behavior.mjs",
     "test:clients-visibility-consistency": "node scripts/check-clients-visibility-consistency.mjs",
+    "test:property-review-state": "node scripts/test-property-review-state.mjs",
     "test:object-attachments": "node scripts/check-object-attachments-contract.mjs",
     "test:object-attachments-archive": "node scripts/test-object-attachments-archive.mjs",
     "test:global-visibility-surfaces": "node scripts/check-global-visibility-surfaces.mjs",
@@ -163,6 +164,8 @@
     "test:standalone-object-multifile-queue": "node scripts/test-standalone-object-multifile-queue.mjs"
   },
   "dependencies": {
+    "@ant-design/icons": "6.3.2",
+    "@ant-design/nextjs-registry": "1.3.0",
     "@clerk/nextjs": "^7.7.1",
     "@pdf-lib/fontkit": "^1.1.1",
     "@pdfme/common": "^6.1.12",
@@ -172,6 +175,7 @@
     "@pdfme/ui": "^6.1.12",
     "@supabase/ssr": "0.12.0",
     "@supabase/supabase-js": "2.109.0",
+    "antd": "6.7.3",
     "material-symbols": "^0.43.0",
     "next": "^16.3.0",
     "pdf-lib": "^1.17.1",
@@ -191,6 +195,7 @@
     "eslint": "^9",
     "eslint-config-next": "^16.3.0",
     "exceljs": "^4.4.0",
+    "playwright": "1.65.2",
     "tailwindcss": "^4",
     "typescript": "^5"
   }

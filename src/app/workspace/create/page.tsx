@@ -1,3 +1,4 @@
+import { Card } from "antd";
 import { randomUUID } from "node:crypto";
 import { getLocale } from "@/lib/locale";
 import { CreateWorkspaceForm } from "./create-workspace-form";
@@ -27,7 +28,7 @@ export default async function CreateWorkspacePage({ searchParams }: CreateWorksp
 
   return (
     <section className="broker-desk-auth-route flex min-h-screen items-center justify-center bg-[#f8f9ff] px-5 py-10 sm:px-8">
-      <div className="w-full max-w-xl border border-slate-200 bg-white p-6 shadow-sm sm:p-8">
+      <Card className="w-full max-w-xl">
         <p className="text-sm font-black uppercase tracking-[0.14em] text-[#1960a3]">Broker Desk</p>
         <h1 className="mt-3 text-3xl font-black text-slate-950">{title}</h1>
         <p className="mt-4 text-sm leading-6 text-slate-600">{description}</p>
@@ -38,7 +39,7 @@ export default async function CreateWorkspacePage({ searchParams }: CreateWorksp
           pendingLabel={pending}
           cancelLabel={cancel}
         />
-      </div>
+      </Card>
     </section>
   );
 }

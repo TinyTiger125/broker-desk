@@ -38,6 +38,7 @@ import {
   localizeDemoQuotation,
   localizeDemoText,
 } from "@/lib/demo-localization";
+import { buildPropertyIdentity, type PropertyIdentity } from "@/lib/property-search";
 
 export type HubQueryContext = {
   userId?: string;
@@ -61,6 +62,8 @@ export type HubPropertyItem = {
   id: string;
   name: string;
   area: string;
+  /** Normalized, non-rendered identity projection shared by both property lists. */
+  propertyIdentity: PropertyIdentity;
   listingPrice: number;
   managementFee: number;
   repairFee: number;
@@ -299,6 +302,7 @@ export async function listHubProperties(locale: Locale = "ja", context: HubQuery
         id: property.id,
         name: property.name,
         area: propertyArea,
+        propertyIdentity: buildPropertyIdentity(property),
         listingPrice: property.listingPrice,
         managementFee: property.managementFee ?? 0,
         repairFee: property.repairFee ?? 0,
@@ -332,6 +336,7 @@ export async function listHubProperties(locale: Locale = "ja", context: HubQuery
       id: property.id,
       name: property.name,
       area: propertyArea,
+      propertyIdentity: buildPropertyIdentity(property),
       listingPrice: property.listingPrice,
       managementFee: property.managementFee ?? 0,
       repairFee: property.repairFee ?? 0,

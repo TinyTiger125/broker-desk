@@ -32,7 +32,8 @@ expect(back.includes('href: "/platform/templates"'), "Template detail routes mus
 expect(back.includes('href: "/workspace"'), "Nested workspace routes must return to workspace.");
 expect(styles.includes(".bd-back-to-parent-link") && styles.includes("min-height: var(--bd-control-height-touch)"), "BackToParent must preserve a touch-sized keyboard target.");
 expect(!nav.includes("business_center"), "The brand block must not use the decorative briefcase icon.");
-expect(nav.includes("app-nav-mark") && nav.includes("BD"), "The collapsed sidebar must retain a compact product mark.");
+const shell = read("src/components/property-native-shell.tsx");
+expect(nav.includes("<PropertyNativeShell") && shell.includes("collapsedWidth={72}") && shell.includes("<ApartmentOutlined") && shell.includes("Broker Desk"), "The collapsed sidebar must retain a compact product mark.");
 expect(routeTitle.includes('party: "関係者資料"') && !routeTitle.includes('party: "主体資料"'), "party breadcrumbs must use the same business term as the relationship pages.");
 expect(fixture.includes('server.listen(port, "127.0.0.1"'), "Browser fixture must bind to localhost only.");
 expect(fixture.includes("fixture only; no app or data service loaded"), "Browser fixture must be explicitly isolated from app and data services.");

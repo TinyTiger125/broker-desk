@@ -6,6 +6,8 @@ import { CaseAssociationManager } from "@/components/case-association-manager";
 import { CaseExistingPersonInfo } from "@/components/case-existing-person-info";
 import { CaseFieldState, CaseFieldValue, CaseIdentityHeader, CaseOverview, type CaseOverviewOutputBlocker, type CaseOverviewSection } from "@/components/case-overview";
 import { CaseWorkbenchFieldRow } from "@/components/case-workbench-field-row";
+import quickStyles from "@/components/case-quick-layout.module.css";
+import { CaseDensityWorkspace } from "@/components/case-density";
 import { PageFlashBanner } from "@/components/page-flash-banner";
 import { getBrokerageCaseByIdForContext, getGuaranteeApplicationDraft, listCaseWorkbenchFieldRules, listClientsForContext, listExtractionReviewItems, listPropertiesForContext, listTenantGuaranteeTemplateInstalls, resolveClientVisibilityForContext, resolvePropertyVisibilityForContext } from "@/lib/data";
 import type { ExtractionReviewItem, ExtractionReviewStatus } from "@/lib/data";
@@ -54,6 +56,8 @@ import { formatJapanesePostalCode } from "@/lib/japanese-postal-code-validation"
 import { CASE_PERSON_PREFILL_FIELDS, type CasePersonPrefillCandidate } from "@/lib/case-person-prefill";
 import { extractFreeformPartyNote, extractPartyProfileFromNotes } from "@/lib/party-profile";
 import { getCaseWorkflowTypeLabel } from "@/lib/options";
+import { CaseSourceNavigation } from "@/components/case-source-navigation";
+import { buildPropertyEditHref, buildPropertyRelationshipHref, normalizeRelationshipReturnTo } from "@/lib/relationship-navigation";
 
 export const dynamic = "force-dynamic";
 
@@ -64,7 +68,7 @@ type CasePageProps = {
   searchParams?: Promise<CasePageQuery>;
 };
 
-type CasePageQuery = { flash?: string; node?: string; field?: string; view?: string; scrollTop?: string; returnTo?: string; objectImportJob?: string; edit?: string };
+type CasePageQuery = { flash?: string; node?: string; field?: string; view?: string; scrollTop?: string; returnTo?: string; objectImportJob?: string; edit?: string; fromPropertyId?: string; fromPropertyReturnTo?: string };
 
 type WorkbenchTrustState =
   | "confirmed"
@@ -579,6 +583,25 @@ export default async function CasePage({ params, searchParams }: CasePageProps) 
   let brokerageCase = caseVisibility.brokerageCase;
   if (!brokerageCase) notFound();
   const initiallyVisibleCase = brokerageCase;
+  const requestedSourcePropertyId = String(query.fromPropertyId ?? "").trim();
+  const requestedSourcePropertyReturnTo = String(query.fromPropertyReturnTo ?? "").trim();
+  const sourcePropertyReturnTo = requestedSourcePropertyReturnTo ? normalizeRelationshipReturnTo(requestedSourcePropertyReturnTo) : undefined;
+  const casePropertyId = brokerageCase.primaryPropertyId
+    || (typeof brokerageCase.confirmedDataJson.__primaryPropertyId === "string" ? brokerageCase.confirmedDataJson.__primaryPropertyId : undefined);
+  const sourcePropertyVisibility = requestedSourcePropertyId && sourcePropertyReturnTo && casePropertyId === requestedSourcePropertyId
+    ? await resolvePropertyVisibilityForContext({ context: requestContext, propertyId: requestedSourcePropertyId })
+    : null;
+  const sourcePropertyContext = sourcePropertyVisibility?.record && sourcePropertyReturnTo && sourcePropertyVisibility.resolution.canRead
+    ? { propertyId: sourcePropertyVisibility.record.id, returnTo: sourcePropertyReturnTo }
+    : undefined;
+  const sourceNavigation = sourcePropertyContext && sourcePropertyVisibility?.record ? (
+    <CaseSourceNavigation
+      relationshipHref={buildPropertyRelationshipHref(sourcePropertyVisibility.record.id, sourcePropertyContext.returnTo)}
+      propertyHref={buildPropertyEditHref(sourcePropertyVisibility.record.id, sourcePropertyContext.returnTo)}
+      relationshipLabel={tr(locale, { ja: "関係図へ", zh: "返回关系图", ko: "관계도로 돌아가기" })}
+      propertyLabel={tr(locale, { ja: `元の物件へ：${sourcePropertyVisibility.record.name}`, zh: `返回来源物件：${sourcePropertyVisibility.record.name}`, ko: `원래 매물로：${sourcePropertyVisibility.record.name}` })}
+    />
+  ) : null;
   const caseTypeLabel = getCaseWorkflowTypeLabel(locale, brokerageCase.confirmedDataJson.__workflowType);
   const canWriteCase = caseVisibility.resolution.outcome === "owner_write";
   const canArchiveCase = canWriteCase
@@ -710,6 +733,7 @@ export default async function CasePage({ params, searchParams }: CasePageProps) 
       repairFee: result.record.repairFee == null ? "" : String(result.record.repairFee),
       notes: result.record.notes ?? "",
       businessFields: result.record.businessFields ?? {},
+      reviewState: result.record.reviewState,
     }]] : []),
   );
   const stableCaseId = brokerageCase.id;
@@ -1111,19 +1135,19 @@ export default async function CasePage({ params, searchParams }: CasePageProps) 
             })
         : query?.flash === "case_upload_archived_limited"
           ? tr(locale, {
-              ja: "原本資料は案件に保存しましたが、読み取りは完了していません。案件項目と原本を確認し、未読資料は補完入口から再送してください。",
+              ja: "原本資料は案件に保存しましたが、読み取りは完了していません。案件項目と原本を確認し、未読の資料は資料追加欄から再送してください。",
               zh: "原始资料已保存到案件，但读取未全部完成。请核对案件字段和原文件，并通过补传入口重新发送未读资料。",
               ko: "원본 자료는 안건에 저장했지만 읽기가 모두 완료되지 않았습니다. 안건 항목과 원본을 확인하고 읽지 못한 자료는 보완 입구에서 다시 보내 주세요.",
             })
         : query?.flash === "case_upload_archive_failed"
           ? tr(locale, {
-              ja: "原本資料を案件に保存できませんでした。案件資料の補完入口から、原本を選び直してください。",
+              ja: "原本資料を案件に保存できませんでした。案件の資料追加欄から、原本を選び直してください。",
               zh: "原始资料未能保存到案件。请通过案件资料补传入口重新选择原件。",
               ko: "원본 자료를 안건에 저장하지 못했습니다. 안건 자료 보완 입구에서 원본을 다시 선택해 주세요.",
             })
         : query?.flash === "case_upload_archive_partial"
           ? tr(locale, {
-              ja: "一部の原本資料だけ案件に保存しました。案件資料の補完入口から未保存の資料を選んでください。",
+              ja: "一部の原本資料だけ案件に保存しました。案件の資料追加欄から未保存の資料を選んでください。",
               zh: "只有部分原始资料保存到了案件。请通过案件资料补传入口选择未保存的原件。",
               ko: "일부 원본 자료만 안건에 저장했습니다. 안건 자료 보완 입구에서 저장되지 않은 자료를 선택해 주세요.",
             })
@@ -1161,7 +1185,7 @@ export default async function CasePage({ params, searchParams }: CasePageProps) 
           })
         : query?.flash === "case_person_prefilled"
           ? tr(locale, {
-              ja: "既存人物情報を申込者欄へ読み込みました。",
+              ja: "登録済みの関係者情報を申込者欄へ読み込みました。",
               zh: "已将已有的人物资料读取到申请人字段。",
               ko: "기존 인물 정보를 신청자 항목으로 읽어왔습니다.",
             })
@@ -1173,7 +1197,7 @@ export default async function CasePage({ params, searchParams }: CasePageProps) 
               })
         : query?.flash === "object_import_processed"
           ? tr(locale, {
-              ja: "資料の読取が完了しました。候補項目を案件の入力欄で確認できます。",
+              ja: "資料の読み取りが完了しました。候補項目を案件の入力欄で確認できます。",
               zh: "资料读取完成，可在案件输入栏确认候选项目。",
               ko: "자료 읽기가 완료되었습니다. 안건 입력란에서 후보 항목을 확인할 수 있습니다.",
             })
@@ -1291,7 +1315,7 @@ export default async function CasePage({ params, searchParams }: CasePageProps) 
   const archiveRecoveryAction = query?.flash === "case_upload_archive_failed" || query?.flash === "case_upload_archive_partial" || query?.flash === "case_upload_archived_limited"
     ? {
         href: `/import-center?flow=case&targetCaseId=${encodeURIComponent(brokerageCase.id)}#source-upload`,
-        label: tr(locale, { ja: "案件資料の補完入口を開く", zh: "打开案件资料补传入口", ko: "안건 자료 보완 입구 열기" }),
+        label: tr(locale, { ja: "資料追加欄を開く", zh: "打开案件资料补传入口", ko: "안건 자료 보완 입구 열기" }),
       }
     : undefined;
   const activeView = query?.view === "quick" || query?.view === "overview"
@@ -1386,6 +1410,8 @@ export default async function CasePage({ params, searchParams }: CasePageProps) 
           saveAction={saveCaseWorkbenchAction}
           readOnly
           showViewSwitch={canWriteCase}
+          sourceNavigation={sourceNavigation}
+          sourcePropertyContext={sourcePropertyContext}
           associationPanel={associationPanel}
           applicantPersonInfo={applicantPersonInfo}
           visibilityLabel={caseVisibilityLabel}
@@ -1423,6 +1449,8 @@ export default async function CasePage({ params, searchParams }: CasePageProps) 
           hasOutputTemplate={overviewHasOutputTemplate}
           saveAction={saveCaseWorkbenchAction}
           showViewSwitch={canWriteCase}
+          sourceNavigation={sourceNavigation}
+          sourcePropertyContext={sourcePropertyContext}
           viewContext={{ field: initialFieldKey, scrollTop: initialScrollTop }}
           associationPanel={associationPanel}
           applicantPersonInfo={applicantPersonInfo}
@@ -1437,7 +1465,7 @@ export default async function CasePage({ params, searchParams }: CasePageProps) 
   }
 
   return (
-    <div className="flex min-w-0 flex-col gap-6">
+    <CaseDensityWorkspace className="flex min-w-0 flex-col gap-6">
       <ObjectPageShell
         data-import-processing-mode={importRuntimeDiagnostics.processingMode}
         data-import-required-capability={importRuntimeDiagnostics.requiredCapability}
@@ -1455,6 +1483,8 @@ export default async function CasePage({ params, searchParams }: CasePageProps) 
             locale={locale}
             activeView="quick"
             showViewSwitch={canWriteCase}
+            sourceNavigation={sourceNavigation}
+            sourcePropertyContext={sourcePropertyContext}
             viewContext={{ field: initialFieldKey, scrollTop: initialScrollTop }}
             issueCount={overviewIssueCount}
             actions={
@@ -1470,6 +1500,7 @@ export default async function CasePage({ params, searchParams }: CasePageProps) 
                     returnStateScope={"organize"}
                     returnFocusKey={`case:${brokerageCase.id}`}
                     preserveExistingReturnState={true}
+                    tableLink
                   />
                 </span> : null}
               </>
@@ -1496,6 +1527,7 @@ export default async function CasePage({ params, searchParams }: CasePageProps) 
         ) : null}
 
         <section id="case-review-desk" className="scroll-mt-24 rounded-xl border border-slate-200 bg-white">
+          <p className={quickStyles.keyboardHint}>{tr(locale, { ja: "Enter で確認・保存。複数行は Ctrl / ⌘ + Enter。選択肢は選んだ後に Enter。", zh: "回车确认并保存；多行文本用 Ctrl / ⌘ + 回车；下拉选项选定后再按回车。", ko: "Enter로 확인·저장. 여러 줄은 Ctrl / ⌘ + Enter. 선택 항목은 선택 후 Enter." })}</p>
           <div className="border-b border-slate-200 px-5 py-4">
             <div className="flex items-end justify-between gap-3">
               <div>
@@ -1545,13 +1577,7 @@ export default async function CasePage({ params, searchParams }: CasePageProps) 
                             </div>
                           </div>
                           <div className="min-w-0">
-                            <div className="grid grid-cols-[4rem_minmax(0,1fr)_minmax(0,1.15fr)_auto] gap-2 border-b border-slate-100 bg-slate-50 px-3 py-3 text-[11px] font-black text-slate-500 sm:grid-cols-[5.5rem_minmax(0,1fr)_minmax(0,1.15fr)_auto] sm:gap-3 sm:px-5">
-                              <span>{tr(locale, { ja: "状態", zh: "状态", ko: "상태" })}</span>
-                              <span>{tr(locale, { ja: "項目", zh: "项目", ko: "항목" })}</span>
-                              <span>{tr(locale, { ja: "現在値", zh: "当前值", ko: "현재값" })}</span>
-                              <span>{tr(locale, { ja: "操作", zh: "操作", ko: "작업" })}</span>
-                            </div>
-                            <div className="divide-y divide-slate-100">
+                            <div className={quickStyles.fieldList}>
                               {renderQuickFieldRows(childFields, node.id)}
                               {childFields.length === 0 ? <div className="px-5 py-8 text-center text-sm font-semibold text-slate-500">{tr(locale, { ja: "表示する項目はありません。", zh: "没有可核对项目。", ko: "표시할 항목이 없습니다." })}</div> : null}
                             </div>
@@ -1656,6 +1682,6 @@ export default async function CasePage({ params, searchParams }: CasePageProps) 
         ) : null}
 
       </ObjectPageShell>
-    </div>
+    </CaseDensityWorkspace>
   );
 }

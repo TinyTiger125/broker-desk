@@ -87,7 +87,7 @@ function getBusinessFieldLabel(locale: Locale, fieldKey: string) {
 
 function getStatusLabel(locale: Locale, status: LocalReviewStatus) {
   const labels: Record<LocalReviewStatus, Record<Locale, string>> = {
-    suggested: { ja: "要確認", zh: "待核对", ko: "확인 필요" },
+    suggested: { ja: "未確認", zh: "待核对", ko: "확인 필요" },
     accepted: { ja: "確認済み", zh: "已确认", ko: "확인됨" },
     edited: { ja: "修正済み", zh: "已修正", ko: "수정됨" },
     unknown: { ja: "保留", zh: "暂缓", ko: "보류" },
@@ -107,10 +107,10 @@ function getStatusClass(status: LocalReviewStatus, implicitNormal = false) {
 
 function getMethodLabel(locale: Locale, method: ExtractedInputField["method"]) {
   if (method === "rule") {
-    return tr(locale, { ja: "表の読取", zh: "表格读取", ko: "표 읽기" });
+    return tr(locale, { ja: "表の読み取り", zh: "表格读取", ko: "표 읽기" });
   }
   if (method === "ocr") {
-    return tr(locale, { ja: "画像の読取", zh: "图片读取", ko: "이미지 읽기" });
+    return tr(locale, { ja: "画像の読み取り", zh: "图片读取", ko: "이미지 읽기" });
   }
   if (method === "ai") {
     return tr(locale, { ja: "AI候補", zh: "AI 候选", ko: "AI 후보" });
@@ -163,7 +163,7 @@ function getDisplayReviewStatus(field: ExtractedInputField, explicitStatus: Loca
 function getDisplayStatusLabel(locale: Locale, status: LocalReviewStatus, implicitNormal: boolean) {
   if (implicitNormal) {
     return tr(locale, {
-      ja: "正常読取・最終確認で採用",
+      ja: "読み取り済み・最終確認で採用",
       zh: "正常读取，最终确认时采用",
       ko: "정상 판독 · 최종 확인 시 채택",
     });
@@ -397,7 +397,7 @@ export function InputExtractionReview({
           <div className="min-w-0">
             <div className="flex flex-wrap items-center gap-2">
               <p className="text-[11px] font-black uppercase tracking-wider text-blue-700">
-                {tr(locale, { ja: "読取完了", zh: "读取完成", ko: "읽기 완료" })}
+                {tr(locale, { ja: "読み取り完了", zh: "读取完成", ko: "읽기 완료" })}
               </p>
               <span className="rounded-full bg-emerald-100 px-2 py-0.5 text-[10px] font-bold text-emerald-800">
                 {tr(locale, { ja: "値を確認できます", zh: "可核对读取值", ko: "판독값 확인 가능" })}
@@ -408,10 +408,10 @@ export function InputExtractionReview({
           </div>
           <div className="flex flex-wrap items-center gap-2 text-xs font-bold">
             <span className="rounded-lg bg-slate-100 px-3 py-2 text-slate-700">
-              {tr(locale, { ja: "読取値", zh: "读取值", ko: "판독값" })} {extractionStats.readable}
+              {tr(locale, { ja: "読み取り値", zh: "读取值", ko: "판독값" })} {extractionStats.readable}
             </span>
             <span className="rounded-lg bg-rose-50 px-3 py-2 text-rose-700">
-              {tr(locale, { ja: "未読取", zh: "未读取", ko: "미판독" })} {extractionStats.empty}
+              {tr(locale, { ja: "未読み取り", zh: "未读取", ko: "미판독" })} {extractionStats.empty}
             </span>
             {extractionStats.lowConfidence > 0 ? (
               <span className="rounded-lg bg-amber-50 px-3 py-2 text-amber-800">
@@ -593,7 +593,7 @@ export function InputExtractionReview({
             </p>
             <p className="mt-1 text-xs font-semibold text-slate-700">
               {tr(locale, {
-                ja: "確認後、通常の読取項目はまとめて保存します。未読取・拒否・保留の項目は保存しません。",
+                ja: "確認後、通常の読み取り項目はまとめて保存します。未読み取り・拒否・保留の項目は保存しません。",
                 zh: "确认后，正常读取的信息将一并写入；未读取、拒绝和仍待处理的信息不会写入。",
                 ko: "확인 후 정상 판독 정보는 한 번에 저장합니다. 미판독·거부·보류 항목은 저장하지 않습니다.",
               })}
@@ -786,11 +786,11 @@ export function InputExtractionReview({
                             </span>
                             {!hasReadableValue(field) ? (
                               <span className="text-[11px] font-bold text-rose-600">
-                                {tr(locale, { ja: "読取できなかったため入力してください", zh: "未读取成功，请直接填写", ko: "판독하지 못했습니다. 직접 입력해 주세요" })}
+                                {tr(locale, { ja: "読み取れなかったため入力してください", zh: "未读取成功，请直接填写", ko: "판독하지 못했습니다. 직접 입력해 주세요" })}
                               </span>
                             ) : field.confidence < 0.65 ? (
                               <span className="text-[11px] font-bold text-amber-700">
-                                {tr(locale, { ja: "読取値を仔細に確認", zh: "请仔细核对读取值", ko: "판독값을 주의해서 확인" })}
+                                {tr(locale, { ja: "読み取り値を詳しく確認", zh: "请仔细核对读取值", ko: "판독값을 주의해서 확인" })}
                               </span>
                             ) : null}
                           </div>

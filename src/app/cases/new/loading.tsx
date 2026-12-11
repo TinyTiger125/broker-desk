@@ -4,12 +4,12 @@ import { getLocale } from "@/lib/locale";
 const copy = {
   ja: {
     title: "案件を新規作成",
-    description: "案件情報と現在の案件草稿を準備しています。",
+    description: "案件情報と現在の下書きを準備しています。",
     caseInfo: "案件情報",
     workflow: "案件種別",
     caseTitle: "案件名",
     draft: "案件草稿",
-    loadingTitle: "案件草稿を読み込んでいます",
+    loadingTitle: "案件の下書きを読み込んでいます",
     loadingDescription: "案件の入力欄と関連資料の候補を準備しています。",
     create: "案件を作成",
   },

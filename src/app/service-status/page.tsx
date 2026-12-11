@@ -1,7 +1,7 @@
-import Link from "next/link";
 import { getLocale, type Locale } from "@/lib/locale";
 import { requireTenantReadOnlySession, TenantSessionError } from "@/lib/tenant-session";
 import { getTenantServiceStatusLabel, isTenantServiceOperational } from "@/lib/tenant-service";
+import { Alert, Button, Card, Statistic } from "antd";
 
 export const dynamic = "force-dynamic";
 
@@ -23,30 +23,29 @@ export default async function ServiceStatusPage({ searchParams }: { searchParams
     if (!(error instanceof TenantSessionError)) throw error;
   }
   if (!session) {
-    return <main className="mx-auto max-w-3xl border border-rose-200 bg-rose-50 p-6"><h1 className="text-2xl font-bold">{text.title}</h1><p className="mt-2">{text.denied}</p><Link href="/workspace" className="mt-4 inline-flex min-h-11 items-center border border-slate-300 bg-white px-4 font-bold">{text.back}</Link></main>;
+    return <main className="mx-auto max-w-3xl"><Card variant="borderless" className="bd-antd-surface"><Alert type="error" showIcon title={text.title} description={text.denied} action={<Button href="/workspace">{text.back}</Button>} /></Card></main>;
   }
   const state = session.serviceState;
   const operational = isTenantServiceOperational(state);
   return (
-      <main className="mx-auto max-w-3xl space-y-6 rounded-lg border border-slate-200 bg-white p-6">
+      <main className="mx-auto max-w-3xl space-y-6">
+        <Card variant="borderless" className="bd-antd-surface" styles={{ body: { padding: 24 } }}>
         <header>
           <p className="text-xs font-black uppercase tracking-[0.18em] text-slate-500">Broker Desk</p>
           <h1 className="mt-1 text-3xl font-bold text-slate-950">{text.title}</h1>
           <p className="mt-2 text-lg font-bold text-slate-900">{session.tenant.name}</p>
         </header>
-        <section className={`border p-5 ${operational ? "border-emerald-300 bg-emerald-50" : "border-amber-300 bg-amber-50"}`}>
-          <p className="text-xl font-black">{getTenantServiceStatusLabel(state.status, locale)}</p>
-          {!operational ? <p className="mt-2 text-sm leading-6">{text.retained}</p> : null}
-        </section>
-        <dl className="grid gap-3 sm:grid-cols-3">
-          <div className="border border-slate-200 p-4"><dt className="text-xs font-bold text-slate-500">{text.start}</dt><dd className="mt-1 font-bold">{state.serviceStartAt ?? "-"}</dd></div>
-          <div className="border border-slate-200 p-4"><dt className="text-xs font-bold text-slate-500">{text.end}</dt><dd className="mt-1 font-bold">{state.serviceEndAt ?? "-"}</dd></div>
-          <div className="border border-slate-200 p-4"><dt className="text-xs font-bold text-slate-500">{text.remaining}</dt><dd className="mt-1 font-bold">{state.remainingDays == null ? "-" : `${Math.max(0, state.remainingDays)} ${text.days}`}</dd></div>
-        </dl>
-        <div className="flex flex-wrap gap-3">
-          <Link href="/workspace" className="inline-flex min-h-11 items-center border border-slate-300 px-4 text-sm font-bold">{text.back}</Link>
-          {operational ? <Link href="/" className="inline-flex min-h-11 items-center bg-slate-950 px-4 text-sm font-bold text-white">{text.open}</Link> : null}
+        <Alert className="mt-6" type={operational ? "success" : "warning"} showIcon title={<span className="font-black">{getTenantServiceStatusLabel(state.status, locale)}</span>} description={!operational ? text.retained : undefined} />
+        <div className="mt-6 grid gap-3 sm:grid-cols-3">
+          <Statistic title={text.start} value={state.serviceStartAt ?? "-"} />
+          <Statistic title={text.end} value={state.serviceEndAt ?? "-"} />
+          <Statistic title={text.remaining} value={state.remainingDays == null ? "-" : Math.max(0, state.remainingDays)} suffix={state.remainingDays == null ? undefined : text.days} />
         </div>
+        <div className="mt-6 flex flex-wrap gap-3">
+          <Button href="/workspace" size="large">{text.back}</Button>
+          {operational ? <Button href="/" type="primary" size="large">{text.open}</Button> : null}
+        </div>
+        </Card>
       </main>
   );
 }

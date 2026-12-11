@@ -3,7 +3,7 @@ import { createHash } from "node:crypto";
 import { readFile } from "node:fs/promises";
 import vm from "node:vm";
 
-const [layoutCss, globalsCss, caseOverview, casePage, seedSource, mainNavLinks, importCenter, appNav] = await Promise.all([
+const [layoutCss, globalsCss, caseOverview, casePage, seedSource, mainNavLinks, importCenter, appNav, propertyShell] = await Promise.all([
   readFile("src/components/layout-system/layout-system.module.css", "utf8"),
   readFile("src/app/globals.css", "utf8"),
   readFile("src/components/case-overview.tsx", "utf8"),
@@ -12,6 +12,7 @@ const [layoutCss, globalsCss, caseOverview, casePage, seedSource, mainNavLinks, 
   readFile("src/components/main-nav-links.tsx", "utf8"),
   readFile("src/app/import-center/page.tsx", "utf8"),
   readFile("src/components/app-nav.tsx", "utf8"),
+  readFile("src/components/property-native-shell.tsx", "utf8"),
 ]);
 
 function requireMatch(source, pattern, message) {
@@ -29,7 +30,12 @@ function assertFieldGridContract(css, overview) {
   requireMatch(overview, /onSubmitAccepted=\{\(\) => \{[\s\S]*?setGroupSavePendingFieldKey\(nextFieldKey\)/, "accepted group saves must retain the requested next field until the redirect completes");
   assert.doesNotMatch(overview, /data-field-trigger=\{fieldAnchor\(field\.fieldKey\)\}/, "overview rows must not retain individual edit buttons");
   requireMatch(overview, /<h3 className="min-w-0 flex-1 text-xs font-black leading-5/, "narrow group titles must retain the available flex width");
-  requireMatch(overview, /className="shrink-0 whitespace-nowrap rounded-md/, "group edit actions must not force Japanese titles into character-by-character wrapping");
+  const antGroupEditAction = overview.match(/<Button type="text" htmlType="button" onClick=\{\(event\) => openEditor\(child\.fields\[0\], event\.currentTarget\)\}>[\s\S]*?このグループを編集[\s\S]*?<\/Button>/);
+  if (antGroupEditAction) {
+    assert.doesNotMatch(antGroupEditAction[0], /whitespace-normal|break-all|break-words/, "Ant group edit actions must not force Japanese titles into character-by-character wrapping");
+  } else {
+    requireMatch(overview, /className="shrink-0 whitespace-nowrap rounded-md/, "group edit actions must not force Japanese titles into character-by-character wrapping");
+  }
 }
 
 function assertMobileMenuContract(css) {
@@ -41,12 +47,10 @@ function assertMobileMenuContract(css) {
   requireMatch(narrowViewport, /margin-top:\s*0;/, "fixed panels must not retain trigger-relative offset");
 }
 
-function assertGlobalHeaderLayerContract(source) {
-  requireMatch(
-    source,
-    /data-app-shell-top-occluder className="app-desktop-header[^\"]*\bz-40\b/,
-    "the global desktop header must remain above page-local sticky headers",
-  );
+function assertGlobalHeaderLayerContract({ navSource, shellSource, css }) {
+  requireMatch(navSource, /data-app-shell-top-occluder className="app-mobile-header[^\"]*\bsticky\b[^\"]*\btop-0\b/, "the mobile app shell must retain its semantic top occluder marker");
+  requireMatch(shellSource, /<Layout\.Header data-app-shell-top-occluder/, "the desktop native shell must expose its semantic top occluder marker");
+  requireMatch(css, /\.bd-native-property-shell > header \{position:fixed;inset:0 0 auto;z-index:42\}/, "the global desktop header must remain above page-local sticky headers");
 }
 
 function assertQuickWorkbenchNavigationContract(source) {
@@ -238,7 +242,7 @@ async function assertSeedContract(source) {
 
 assertFieldGridContract(layoutCss, caseOverview);
 assertMobileMenuContract(globalsCss);
-assertGlobalHeaderLayerContract(appNav);
+assertGlobalHeaderLayerContract({ navSource: appNav, shellSource: propertyShell, css: globalsCss });
 assertQuickWorkbenchNavigationContract(casePage);
 assertMainNavigationPerformanceContract(mainNavLinks);
 assertDirectImportEntryContract(importCenter);
@@ -246,7 +250,10 @@ await assertSeedContract(seedSource);
 
 assert.throws(() => assertFieldGridContract(layoutCss.replace("align-items: stretch;", "align-items: start;"), caseOverview), /stretch/);
 assert.throws(() => assertMobileMenuContract(globalsCss.replace("right: 0.5rem;", "right: -0.5rem;")), /safe margin/);
-assert.throws(() => assertGlobalHeaderLayerContract(appNav.replace("z-40 hidden h-16", "z-30 hidden h-16")), /above page-local sticky headers/);
+assert.throws(
+  () => assertGlobalHeaderLayerContract({ navSource: appNav, shellSource: propertyShell, css: globalsCss.replace("z-index:42", "z-index:30") }),
+  /above page-local sticky headers/,
+);
 assert.throws(() => assertQuickWorkbenchNavigationContract(casePage.replace('params.set("view", "quick");', "")), /preserve view=quick/);
 assert.throws(() => assertMainNavigationPerformanceContract(mainNavLinks.replace('href={href}', 'href={href} prefetch={true}')), /must not force full prefetch/);
 assert.throws(() => assertDirectImportEntryContract(importCenter.replace('{!isLedgerFlow ? (', '{false ? (')), /legacy ledger deep links/);

@@ -1,3 +1,7 @@
+import { Fragment } from "react";
+import { NativeFormSelect } from "@/components/native-form-select";
+import { SubmitControl, EntryInput } from "@/components/entry-controls";
+import { RecordTable } from "@/components/record-table";
 import Link from "next/link";
 import { redirect } from "next/navigation";
 import { createClient } from "@/app/actions";
@@ -140,7 +144,7 @@ const texts = {
     quickDesc: "必要な基本情報だけ先に登録し、あとで詳細を追加できます。",
     name: "氏名",
     phone: "電話番号",
-    phonePending: "電話番号未入力・要補完",
+    phonePending: "電話番号未入力",
     budgetMax: "予算上限",
     man: "万円",
     quickSave: "保存",
@@ -335,7 +339,7 @@ export default async function ClientsPage({ searchParams }: ClientsPageProps) {
         <form action="/clients" method="get" className={styles.filterForm}>
           <label className={`${styles.filterField} ${styles.searchField}`}>
             <span className={styles.fieldLabel}>{text.searchLabel}</span>
-            <input
+            <EntryInput
               name="q"
               placeholder={text.search}
               defaultValue={query}
@@ -344,40 +348,21 @@ export default async function ClientsPage({ searchParams }: ClientsPageProps) {
           </label>
           <label className={styles.filterField}>
             <span className={styles.fieldLabel}>{text.stage}</span>
-            <select name="stage" defaultValue={stage} className={styles.control}>
-              <option value="all">{text.allStages}</option>
-              {stageOptions.map((item) => (
-                <option key={item.value} value={item.value}>{item.label}</option>
-              ))}
-            </select>
+            <NativeFormSelect name="stage" defaultValue={stage} aria-label={text.stage} className="w-full" size="middle" options={[{value:"all", label:text.allStages}, ...stageOptions]} />
           </label>
           <label className={styles.filterField}>
             <span className={styles.fieldLabel}>{text.purpose}</span>
-            <select name="purpose" defaultValue={purpose} className={styles.control}>
-              <option value="all">{text.allPurposes}</option>
-              {purposeOptions.map((item) => (
-                <option key={item.value} value={item.value}>{item.label}</option>
-              ))}
-            </select>
+            <NativeFormSelect name="purpose" defaultValue={purpose} aria-label={text.purpose} className="w-full" size="middle" options={[{value:"all", label:text.allPurposes}, ...purposeOptions]} />
           </label>
           <label className={styles.filterField}>
             <span className={styles.fieldLabel}>{text.temperature}</span>
-            <select name="temperature" defaultValue={temperature} className={styles.control}>
-              <option value="all">{text.allTemps}</option>
-              {temperatureOptions.map((item) => (
-                <option key={item.value} value={item.value}>{item.label}</option>
-              ))}
-            </select>
+            <NativeFormSelect name="temperature" defaultValue={temperature} aria-label={text.temperature} className="w-full" size="middle" options={[{value:"all", label:text.allTemps}, ...temperatureOptions]} />
           </label>
           <label className={styles.filterField}>
             <span className={styles.fieldLabel}>{text.sort}</span>
-            <select name="sort" defaultValue={sort} className={styles.control}>
-              {clientSortOptions.map((item) => (
-                <option key={item.value} value={item.value}>{item.label}</option>
-              ))}
-            </select>
+            <NativeFormSelect name="sort" defaultValue={sort} aria-label={text.sort} className="w-full" size="middle" options={[...clientSortOptions]} />
           </label>
-          <button type="submit" className={styles.primaryButton}>{text.filter}</button>
+          <SubmitControl type="submit" className={styles.primaryButton}>{text.filter}</SubmitControl>
         </form>
       </section>
 
@@ -412,24 +397,10 @@ export default async function ClientsPage({ searchParams }: ClientsPageProps) {
             </div>
           ) : (
             <div className={styles.tableWrap}>
-              <table className={styles.resultTable}>
-                <thead>
-                  <tr>
-                    <th scope="col">{text.colName}</th>
-                    <th scope="col">{text.colStatus}</th>
-                    <th scope="col" className={styles.tabletOptional}>{text.colIntent}</th>
-                    <th scope="col">{text.colFollowUp}</th>
-                    <th scope="col">{text.colActions}</th>
-                  </tr>
-                </thead>
-                <tbody>
-                  {visibleClients.map(({ client, resolution }) => {
+              <RecordTable headings={[text.colName, text.colStatus, text.colIntent, text.colFollowUp, text.colActions]} rows={visibleClients.map(({ client, resolution }) => {
                     const clientHref = `/clients/${encodeURIComponent(client.id)}?returnTo=${encodeURIComponent(returnTo)}`;
                     const quoteHref = `/quotes/new?clientId=${encodeURIComponent(client.id)}&returnTo=${encodeURIComponent(returnTo)}`;
-                    return (
-                    <tr key={client.id} data-list-row-link={clientHref} data-client-link={`name:${client.id}`} tabIndex={0} aria-label={`${client.name} · ${text.detail}`} className={styles.resultRow}>
-                      <td className={styles.clientCell}>
-                        <Link
+                    return {key:client.id,attrs:{"data-list-row-link":clientHref,"data-client-link":`name:${client.id}`,tabIndex:0,"aria-label":`${client.name} · ${text.detail}`},cells:[<Fragment key="cell-0"><Link
                           href={clientHref}
                           data-client-link={`name:${client.id}`}
                           aria-label={`${client.name} · ${text.detail}`}
@@ -440,10 +411,7 @@ export default async function ClientsPage({ searchParams }: ClientsPageProps) {
                         <div className={`${styles.clientSubline} ${styles.clientSecondary}`}>
                           <span className={!client.phone ? "font-bold text-amber-800" : undefined}>{text.contact}: {client.phone || text.phonePending}</span>
                           <span className={styles.clientSecondaryWide}>{text.area}: {client.preferredArea ?? text.dash}</span>
-                        </div>
-                      </td>
-                      <td className={styles.statusCell}>
-                        <span className={styles.mobileCellLabel}>{text.colStatus}</span>
+                        </div></Fragment>, <Fragment key="cell-1"><span className={styles.mobileCellLabel}>{text.colStatus}</span>
                         <div className={styles.statusStack}>
                           <span className={`${styles.statusItem} ${styles.statusPrimary}`}>
                             <span className={styles.statusKey}>{text.stage}</span>
@@ -457,23 +425,14 @@ export default async function ClientsPage({ searchParams }: ClientsPageProps) {
                             <span className={styles.statusKey}>{text.temperature}</span>
                             <span>{temperatureLabel[client.temperature]}</span>
                           </span>
-                        </div>
-                      </td>
-                      <td className={`${styles.intentCell} ${styles.tabletOptional}`}>
-                        <p className={styles.detailLine}><span>{text.budget}</span> {formatBudget(client.budgetMin, client.budgetMax, locale, text.dash)}</p>
+                        </div></Fragment>, <Fragment key="cell-2"><p className={styles.detailLine}><span>{text.budget}</span> {formatBudget(client.budgetMin, client.budgetMax, locale, text.dash)}</p>
                         <p className={styles.detailLine}><span>{text.budgetType}</span> {budgetTypeLabel[client.budgetType]}</p>
-                        <p className={styles.detailLine}><span>{text.loan}</span> {loanPreApprovalLabel[client.loanPreApprovalStatus]}</p>
-                      </td>
-                      <td className={styles.followCell}>
-                        <span className={styles.mobileCellLabel}>{text.nextFollowUp}</span>
+                        <p className={styles.detailLine}><span>{text.loan}</span> {loanPreApprovalLabel[client.loanPreApprovalStatus]}</p></Fragment>, <Fragment key="cell-3"><span className={styles.mobileCellLabel}>{text.nextFollowUp}</span>
                         <p className={styles.followDate}>{formatDate(client.nextFollowUpAt, locale)}</p>
                         <p className={styles.followRelative}>{formatRelativeDays(client.nextFollowUpAt, locale)}</p>
                         <p className={`${styles.lastContact} ${styles.tabletOptional}`}>
                           {text.lastContact}: {formatDate(client.lastContactedAt, locale)}
-                        </p>
-                      </td>
-                      <td className={styles.actionsCell}>
-                        {resolution.canWrite ? (
+                        </p></Fragment>, <Fragment key="cell-4">{resolution.canWrite ? (
                           <div className={styles.secondaryActions}>
                             <Link
                               href={`${clientHref}#timeline`}
@@ -494,13 +453,7 @@ export default async function ClientsPage({ searchParams }: ClientsPageProps) {
                           </div>
                         ) : (
                           <span className={styles.pageStatus}>{text.readOnly}</span>
-                        )}
-                      </td>
-                    </tr>
-                    );
-                  })}
-                </tbody>
-              </table>
+                        )}</Fragment>]};})} empty={undefined}/>
             </div>
           )}
         </section>
@@ -518,18 +471,14 @@ export default async function ClientsPage({ searchParams }: ClientsPageProps) {
           </summary>
           <div className={styles.quickBody}>
             <form action={createClient} className={styles.quickForm}>
-              <input name="name" required placeholder={text.name} aria-label={text.name} className={styles.control} />
+              <EntryInput name="name" required placeholder={text.name} aria-label={text.name} className={styles.control} />
               <JapanesePhoneInput name="phone" inputMode="tel" autoComplete="tel" placeholder={`${text.phone} · 03-1234-5678 / 090-1234-5678`} aria-label={text.phone} className={styles.control} />
-              <input name="preferredArea" placeholder={text.area} aria-label={text.area} className={styles.control} />
-              <div className="flex min-w-0 items-center gap-2"><input name="budgetMax" type="number" min="0" step="1" inputMode="numeric" placeholder={text.budgetMax} aria-label={`${text.budgetMax}（${text.man}）`} className={`${styles.control} min-w-0 flex-1`} /><span className="shrink-0 text-xs font-semibold text-slate-500">{text.man}</span></div>
-              <select name="stage" defaultValue="lead" aria-label={text.stage} className={styles.control}>
-                {stageOptions.map((item) => (
-                  <option key={item.value} value={item.value}>{item.label}</option>
-                ))}
-              </select>
-              <button type="submit" name="afterSave" value="list" className={styles.primaryButton}>
+              <EntryInput name="preferredArea" placeholder={text.area} aria-label={text.area} className={styles.control} />
+              <div className="flex min-w-0 items-center gap-2"><EntryInput name="budgetMax" type="number" min="0" step="1" inputMode="numeric" placeholder={text.budgetMax} aria-label={`${text.budgetMax}（${text.man}）`} className={`${styles.control} min-w-0 flex-1`} /><span className="shrink-0 text-xs font-semibold text-slate-500">{text.man}</span></div>
+              <NativeFormSelect name="stage" defaultValue="lead" aria-label={text.stage} className="w-full" size="middle" options={[...stageOptions]} />
+              <SubmitControl type="submit" name="afterSave" value="list" className={styles.primaryButton}>
                 {text.quickSave}
-              </button>
+              </SubmitControl>
             </form>
           </div>
         </details>

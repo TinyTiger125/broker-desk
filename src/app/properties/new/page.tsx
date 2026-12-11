@@ -1,8 +1,9 @@
 import { type PropertyFormValues } from "@/app/actions";
 import { createPropertyEntryAction } from "@/app/entry-actions";
 import { PropertyResponsiveForm } from "@/components/property-responsive-form";
-import { HelpHint } from "@/components/help-hint";
-import Link from "next/link";
+import { AntContextHelp } from "@/components/ant-context-help";
+import { Button as AntButton } from "antd";
+import { PropertyNewTitle } from "@/components/property-edit-desk";
 import { normalizeImportCenterObjectReturnTo } from "@/lib/import-center-return";
 import { getLocale } from "@/lib/locale";
 import { isDemoAuthEnabled } from "@/lib/auth-mode";
@@ -18,7 +19,7 @@ export const dynamic = "force-dynamic";
 export const maxDuration = 60;
 
 type NewPropertyPageProps = {
-  searchParams?: Promise<{ returnTo?: string; from?: string; sample?: string }>;
+  searchParams?: Promise<{ returnTo?: string; from?: string; sample?: string; resume?: string }>;
 };
 
 const copy = {
@@ -27,18 +28,24 @@ const copy = {
     desc: "資料をアップロードすると、判読できて不一致のない既存項目は正式な物件記録へ自動保存されます。必須項目が不足する場合は補完後に保存でき、保存後も編集・再確認できます。",
     save: "保存",
     localSample: "ローカルサンプルを開く（基本情報レビュー）",
+    localJourneySample: "本地物件流程样例",
+    localRoadSample: "接道状況の合成サンプル",
   },
   zh: {
     title: "新增物件",
     desc: "上传资料后，清晰且无冲突的现有字段会自动写入正式物件记录；缺少必填项时请补充后保存，保存后仍可编辑和复核。",
     save: "保存",
     localSample: "打开本地合成样例（基本信息复核）",
+    localJourneySample: "打开本地物件流程样例",
+    localRoadSample: "打开本地接道合成样例",
   },
   ko: {
     title: "매물 추가",
     desc: "자료를 업로드하면 명확하고 불일치가 없는 기존 항목은 정식 매물 기록에 자동 저장됩니다. 필수 항목이 없으면 보완 후 저장할 수 있으며, 저장 후에도 수정하고 다시 확인할 수 있습니다.",
     save: "저장",
     localSample: "로컬 합성 샘플 열기（기본 정보 검토）",
+    localJourneySample: "로컬 매물 흐름 샘플 열기",
+    localRoadSample: "접도 합성 샘플 열기",
   },
 } as const;
 
@@ -99,14 +106,21 @@ const emptyValues: PropertyFormValues = {
   notes: "",
 };
 
+const localRoadPreviewRows: readonly PropertyRoadRow[] = [
+  { id: "road-north", label: "北側道路（合成）", fields: { c3_077: { value: "北側" }, c3_078: { value: "公道" }, c3_080: { value: "4.00", unit: "m" } } },
+  { id: "road-east", label: "東側道路（合成）", fields: { c3_077: { value: "東側" }, c3_078: { value: "私道" }, c3_080: { value: "3.50", unit: "m" } } },
+];
+
 export default async function NewPropertyPage({ searchParams }: NewPropertyPageProps) {
   const [locale] = await Promise.all([
     getLocale(),
     requireTenantSession({ permission: "record.update" }),
   ]);
   const params = (await searchParams) ?? {};
-  const localSampleVariant = params.sample === "c3-1205-v2" ? "v2" : "v7";
-  const localSampleEnabled = isDemoAuthEnabled() && (params.sample === "c3-1205" || params.sample === "c3-1205-v2");
+  const localRoadSampleEnabled = isDemoAuthEnabled() && params.sample === "c3-local-road";
+  const localSampleVariant = params.sample === "c3-1205-v2" ? "v2" : localRoadSampleEnabled ? "road" : "v7";
+  const localJourneyEnabled = isDemoAuthEnabled() && params.sample === "c3-local-journey";
+  const localSampleEnabled = isDemoAuthEnabled() && (params.sample === "c3-1205" || params.sample === "c3-1205-v2" || localJourneyEnabled || localRoadSampleEnabled);
   // The isolated reader fixture supplies row identities and values only after
   // the normal Read action returns; the page starts with an empty row list so
   // it never presents a prefilled demo as if it came from a document.
@@ -115,12 +129,27 @@ export default async function NewPropertyPage({ searchParams }: NewPropertyPageP
       || process.env.BROKER_DESK_READER_FIXTURE === "c3-1207-r4"
       || process.env.BROKER_DESK_READER_FIXTURE === "c3-1207-r5"
       || process.env.BROKER_DESK_READER_FIXTURE === "c3-1207-r7")
-    ? []
+    ? localRoadSampleEnabled ? localRoadPreviewRows : []
     : undefined;
   const legacyReturnTo = params.from === "entry" ? "/import-center" : undefined;
   const returnTo = normalizeReturnTo(params.returnTo ?? legacyReturnTo);
   const text = copy[locale];
-  const sampleValues: PropertyFormValues = localSampleEnabled ? {
+  const localJourneyValues: Partial<PropertyFormValues> = {
+    name: "合成サンプル青葉レジデンス",
+    area: "千代田区",
+    address: "東京都千代田区神田1-1",
+    furigana: "ごうせいさんぷるあおばれじでんす",
+    postalCode: "101-0001",
+    usage: "居住用",
+  };
+  const localJourneyBusinessFields: Record<string, string> = {
+    c3_002: "A棟",
+    c3_003: "3階",
+    c3_006: "神田1-1",
+    c3_007: "鉄筋コンクリート造",
+    c3_016: "62.30",
+  };
+  const sampleValues: PropertyFormValues = localSampleEnabled && !localJourneyEnabled ? {
     ...emptyValues,
     name: "C3 LOCAL SAMPLE 1205",
     area: "千代田区（ローカル合成）",
@@ -130,7 +159,7 @@ export default async function NewPropertyPage({ searchParams }: NewPropertyPageP
     usage: "居住用（ローカル合成）",
   } : emptyValues;
   const sampleBusinessFields = emptyPropertyBusinessFields();
-  if (localSampleEnabled) {
+  if (localSampleEnabled && !localJourneyEnabled) {
     Object.assign(sampleBusinessFields, {
       c3_002: "A棟（ローカル合成）",
       c3_003: "3階",
@@ -163,7 +192,9 @@ export default async function NewPropertyPage({ searchParams }: NewPropertyPageP
       sampleBusinessFields[multiRepresentative.key] = JSON.stringify([semantics.options?.[0] ?? "ローカル合成"]);
     }
   }
-  const localSampleReviewKeys = localSampleEnabled
+  const localSampleReviewKeys = localJourneyEnabled
+    ? ["name", "area", "address", "postalCode", "furigana", "usage", "c3_002", "c3_003", "c3_006", "c3_007", "c3_016"]
+    : localSampleEnabled
     ? [...new Set([
       "postalCode", "area", "furigana", "usage",
       ...PROPERTY_BUSINESS_FIELDS
@@ -176,16 +207,11 @@ export default async function NewPropertyPage({ searchParams }: NewPropertyPageP
     : [];
 
   return (
-    <div className="mx-auto max-w-5xl space-y-6 pb-12">
-      <header className="flex flex-wrap items-start justify-between gap-4 border-b border-slate-200 pb-5">
-        <div>
-          <div className="flex items-center gap-2"><h1 className="text-3xl font-bold tracking-tight text-slate-950">{text.title}</h1><HelpHint id="property-new-help" label={text.title} size="md">{text.desc}</HelpHint></div>
-        </div>
-        <div className="flex flex-wrap items-center gap-2">
-          {isDemoAuthEnabled() ? <Link href="/properties/new?sample=c3-1205-v2" className="rounded-lg border border-amber-300 bg-amber-50 px-3 py-2 text-sm font-bold text-amber-950 hover:bg-amber-100">{text.localSample}</Link> : null}
-          <button type="submit" form="property-new-form" className="rounded-lg bg-slate-950 px-3 py-2 text-sm font-bold text-white hover:bg-slate-800">{text.save}</button>
-        </div>
-      </header>
+    <div className="bd-property-edit-native space-y-4 pb-12">
+      <PropertyNewTitle title={text.title} help={<AntContextHelp label={text.title}>{text.desc}</AntContextHelp>} actions={<>
+        {isDemoAuthEnabled() && !localJourneyEnabled && <><AntButton href="/properties/new?sample=c3-1205-v2">{text.localSample}</AntButton><AntButton href="/properties/new?sample=c3-local-journey">{text.localJourneySample}</AntButton><AntButton href="/properties/new?sample=c3-local-road">{text.localRoadSample}</AntButton></>}
+        <AntButton href={returnTo}>{locale==="zh"?"返回":locale==="ko"?"돌아가기":"戻る"}</AntButton>
+      </>}/>
       <PropertyResponsiveForm
         action={createPropertyEntryAction}
         locale={locale}
@@ -193,11 +219,20 @@ export default async function NewPropertyPage({ searchParams }: NewPropertyPageP
         initialBusinessFields={sampleBusinessFields}
         returnTo={returnTo}
         formId="property-new-form"
-        entryUpload
-        entryDraftKey={localSampleEnabled ? `broker-desk:local-sample:c3-1205:${localSampleVariant}:values` : undefined}
+        entryUpload={localSampleEnabled ? !localJourneyEnabled : true}
+        entryDraftKey={localJourneyEnabled ? undefined : localSampleEnabled ? `broker-desk:local-sample:c3-1205:${localSampleVariant}:values` : undefined}
         localSample={localSampleEnabled ? {
-          storageKey: `broker-desk:local-sample:c3-1205:${localSampleVariant}`,
+          storageKey: localJourneyEnabled ? "broker-desk:local-property-journey" : `broker-desk:local-sample:c3-1205:${localSampleVariant}`,
           reviews: localSampleReviewKeys,
+          ...(localJourneyEnabled ? {
+            localOnly: true,
+            resumeSaved: params.resume === "1",
+            journey: {
+              fileName: "合成重要事項説明書-青葉レジデンス.pdf",
+              values: localJourneyValues,
+              businessFields: localJourneyBusinessFields,
+            },
+          } : {}),
         } : undefined}
         localRoadRows={localRoadRows}
       />

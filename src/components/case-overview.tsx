@@ -1,12 +1,18 @@
 "use client";
 
 import Link from "next/link";
+import { CalendarOutlined } from "@ant-design/icons";
 import { useRouter } from "next/navigation";
 import { Fragment, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import type { CSSProperties, ReactNode } from "react";
+import { Alert, Badge, Button, Card, Input, Space, Segmented, Tabs, Tag, Typography } from "antd";
+import { AntFormSelect } from "@/components/native-form-select";
+import { EntryArea, EntryInput } from "@/components/entry-controls";
 import { CaseWorkbenchFieldForm } from "@/components/case-workbench-field-form";
 import { ObjectPageShell, ResponsiveFormEditorSlot, ResponsiveFormField, ResponsiveFormLayout, ResponsiveFormRow } from "@/components/layout-system";
 import type { Locale } from "@/lib/locale";
+import quickStyles from "./case-quick-layout.module.css";
+import { CaseDensityWorkspace, CaseDensitySwitch } from "./case-density";
 import layoutStyles from "@/components/layout-system/layout-system.module.css";
 import { formatCaseDateForDisplay, parseCaseDateInput } from "@/lib/case-date";
 import { getCaseContactValidationError } from "@/lib/case-contact-validation";
@@ -89,51 +95,47 @@ type CaseViewSwitchProps = {
     hash?: string;
   };
   onBeforeViewChange?: (view: "quick" | "overview") => boolean;
+  sourcePropertyContext?: { propertyId: string; returnTo: string };
 };
 
-function viewHref(caseId: string, view: "quick" | "overview", viewContext?: CaseViewSwitchProps["viewContext"]) {
+function viewHref(caseId: string, view: "quick" | "overview", viewContext?: CaseViewSwitchProps["viewContext"], sourcePropertyContext?: CaseViewSwitchProps["sourcePropertyContext"]) {
   const params = new URLSearchParams({ view });
   if (viewContext?.field) params.set("field", viewContext.field);
   if (viewContext?.scrollTop !== undefined) params.set("scrollTop", String(viewContext.scrollTop));
+  if (sourcePropertyContext) {
+    params.set("fromPropertyId", sourcePropertyContext.propertyId);
+    params.set("fromPropertyReturnTo", sourcePropertyContext.returnTo);
+  }
   return `/cases/${encodeURIComponent(caseId)}?${params.toString()}${viewContext?.hash ? `#${viewContext.hash}` : ""}`;
 }
 
-export function CaseViewSwitch({ caseId, activeView, issueCount, locale, viewContext, onBeforeViewChange }: CaseViewSwitchProps) {
+export function CaseViewSwitch({ caseId, activeView, issueCount, locale, viewContext, onBeforeViewChange, sourcePropertyContext }: CaseViewSwitchProps) {
   const router = useRouter();
   const labels = {
-    quick: { ja: "補完", zh: "快速补全", ko: "빠른 보완" },
-    overview: { ja: "案件全体", zh: "案件总览", ko: "안건 전체" },
+    quick: { ja: "簡易入力", zh: "快速补全", ko: "빠른 보완" },
+    overview: { ja: "案件概要", zh: "案件总览", ko: "안건 전체" },
   } as const;
 
   return (
-    <div className="inline-flex rounded-xl border border-slate-200 bg-white p-1 shadow-sm" aria-label={locale === "zh" ? "案件视图" : locale === "ko" ? "안건 보기" : "案件表示"}>
-      {(["quick", "overview"] as const).map((view) => (
-        <Link
-          key={view}
-          href={viewHref(caseId, view, viewContext)}
-          scroll={false}
-          onClick={(event) => {
-            event.preventDefault();
-            if (view === activeView || onBeforeViewChange?.(view) === false) return;
-            const current = new URL(window.location.href);
-            const next = new URL(viewHref(caseId, view, viewContext), window.location.origin);
-            const currentField = current.searchParams.get("field");
-            const currentScrollTop = Math.max(0, Math.round(window.scrollY));
-            if (currentField) next.searchParams.set("field", currentField);
-            if (currentScrollTop > 0 || current.searchParams.has("scrollTop")) next.searchParams.set("scrollTop", String(currentScrollTop || viewContext?.scrollTop || 0));
-            if (current.hash) next.hash = current.hash;
-            router.push(`${next.pathname}?${next.searchParams.toString()}${next.hash}`, { scroll: false });
-          }}
-          aria-current={activeView === view ? "page" : undefined}
-          className={`inline-flex items-center gap-2 rounded-lg px-3 py-2 text-xs font-black transition focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-300 focus-visible:ring-offset-1 sm:px-4 ${
-            activeView === view ? "bg-slate-950 text-white" : "text-slate-600 hover:bg-slate-50 hover:text-slate-950"
-          }`}
-        >
-          {labels[view][locale]}
-          {view === "quick" && issueCount > 0 ? <span className={`rounded-full px-1.5 py-0.5 text-[10px] ${activeView === view ? "bg-white/15 text-white" : "bg-rose-100 text-rose-700"}`}>{issueCount}</span> : null}
-        </Link>
-      ))}
-    </div>
+    <Segmented
+      aria-label={locale === "zh" ? "案件视图" : locale === "ko" ? "안건 보기" : "案件表示"}
+      value={activeView}
+      options={(["quick", "overview"] as const).map((view) => ({
+        value: view,
+        label: <Space size="small">{labels[view][locale]}{view === "quick" && issueCount > 0 ? <Badge count={issueCount} size="small" /> : null}</Space>,
+      }))}
+      onChange={(view: "quick" | "overview") => {
+        if (view === activeView || onBeforeViewChange?.(view) === false) return;
+        const current = new URL(window.location.href);
+        const next = new URL(viewHref(caseId, view, viewContext, sourcePropertyContext), window.location.origin);
+        const currentField = current.searchParams.get("field");
+        const currentScrollTop = Math.max(0, Math.round(window.scrollY));
+        if (currentField) next.searchParams.set("field", currentField);
+        if (currentScrollTop > 0 || current.searchParams.has("scrollTop")) next.searchParams.set("scrollTop", String(currentScrollTop || viewContext?.scrollTop || 0));
+        if (current.hash) next.hash = current.hash;
+        router.push(`${next.pathname}?${next.searchParams.toString()}${next.hash}`, { scroll: false });
+      }}
+    />
   );
 }
 
@@ -148,22 +150,12 @@ export function CaseStatusSummary({
   expanded?: boolean;
   onToggle?: () => void;
 }) {
-  return (
-    <div className="flex min-w-0 flex-wrap items-center gap-x-3 gap-y-1 rounded-lg border border-amber-200 bg-amber-50/70 px-3 py-2 text-xs font-bold text-amber-950">
-      <span className="shrink-0">{issueCount > 0 ? (locale === "zh" ? `待处理（${issueCount}）` : locale === "ko" ? `처리 필요 (${issueCount})` : `要対応（${issueCount}件）`) : locale === "zh" ? "案件信息已整理" : locale === "ko" ? "안건 정보가 정리되었습니다" : "案件情報を整理しました"}</span>
-      {onToggle ? (
-        <button
-          type="button"
-          onClick={onToggle}
-          aria-expanded={expanded}
-          aria-controls="case-attention-queue"
-          className="rounded-md px-2 py-1 text-blue-700 underline-offset-2 hover:bg-blue-50 hover:underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-300"
-        >
-          {locale === "zh" ? (expanded ? "收起" : "展开") : locale === "ko" ? (expanded ? "접기" : "펼치기") : expanded ? "閉じる" : "展開"}
-        </button>
-      ) : null}
-    </div>
-  );
+  return <Alert
+    type={issueCount > 0 ? "warning" : "success"}
+    showIcon
+    title={issueCount > 0 ? (locale === "zh" ? `待处理（${issueCount}）` : locale === "ko" ? `처리 필요 (${issueCount})` : `要対応（${issueCount}件）`) : locale === "zh" ? "案件信息已整理" : locale === "ko" ? "안건 정보가 정리되었습니다" : "案件情報を整理しました"}
+    action={onToggle ? <Button type="link" size="small" onClick={onToggle} aria-expanded={expanded} aria-controls="case-attention-queue">{locale === "zh" ? (expanded ? "收起" : "展开") : locale === "ko" ? (expanded ? "접기" : "펼치기") : expanded ? "閉じる" : "展開"}</Button> : undefined}
+  />;
 }
 
 export function CaseFieldState({
@@ -173,14 +165,7 @@ export function CaseFieldState({
   issueLabel?: string;
   normalLabel?: string;
 }) {
-  return issueLabel ? (
-    <span className="inline-flex max-w-full items-center gap-1 rounded-md bg-amber-50 px-2 py-1 text-[10px] font-black text-amber-900 ring-1 ring-amber-200">
-      <span aria-hidden="true">!</span>
-      <span className="break-words">{issueLabel}</span>
-    </span>
-  ) : normalLabel ? (
-    <span className="text-xs font-semibold text-slate-500">{normalLabel}</span>
-  ) : null;
+  return issueLabel ? <Tag color="warning">! {issueLabel}</Tag> : normalLabel ? <Typography.Text type="secondary">{normalLabel}</Typography.Text> : null;
 }
 
 export function CaseFieldValue({
@@ -199,15 +184,13 @@ export function CaseFieldValue({
   return (
     <div className="min-w-0">
       {label ? (
-        <div className="flex flex-wrap items-baseline gap-x-2 gap-y-1">
-          <span className="break-words text-sm font-black text-slate-950">
+        <Typography.Text strong>
             {label}
             {required ? <span className="ml-1 text-slate-400" aria-label="required">*</span> : null}
-          </span>
-        </div>
+        </Typography.Text>
       ) : null}
-      <p className={`mt-1 break-words text-sm ${value === "-" ? "font-semibold text-slate-400" : "font-bold text-slate-800"}`}>{value}</p>
-      {showSource && sourceLabel ? <p className="mt-1 break-words text-[11px] font-semibold text-slate-500">{sourceLabel}</p> : null}
+      <Typography.Paragraph type={value === "-" ? "secondary" : undefined} strong={value !== "-"} style={{ margin: "4px 0 0" }}>{value}</Typography.Paragraph>
+      {showSource && sourceLabel ? <Typography.Text type="secondary">{sourceLabel}</Typography.Text> : null}
     </div>
   );
 }
@@ -230,8 +213,7 @@ export function CaseEvidenceSummary({
   const distinctEvidenceValues = new Set(evidenceItems.map((evidence) => evidence.value.trim()).filter(Boolean));
   const hasConflictingCandidates = distinctEvidenceValues.size > 1;
   return (
-    <div className="rounded-lg border border-amber-200 bg-amber-50 p-3">
-      <p className="text-xs font-black text-amber-950">{title}</p>
+    <Card size="small" type="inner" title={title}>
       <div className="mt-2 space-y-2">
         {evidenceItems.slice(0, 3).map((evidence) => (
           <div key={evidence.id} className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-amber-200 bg-white px-3 py-2">
@@ -244,13 +226,13 @@ export function CaseEvidenceSummary({
         <input type="hidden" name={`candidate:${candidateFieldKey}`} value={candidate.value} readOnly />
       ) : null}
       {candidate.value && !hasConflictingCandidates ? (
-        <button type="submit" name="useCandidateField" value={candidateFieldKey} className="mt-3 w-full rounded-lg border border-blue-200 bg-blue-50 px-3 py-2 text-xs font-black text-blue-800 hover:bg-blue-100 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-300">
+        <Button htmlType="submit" name="useCandidateField" value={candidateFieldKey} type="link" block>
           {candidate.value === currentValue
             ? locale === "zh" ? "按此值保存" : locale === "ko" ? "이 값으로 저장" : "この値で保存"
             : locale === "zh" ? "采用资料中的值" : locale === "ko" ? "자료 값을 사용" : "資料の値を使う"}
-        </button>
+        </Button>
       ) : null}
-    </div>
+    </Card>
   );
 }
 
@@ -272,21 +254,9 @@ export function CaseEditPanel({
   className?: string;
 }) {
   return (
-    <section className={`rounded-xl border border-slate-200 bg-white p-4 shadow-sm ${className}`}>
-      <div className="flex items-start justify-between gap-3 border-b border-slate-100 pb-4">
-        <div className="min-w-0">
-          {context ? <p className="text-[11px] font-bold text-blue-700">{context}</p> : null}
-          <h3 className="mt-1 break-words text-lg font-black text-slate-950">{title}</h3>
-          {issueLabel ? <p className="mt-1 break-words text-xs font-bold text-amber-900">{issueLabel}</p> : null}
-        </div>
-        {onClose && closeLabel ? (
-          <button type="button" onClick={onClose} className="shrink-0 rounded-lg border border-slate-200 px-3 py-2 text-xs font-black text-slate-700 hover:bg-slate-50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-300">
-            {closeLabel}
-          </button>
-        ) : null}
-      </div>
+    <Card className={className} title={<Space orientation="vertical" size={0}>{context ? <Typography.Text type="secondary">{context}</Typography.Text> : null}<Typography.Title level={4} style={{ margin: 0 }}>{title}</Typography.Title>{issueLabel ? <Typography.Text type="warning">{issueLabel}</Typography.Text> : null}</Space>} extra={onClose && closeLabel ? <Button type="default" onClick={onClose}>{closeLabel}</Button> : null}>
       {children}
-    </section>
+    </Card>
   );
 }
 
@@ -308,6 +278,8 @@ export function CaseIdentityHeader({
   showStatusSummary = true,
   queueOpen,
   onToggleQueue,
+  sourceNavigation,
+  sourcePropertyContext,
 }: {
   caseId: string;
   caseTitle: string;
@@ -326,6 +298,8 @@ export function CaseIdentityHeader({
   showStatusSummary?: boolean;
   queueOpen?: boolean;
   onToggleQueue?: () => void;
+  sourceNavigation?: ReactNode;
+  sourcePropertyContext?: { propertyId: string; returnTo: string };
 }) {
   const [compactHeader, setCompactHeader] = useState(false);
   const headerRef = useRef<HTMLElement>(null);
@@ -347,11 +321,11 @@ export function CaseIdentityHeader({
   }, []);
 
   return (
-    <header ref={headerRef} data-case-object-header className={`sticky top-16 z-30 border border-slate-200 bg-white shadow-sm transition-[padding,box-shadow] duration-200 sm:top-[var(--case-shell-top-offset)] lg:top-20 ${compactHeader ? "rounded-lg px-3 py-2 sm:px-4" : "rounded-xl px-3 py-3 sm:px-5 sm:py-4"}`}>
+    <header ref={headerRef} data-case-object-header data-route-record-name={caseTitle} data-route-record-type="case" data-route-record-id={caseId} data-route-record-path={`/cases/${encodeURIComponent(caseId)}`} className={`sticky top-16 z-30 border border-slate-200 bg-white shadow-sm transition-[padding,box-shadow] duration-200 sm:top-[var(--case-shell-top-offset)] lg:top-20 ${compactHeader ? "rounded-lg px-3 py-2 sm:px-4" : "rounded-xl px-3 py-3 sm:px-5 sm:py-4"}`}>
       <div className="flex min-w-0 flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
         <div className="min-w-0 sm:flex-1">
           <div className="flex items-center gap-2 text-[11px] font-bold text-slate-500">
-            <span>{activeView === "quick" ? (locale === "zh" ? "快速补全" : locale === "ko" ? "빠른 보완" : "補完") : locale === "zh" ? "案件总览" : locale === "ko" ? "안건 전체" : "案件全体"}</span>
+            <span>{activeView === "quick" ? (locale === "zh" ? "快速补全" : locale === "ko" ? "빠른 보완" : "簡易入力") : locale === "zh" ? "案件总览" : locale === "ko" ? "안건 전체" : "案件概要"}</span>
             {compactHeader ? <span className="truncate text-slate-900">· {caseTitle}</span> : null}
           </div>
           {!compactHeader ? <h1 className="mt-1 break-words text-lg font-black tracking-tight text-slate-950 sm:text-2xl">{caseTitle}</h1> : null}
@@ -363,12 +337,13 @@ export function CaseIdentityHeader({
             <span className="hidden lg:inline">{locale === "zh" ? "保证公司" : locale === "ko" ? "보증 회사" : "保証会社"}：{guaranteeCompanySummary}</span>
           </div>
         </div>
-        <div className="flex w-full max-w-full flex-wrap items-center justify-start gap-2 sm:w-auto sm:shrink-0 sm:justify-end">{actions}</div>
+        <Space wrap size="small"><CaseDensitySwitch locale={locale} />{actions}</Space>
       </div>
       {!compactHeader ? (
         <div className={`mt-3 flex flex-wrap items-center gap-2 sm:mt-4 ${showViewSwitch ? "sm:grid sm:grid-cols-[auto_minmax(0,1fr)] sm:items-center" : ""}`}>
-          {showViewSwitch ? <CaseViewSwitch caseId={caseId} activeView={activeView} issueCount={issueCount} locale={locale} viewContext={viewContext} onBeforeViewChange={onBeforeViewChange} /> : null}
+          {showViewSwitch ? <CaseViewSwitch caseId={caseId} activeView={activeView} issueCount={issueCount} locale={locale} viewContext={viewContext} onBeforeViewChange={onBeforeViewChange} sourcePropertyContext={sourcePropertyContext} /> : null}
           {showStatusSummary ? <CaseStatusSummary locale={locale} issueCount={issueCount} expanded={queueOpen} onToggle={onToggleQueue} /> : null}
+          {sourceNavigation ? <div className="flex flex-wrap items-center gap-2">{sourceNavigation}</div> : null}
         </div>
       ) : null}
     </header>
@@ -439,10 +414,10 @@ function getStickyOffset() {
 }
 
 function inputClass(tone: "default" | "attention", readOnly = false) {
-  if (readOnly) return "min-h-11 w-full cursor-default rounded-lg border border-slate-200 bg-slate-100 px-3 py-2.5 text-sm font-semibold text-slate-600 outline-none";
+  if (readOnly) return "min-h-8 w-full cursor-default rounded-lg border border-slate-200 bg-slate-100 px-3 py-1 text-sm font-semibold text-slate-600 outline-none";
   return tone === "attention"
-    ? "min-h-11 w-full rounded-lg border border-rose-200 bg-white px-3 py-2.5 text-sm font-semibold text-slate-950 outline-none transition focus:border-slate-950 focus:ring-2 focus:ring-rose-100"
-    : "min-h-11 w-full rounded-lg border border-slate-200 bg-white px-3 py-2.5 text-sm font-semibold text-slate-950 outline-none transition focus:border-slate-950 focus:ring-2 focus:ring-blue-100";
+    ? "min-h-8 w-full rounded-lg border border-rose-200 bg-white px-3 py-1 text-sm font-semibold text-slate-950 outline-none transition focus:border-slate-950 focus:ring-2 focus:ring-rose-100"
+    : "min-h-8 w-full rounded-lg border border-slate-200 bg-white px-3 py-1 text-sm font-semibold text-slate-950 outline-none transition focus:border-slate-950 focus:ring-2 focus:ring-blue-100";
 }
 
 export function CaseFieldInput({
@@ -475,29 +450,35 @@ export function CaseFieldInput({
   const datePickerRef = useRef<HTMLInputElement>(null);
 
   if (spec.kind === "select") {
-    return (
-      <>
-        <select
-          name={name}
-          defaultValue={value}
-          aria-label={label}
-          aria-readonly={readOnly || undefined}
-          required={required}
-          disabled={readOnly}
-          data-case-validation={spec.validation?.replaceAll("_", "-")}
-          className={controlClasses}
-        >
-          <option value="">{locale === "zh" ? "未填写" : locale === "ko" ? "미입력" : "未入力"}</option>
-          {value && !currentOptionExists ? <option value={value}>{value}</option> : null}
-          {spec.options?.map((option) => <option key={option} value={option}>{option}</option>)}
-        </select>
-        {readOnly ? <input type="hidden" name={name} value={value} readOnly /> : null}
-      </>
-    );
+    const options = [
+      { value: "", label: locale === "zh" ? "未填写" : locale === "ko" ? "미입력" : "未入力" },
+      ...(value && !currentOptionExists ? [{ value, label: value }] : []),
+      ...(spec.options ?? []).map((option) => ({ value: option, label: option })),
+    ];
+    if (required || readOnly || spec.validation) {
+      return (
+        <>
+          <select
+            name={name}
+            defaultValue={value}
+            aria-label={label}
+            aria-readonly={readOnly || undefined}
+            required={required}
+            disabled={readOnly}
+            data-case-validation={spec.validation?.replaceAll("_", "-")}
+            className={controlClasses}
+          >
+            {options.map((option) => <option key={option.value} value={option.value}>{option.label}</option>)}
+          </select>
+          {readOnly ? <input type="hidden" name={name} value={value} readOnly /> : null}
+        </>
+      );
+    }
+    return <AntFormSelect name={name} defaultValue={value} options={options} aria-label={label} size="middle" className="w-full" />;
   }
 
   if (spec.kind === "textarea") {
-    return <textarea name={name} aria-label={label} required={required} readOnly={readOnly} defaultValue={value} rows={spec.rows ?? 3} placeholder={placeholder} className={inputClass(tone, readOnly)} />;
+    return <EntryArea name={name} aria-label={label} required={required} readOnly={readOnly} defaultValue={value} rows={spec.rows ?? 3} placeholder={placeholder} className={controlClasses} />;
   }
 
   if (spec.kind === "date") {
@@ -506,8 +487,8 @@ export function CaseFieldInput({
     const datePickerLabel = locale === "zh" ? "选择日期" : locale === "ko" ? "날짜 선택" : "日付を選択";
     return (
       <span className="relative block">
-        <input
-          ref={dateTextRef}
+        <Input
+          ref={(element) => { dateTextRef.current = element?.input ?? null; }}
           name={name}
           type="text"
           inputMode="numeric"
@@ -518,25 +499,25 @@ export function CaseFieldInput({
           data-case-date-validation-message={dateValidationMessage}
           defaultValue={formatCaseDateForDisplay(value)}
           placeholder={placeholder}
-          className={`${controlClasses} pr-14`}
+          style={{ paddingRight: 40 }}
           onBlur={(event) => {
             const formatted = parseCaseDateInput(event.currentTarget.value)?.display;
             if (formatted) event.currentTarget.value = formatted;
           }}
         />
-        <button
-          type="button"
+        <Button
+          type="text"
+          htmlType="button"
           aria-label={datePickerLabel}
           disabled={readOnly}
-          className="absolute inset-y-1 right-1 rounded-md px-2 text-xs font-black text-slate-500 hover:bg-slate-100 disabled:cursor-default disabled:opacity-40"
+          icon={<CalendarOutlined />}
+          style={{ position: "absolute", top: 0, right: 0, width: 32, height: 32 }}
           onClick={() => {
             const picker = datePickerRef.current as (HTMLInputElement & { showPicker?: () => void }) | null;
             picker?.showPicker?.();
             picker?.focus();
           }}
-        >
-          ▣
-        </button>
+        />
         <input
           ref={datePickerRef}
           type="date"
@@ -558,7 +539,7 @@ export function CaseFieldInput({
 
   return (
     <span className="relative block">
-      <input
+      <EntryInput
         name={name}
         type={spec.kind === "email" ? "email" : spec.kind === "tel" ? "tel" : "text"}
         inputMode={spec.inputMode}
@@ -720,6 +701,8 @@ export function CaseOverview({
   applicantPersonInfo,
   visibilityLabel,
   flash,
+  sourceNavigation,
+  sourcePropertyContext,
   initialFieldKey,
   initialScrollTop,
   resumeGroupEditing = false,
@@ -748,6 +731,8 @@ export function CaseOverview({
   applicantPersonInfo?: ReactNode;
   visibilityLabel?: string;
   flash?: ReactNode;
+  sourceNavigation?: ReactNode;
+  sourcePropertyContext?: { propertyId: string; returnTo: string };
   initialFieldKey?: string;
   initialScrollTop?: number;
   resumeGroupEditing?: boolean;
@@ -933,12 +918,6 @@ export function CaseOverview({
     window.setTimeout(() => document.querySelector<HTMLButtonElement>(`[data-field-trigger="${id}"]`)?.focus({ preventScroll: true }), 350);
   };
 
-  const activateAnchorWithKeyboard = (event: React.KeyboardEvent<HTMLAnchorElement>, id: string) => {
-    if (event.key !== "Enter") return;
-    event.preventDefault();
-    setActiveSection(id);
-    scrollToId(id);
-  };
 
   const openEditor = (field: CaseOverviewField, trigger?: HTMLElement) => {
     lastTriggerIdRef.current = fieldAnchor(field.fieldKey);
@@ -979,7 +958,7 @@ export function CaseOverview({
       field: current.searchParams.get("field") ?? undefined,
       scrollTop: current.searchParams.has("scrollTop") ? Number(current.searchParams.get("scrollTop")) : undefined,
       hash: current.hash.slice(1) || undefined,
-    }), window.location.origin);
+    }, sourcePropertyContext), window.location.origin);
     const currentScrollTop = Math.max(0, Math.round(window.scrollY));
     if (current.searchParams.get("field")) next.searchParams.set("field", current.searchParams.get("field")!);
     if (currentScrollTop > 0 || current.searchParams.has("scrollTop")) next.searchParams.set("scrollTop", String(currentScrollTop));
@@ -1051,8 +1030,6 @@ export function CaseOverview({
     setEditingFieldKey(fieldKey);
   };
 
-  const visibleAnchors = sections.slice(0, 4);
-  const overflowAnchors = sections.slice(4);
   const renderFieldForm = (field: CaseOverviewField, className: string) => {
     const addressFieldKey = casePostalAddressPairs[field.fieldKey];
     const addressField = addressFieldKey ? sections.flatMap((section) => section.children.flatMap((child) => child.fields)).find((candidate) => candidate.fieldKey === addressFieldKey) : undefined;
@@ -1136,9 +1113,9 @@ export function CaseOverview({
       >
         {renderFieldForm(editingField, `${layoutStyles.editorForm} mt-5 space-y-4`)}
         {editingGroupFields.length > 1 ? <div className="mt-4 flex items-center justify-between gap-2 border-t border-slate-100 pt-3">
-          <button type="button" disabled={editingGroupIndex <= 0 || Boolean(groupSavePendingFieldKey)} onClick={() => requestGroupFieldChange(editingGroupFields[editingGroupIndex - 1].fieldKey)} className="rounded-lg border border-slate-200 px-3 py-2 text-xs font-bold text-slate-700 disabled:opacity-50">{locale === "zh" ? "上一项" : locale === "ko" ? "이전 항목" : "前の項目"}</button>
+          <Button type="default" htmlType="button" disabled={editingGroupIndex <= 0 || Boolean(groupSavePendingFieldKey)} onClick={() => requestGroupFieldChange(editingGroupFields[editingGroupIndex - 1].fieldKey)}>{locale === "zh" ? "上一项" : locale === "ko" ? "이전 항목" : "前の項目"}</Button>
           <span className="text-xs font-semibold text-slate-500" role={groupSavePendingFieldKey ? "status" : undefined}>{groupSavePendingFieldKey ? (locale === "zh" ? "保存中…" : locale === "ko" ? "저장 중…" : "保存中…") : `${editingGroupIndex + 1} / ${editingGroupFields.length}`}</span>
-          <button type="button" disabled={editingGroupIndex >= editingGroupFields.length - 1 || Boolean(groupSavePendingFieldKey)} onClick={() => requestGroupFieldChange(editingGroupFields[editingGroupIndex + 1].fieldKey)} className="rounded-lg border border-slate-200 px-3 py-2 text-xs font-bold text-slate-700 disabled:opacity-50">{locale === "zh" ? "下一项" : locale === "ko" ? "다음 항목" : "次の項目"}</button>
+          <Button type="default" htmlType="button" disabled={editingGroupIndex >= editingGroupFields.length - 1 || Boolean(groupSavePendingFieldKey)} onClick={() => requestGroupFieldChange(editingGroupFields[editingGroupIndex + 1].fieldKey)}>{locale === "zh" ? "下一项" : locale === "ko" ? "다음 항목" : "次の項目"}</Button>
         </div> : null}
       </CaseEditPanel>
     );
@@ -1151,14 +1128,14 @@ export function CaseOverview({
           <h2 className="text-sm font-black text-amber-950">{locale === "zh" ? "待处理" : locale === "ko" ? "처리 필요" : "要対応"}</h2>
           <p className="mt-1 text-xs font-semibold text-amber-900">{locale === "zh" ? "只列出缺失、冲突或无法可靠决定的项目。" : locale === "ko" ? "누락, 충돌 또는 안정적으로 결정할 수 없는 항목만 표시합니다." : "未入力、相違、判断できない項目だけを表示します。"}</p>
         </div>
-        <button type="button" onClick={() => setQueueOpen(false)} className="rounded-md px-2 py-1 text-xs font-bold text-amber-900 underline underline-offset-2">{locale === "zh" ? "收起" : locale === "ko" ? "접기" : "閉じる"}</button>
+        <Button type="link" htmlType="button" onClick={() => setQueueOpen(false)}>{locale === "zh" ? "收起" : locale === "ko" ? "접기" : "閉じる"}</Button>
       </div>
       <div className="mt-3 grid gap-2 sm:grid-cols-2">
         {attentionFields.map((field) => (
-          <button key={field.fieldKey} type="button" onClick={() => focusField(field.fieldKey)} className="flex items-center justify-between gap-3 rounded-lg border border-amber-200 bg-white px-3 py-2 text-left text-xs font-bold text-slate-800 hover:border-amber-400">
+          <Button key={field.fieldKey} type="default" htmlType="button" block onClick={() => focusField(field.fieldKey)}>
             <span className="min-w-0 truncate">{field.label}</span>
             <span className="shrink-0 text-amber-800">{locale === "zh" ? "定位" : locale === "ko" ? "이동" : "移動"}</span>
-          </button>
+          </Button>
         ))}
         {attentionFields.length === 0 ? <p className="text-xs font-semibold text-amber-900">{locale === "zh" ? "当前没有可定位的字段异常。" : locale === "ko" ? "현재 이동할 필드 문제가 없습니다." : "移動できる項目はありません。"}</p> : null}
       </div>
@@ -1176,7 +1153,7 @@ export function CaseOverview({
               <p className="mt-1 text-xs font-semibold text-rose-900">{locale === "zh" ? "请处理以下问题后重试。申请书预览仍然可以打开。" : locale === "ko" ? "아래 문제를 처리한 뒤 다시 시도해 주세요. 신청서 미리보기는 계속 열 수 있습니다." : "次の項目を対応してから再試行してください。申込書プレビューは開けます。"}</p>
             </div>
           </div>
-          <button type="button" onClick={() => setDownloadAttempted(false)} className="rounded-lg px-2 py-1 text-xs font-bold text-slate-700 hover:bg-slate-100">{locale === "zh" ? "关闭" : locale === "ko" ? "닫기" : "閉じる"}</button>
+          <Button type="text" htmlType="button" onClick={() => setDownloadAttempted(false)}>{locale === "zh" ? "关闭" : locale === "ko" ? "닫기" : "閉じる"}</Button>
         </div>
         <div className="mt-3 grid gap-2">
           {outputBlockers.map((blocker) => (
@@ -1191,8 +1168,8 @@ export function CaseOverview({
           ))}
         </div>
         <div className="mt-4 flex flex-wrap justify-end gap-2 border-t border-slate-100 pt-4">
-          <Link href={viewHref(caseId, "quick")} className="rounded-lg bg-slate-950 px-3 py-2 text-xs font-black text-white hover:bg-slate-800">{locale === "zh" ? "前往快速补全" : locale === "ko" ? "빠른 보완으로 이동" : "補完で確認する"}</Link>
-          <Link href={outputHref} className="rounded-lg border border-slate-200 px-3 py-2 text-xs font-black text-slate-700 hover:bg-slate-50">{locale === "zh" ? "继续预览" : locale === "ko" ? "미리보기 계속" : "プレビューを開く"}</Link>
+          <Button type="primary" href={viewHref(caseId, "quick", undefined, sourcePropertyContext)}>{locale === "zh" ? "前往快速补全" : locale === "ko" ? "빠른 보완으로 이동" : "簡易入力を開く"}</Button>
+          <Button href={outputHref}>{locale === "zh" ? "继续预览" : locale === "ko" ? "미리보기 계속" : "プレビューを開く"}</Button>
         </div>
       </section>
     </div>
@@ -1200,7 +1177,7 @@ export function CaseOverview({
   void attentionQueue;
 
   return (
-    <div ref={pageRef} style={{ "--case-shell-top-offset": "4rem", "--case-anchor-top-offset": "8.75rem" } as CSSProperties} className="flex min-w-0 flex-col gap-4 pb-16">
+    <CaseDensityWorkspace ref={pageRef} style={{ "--case-shell-top-offset": "4rem", "--case-anchor-top-offset": "8.75rem" } as CSSProperties} className="flex min-w-0 flex-col gap-4 pb-16">
       <ObjectPageShell
         header={
           <CaseIdentityHeader
@@ -1216,12 +1193,14 @@ export function CaseOverview({
             showViewSwitch={showViewSwitch}
             viewContext={viewContext}
             onBeforeViewChange={handleBeforeViewChange}
+            sourceNavigation={sourceNavigation}
+            sourcePropertyContext={sourcePropertyContext}
             issueCount={issueCount}
             showStatusSummary={false}
             actions={
               <>
-                <Link href={outputHref} className="rounded-lg border border-slate-200 px-3 py-2 text-xs font-black text-slate-700 hover:bg-slate-50">{locale === "zh" ? "预览申请书" : locale === "ko" ? "신청서 미리보기" : "申込書をプレビュー"}</Link>
-                <button type="button" onClick={handleDownload} className="rounded-lg bg-slate-950 px-3 py-2 text-xs font-black text-white hover:bg-slate-800">{locale === "zh" ? "下载申请书" : locale === "ko" ? "신청서 다운로드" : "申込書をダウンロード"}</button>
+                <Button href={outputHref}>{locale === "zh" ? "预览申请书" : locale === "ko" ? "신청서 미리보기" : "申込書をプレビュー"}</Button>
+                <Button type="primary" htmlType="button" onClick={handleDownload}>{locale === "zh" ? "下载申请书" : locale === "ko" ? "신청서 다운로드" : "申込書をダウンロード"}</Button>
               </>
             }
           />
@@ -1241,29 +1220,16 @@ export function CaseOverview({
         <div data-case-sticky-occluder aria-hidden="true" className="pointer-events-none fixed inset-x-0 top-0 z-10 h-[10.5rem] bg-[var(--background)] sm:h-[var(--case-anchor-top-offset)] lg:top-16 lg:h-[6.5rem]" />
         {associationPanel}
         <nav data-case-anchor-nav aria-label={locale === "zh" ? "案件章节" : locale === "ko" ? "안건 섹션" : "案件セクション"} className="sticky top-[10.5rem] z-20 rounded-xl border border-slate-200 bg-white px-2 py-2 shadow-sm sm:top-[var(--case-anchor-top-offset)] lg:top-[10.5rem]">
-          <div className="hidden items-center gap-1 sm:flex">
-            {visibleAnchors.map((section) => (
-              <a key={section.id} href={`#${section.id}`} onClick={(event) => { event.preventDefault(); setActiveSection(section.id); scrollToId(section.id); }} onKeyDown={(event) => activateAnchorWithKeyboard(event, section.id)} aria-current={activeSection === section.id ? "location" : undefined} className={`min-w-0 flex-1 truncate rounded-lg px-3 py-2 text-center text-xs font-black transition focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-300 ${activeSection === section.id ? "bg-slate-950 text-white" : "text-slate-600 hover:bg-slate-50 hover:text-slate-950"}`}>
-                {section.label}
-              </a>
-            ))}
-            {overflowAnchors.length > 0 ? (
-              <details className="relative shrink-0">
-                <summary className="cursor-pointer list-none rounded-lg px-3 py-2 text-xs font-black text-slate-600 hover:bg-slate-50">{locale === "zh" ? "更多" : locale === "ko" ? "더보기" : "その他"}</summary>
-                <div className="absolute right-0 top-full mt-1 w-52 rounded-lg border border-slate-200 bg-white p-1 shadow-xl">
-                  {overflowAnchors.map((section) => <a key={section.id} href={`#${section.id}`} onClick={(event) => { event.preventDefault(); setActiveSection(section.id); scrollToId(section.id); }} onKeyDown={(event) => activateAnchorWithKeyboard(event, section.id)} className={`block rounded-md px-3 py-2 text-left text-xs font-bold ${activeSection === section.id ? "bg-slate-100 text-slate-950" : "text-slate-600 hover:bg-slate-50"}`}>{section.label}</a>)}
-                </div>
-              </details>
-            ) : null}
+          <div className="hidden sm:block">
+            <Tabs activeKey={activeSection} items={sections.map(section => ({key: section.id, label: section.label}))}
+              onChange={(id) => { setActiveSection(id); scrollToId(id); }} tabBarStyle={{marginBottom: 0}} />
           </div>
-          <label className="flex items-center gap-2 sm:hidden">
+          <div className="flex items-center gap-2 sm:hidden">
             <span className="sr-only">{locale === "zh" ? "当前章节" : locale === "ko" ? "현재 섹션" : "現在のセクション"}</span>
-            <select value={activeSection} onChange={(event) => { setActiveSection(event.target.value); scrollToId(event.target.value); }} className="w-full rounded-lg border border-slate-200 bg-white px-3 py-2 text-xs font-black text-slate-900 focus:border-slate-950 focus:ring-2 focus:ring-blue-100">
-              {sections.map((section) => <option key={section.id} value={section.id}>{section.label}</option>)}
-            </select>
-          </label>
+            <AntFormSelect name="caseSection" value={activeSection} onValueChange={(nextSection) => { setActiveSection(nextSection); scrollToId(nextSection); }} options={sections.map((section) => ({ value: section.id, label: section.label }))} aria-label={locale === "zh" ? "当前章节" : locale === "ko" ? "현재 섹션" : "現在のセクション"} className="w-full" />
+          </div>
         </nav>
-        <main className={`${layoutStyles.overviewReadable} space-y-3`} data-case-overview-density="dense">
+        <main className={`${quickStyles.overviewContent} space-y-3`} data-case-overview-density="auto">
           {sections.map((section) => {
             const sectionCollapsed = Boolean(section.collapsible && collapsedSectionIds.has(section.id));
             return (
@@ -1272,16 +1238,17 @@ export function CaseOverview({
                   <div className="flex items-center justify-between gap-3">
                     <div className="flex min-w-0 items-center gap-1">
                       {section.collapsible ? (
-                        <button
-                          type="button"
+                        <Button
+                          type="text"
+                          htmlType="button"
                           aria-expanded={!sectionCollapsed}
                           aria-controls={`${section.id}-content`}
                           onClick={() => toggleSectionCollapsed(section)}
-                          className="shrink-0 rounded-md p-1 text-slate-500 hover:bg-slate-50 hover:text-slate-950 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-300"
+                          className="shrink-0"
                         >
                           <span className={`material-symbols-outlined text-[20px] transition-transform ${sectionCollapsed ? "" : "rotate-90"}`} aria-hidden="true">chevron_right</span>
                           <span className="sr-only">{sectionCollapsed ? (locale === "zh" ? "展开" : locale === "ko" ? "펼치기" : "展開") : (locale === "zh" ? "收起" : locale === "ko" ? "접기" : "閉じる")}</span>
-                        </button>
+                        </Button>
                       ) : null}
                       <h2 className="min-w-0 text-base font-black text-slate-950 sm:text-lg">{section.label}</h2>
                     </div>
@@ -1303,16 +1270,17 @@ export function CaseOverview({
                         <div className="flex items-center justify-between gap-3">
                           <div className="flex min-w-0 flex-1 items-center gap-1">
                             {child.collapsible ? (
-                              <button
-                                type="button"
+                              <Button
+                                type="text"
+                                htmlType="button"
                                 aria-expanded={!childCollapsed}
                                 aria-controls={`${section.id}-${child.id}-content`}
                                 onClick={() => toggleChildCollapsed(child)}
-                                className="shrink-0 rounded-md p-1 text-slate-500 hover:bg-slate-50 hover:text-slate-950 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-300"
+                                className="shrink-0"
                               >
                                 <span className={`material-symbols-outlined text-[18px] transition-transform ${childCollapsed ? "" : "rotate-90"}`} aria-hidden="true">chevron_right</span>
                                 <span className="sr-only">{childCollapsed ? (locale === "zh" ? "展开" : locale === "ko" ? "펼치기" : "展開") : (locale === "zh" ? "收起" : locale === "ko" ? "접기" : "閉じる")}</span>
-                              </button>
+                              </Button>
                             ) : null}
                             <h3 className="min-w-0 flex-1 text-xs font-black leading-5 text-slate-700 sm:text-sm">{child.label}</h3>
                           </div>
@@ -1326,7 +1294,7 @@ export function CaseOverview({
                                 {applicantPersonInfo}
                               </fieldset>
                             ) : null}
-                            {!readOnly && child.fields[0] ? <button type="button" onClick={(event) => openEditor(child.fields[0], event.currentTarget)} className="shrink-0 whitespace-nowrap rounded-md px-2 py-1 text-xs font-bold text-slate-600 hover:bg-slate-50 hover:text-slate-950">{locale === "zh" ? "编辑本组" : locale === "ko" ? "그룹 편집" : "このグループを編集"}</button> : null}
+                            {!readOnly && child.fields[0] ? <Button type="text" htmlType="button" onClick={(event) => openEditor(child.fields[0], event.currentTarget)}>{locale === "zh" ? "编辑本组" : locale === "ko" ? "그룹 편집" : "このグループを編集"}</Button> : null}
                           </div>
                         </div>
                         <div id={`${section.id}-${child.id}-content`} hidden={childCollapsed}>
@@ -1354,7 +1322,7 @@ export function CaseOverview({
                                         <ResponsiveFormField
                                           id={fieldAnchor(field.fieldKey)}
                                           style={{ scrollMarginTop: "var(--case-object-scroll-margin, 11rem)" }}
-                                          className={`scroll-mt-[11rem] bg-white ${selectionClass} ${columnClass}`}
+                                          className={`${quickStyles.overviewField} scroll-mt-[11rem] bg-white ${selectionClass} ${columnClass}`}
                                           wide={isWideResponsiveField(field)}
                                           selected={editingField?.fieldKey === field.fieldKey}
                                         >
@@ -1380,7 +1348,7 @@ export function CaseOverview({
                         ) : (
                           <div className="mt-2 grid gap-px overflow-hidden rounded-lg border border-slate-100 bg-slate-100 sm:grid-cols-2">
                             {child.fields.map((field) => (
-                              <article key={field.fieldKey} id={fieldAnchor(field.fieldKey)} style={{ scrollMarginTop: "var(--case-object-scroll-margin, 11rem)" }} className={`min-w-0 scroll-mt-[11rem] bg-white px-3 py-2 sm:px-3 ${isWideResponsiveField(field) ? "sm:col-span-2" : ""}`}>
+                              <article key={field.fieldKey} id={fieldAnchor(field.fieldKey)} style={{ scrollMarginTop: "var(--case-object-scroll-margin, 11rem)" }} className={`${quickStyles.overviewField} min-w-0 scroll-mt-[11rem] bg-white px-3 py-2 sm:px-3 ${isWideResponsiveField(field) ? "sm:col-span-2" : ""}`}>
                                 {renderField(field)}
                               </article>
                             ))}
@@ -1417,9 +1385,9 @@ export function CaseOverview({
               <h2 id="case-unsaved-view-title" className="text-lg font-black text-slate-950">{locale === "zh" ? "有未保存的修改" : locale === "ko" ? "저장하지 않은 변경 사항" : "未保存の変更があります"}</h2>
               <p className="mt-2 text-sm font-semibold leading-6 text-slate-700">{pendingView ? (locale === "zh" ? "切换视图前，请选择保存、放弃或继续编辑。" : locale === "ko" ? "보기를 전환하기 전에 저장, 변경 취소 또는 계속 편집을 선택해 주세요." : "表示を切り替える前に、保存・破棄・編集継続を選択してください。") : (locale === "zh" ? "关闭编辑前，请选择保存、放弃或继续编辑。" : locale === "ko" ? "편집을 닫기 전에 저장, 변경 취소 또는 계속 편집을 선택해 주세요." : "編集を閉じる前に、保存・破棄・編集継続を選択してください。")}</p>
               <div className="mt-4 flex flex-wrap justify-end gap-2">
-                <button type="button" onClick={() => { setPendingView(null); setPendingClose(false); }} className="rounded-lg border border-slate-200 px-3 py-2 text-xs font-black text-slate-700 hover:bg-slate-50">{locale === "zh" ? "继续编辑" : locale === "ko" ? "계속 편집" : "編集を続ける"}</button>
-                <button type="button" onClick={() => { const target = pendingView; setPendingView(null); setPendingClose(false); closeEditor(); if (target) pushView(target); }} className="rounded-lg border border-rose-200 px-3 py-2 text-xs font-black text-rose-700 hover:bg-rose-50">{pendingView ? (locale === "zh" ? "放弃并切换" : locale === "ko" ? "취소하고 전환" : "破棄して切替") : (locale === "zh" ? "放弃修改" : locale === "ko" ? "변경 취소" : "変更を破棄")}</button>
-                <button type="button" onClick={() => { const target = pendingView; setPendingView(null); setPendingClose(false); if (target) { setSaveAndSwitchView(target); return; } const form = document.querySelector<HTMLFormElement>(`form[data-case-workbench-field="${editingFieldKey}"]`); form?.requestSubmit(); }} className="rounded-lg bg-slate-950 px-3 py-2 text-xs font-black text-white hover:bg-slate-800">{pendingView ? (locale === "zh" ? "保存并切换" : locale === "ko" ? "저장 후 전환" : "保存して切替") : (locale === "zh" ? "保存并关闭" : locale === "ko" ? "저장 후 닫기" : "保存して閉じる")}</button>
+                <Button type="default" htmlType="button" onClick={() => { setPendingView(null); setPendingClose(false); }}>{locale === "zh" ? "继续编辑" : locale === "ko" ? "계속 편집" : "編集を続ける"}</Button>
+                <Button type="default" htmlType="button" onClick={() => { const target = pendingView; setPendingView(null); setPendingClose(false); closeEditor(); if (target) pushView(target); }}>{pendingView ? (locale === "zh" ? "放弃并切换" : locale === "ko" ? "취소하고 전환" : "破棄して切替") : (locale === "zh" ? "放弃修改" : locale === "ko" ? "변경 취소" : "変更を破棄")}</Button>
+                <Button type="primary" htmlType="button" onClick={() => { const target = pendingView; setPendingView(null); setPendingClose(false); if (target) { setSaveAndSwitchView(target); return; } const form = document.querySelector<HTMLFormElement>(`form[data-case-workbench-field="${editingFieldKey}"]`); form?.requestSubmit(); }}>{pendingView ? (locale === "zh" ? "保存并切换" : locale === "ko" ? "저장 후 전환" : "保存して切替") : (locale === "zh" ? "保存并关闭" : locale === "ko" ? "저장 후 닫기" : "保存して閉じる")}</Button>
               </div>
             </div>
           </div>
@@ -1431,14 +1399,14 @@ export function CaseOverview({
               <h2 id="case-download-confirm-title" className="text-lg font-black text-slate-950">{locale === "zh" ? "下载申请书" : locale === "ko" ? "신청서 다운로드" : "申込書をダウンロード"}</h2>
               <p className="mt-3 text-sm font-semibold leading-6 text-slate-700">{locale === "zh" ? "请确认当前案件信息将用于生成申请书。案件信息修改后，需要重新确认。" : locale === "ko" ? "현재 안건 정보로 신청서를 생성하는 것을 확인해 주세요. 안건 정보가 수정되면 다시 확인해야 합니다." : "現在の案件情報を申込書の作成に使用することを確認してください。案件情報を変更した場合は、もう一度確認が必要です。"}</p>
               <div className="mt-4 flex justify-end gap-2">
-                <button type="button" onClick={() => setConfirmOpen(false)} className="rounded-lg border border-slate-200 px-3 py-2 text-xs font-black text-slate-700 hover:bg-slate-50">{locale === "zh" ? "返回检查" : locale === "ko" ? "확인으로 돌아가기" : "確認に戻る"}</button>
-                <button type="button" onClick={() => { setConfirmedVersion(dataVersion); setConfirmOpen(false); if (downloadHref) window.location.assign(downloadHref); }} className="rounded-lg bg-slate-950 px-3 py-2 text-xs font-black text-white hover:bg-slate-800">{locale === "zh" ? "确认并下载" : locale === "ko" ? "확인하고 다운로드" : "確認してダウンロード"}</button>
+                <Button type="default" htmlType="button" onClick={() => setConfirmOpen(false)}>{locale === "zh" ? "返回检查" : locale === "ko" ? "확인으로 돌아가기" : "確認に戻る"}</Button>
+                <Button type="primary" htmlType="button" onClick={() => { setConfirmedVersion(dataVersion); setConfirmOpen(false); if (downloadHref) window.location.assign(downloadHref); }}>{locale === "zh" ? "确认并下载" : locale === "ko" ? "확인하고 다운로드" : "確認してダウンロード"}</Button>
               </div>
             </div>
           </div>
         ) : null}
         {outputState}
       </ObjectPageShell>
-    </div>
+    </CaseDensityWorkspace>
   );
 }

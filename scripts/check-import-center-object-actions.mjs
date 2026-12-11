@@ -169,7 +169,7 @@ for (const cardCopy of [
   'title: locale === "zh" ? "案件" : locale === "ko" ? "안건" : "案件"',
   'title: locale === "zh" ? "相关人员" : locale === "ko" ? "관계자" : "関係者"',
   'title: locale === "zh" ? "物件" : locale === "ko" ? "매물" : "物件"',
-  "顧客・売主・保証人など、関係者の資料を作成・読取します。",
+  "顧客・売主・保証人などを登録し、資料を読み取ります。",
   "创建或读取客户、卖方、保证人等相关人员资料。",
   "고객·매도인·보증인 등 관계자 자료를 만들거나 읽습니다.",
 ]) assert(page.includes(cardCopy), `missing concise object card copy: ${cardCopy}`);

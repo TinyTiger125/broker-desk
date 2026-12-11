@@ -18,7 +18,7 @@ const textByLocale = {
     dropHint: "Excelファイルをここに置くか、クリックして選択",
     fileLabel: ".xlsx",
     submit: "資料を読み取る",
-    processing: "資料読取を送信しています…",
+    processing: "資料の読み取りを送信しています…",
     selected: "選択中",
     fileRequired: ".xlsx ファイルを選択してください。",
     fileType: ".xlsx ファイルを選択してください。",

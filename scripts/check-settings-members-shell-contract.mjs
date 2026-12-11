@@ -166,7 +166,7 @@ function syntheticMapPath(source, boundarySelector) {
 
 const expectedStatuses = {
   active: { ja: "所属中", zh: "已加入", ko: "소속 중" },
-  invited: { ja: "所属待ち", zh: "待加入", ko: "소속 대기" },
+  invited: { ja: "参加待ち", zh: "待加入", ko: "소속 대기" },
   suspended: { ja: "利用停止中", zh: "成员关系已暂停", ko: "이용 중지" },
   removed: { ja: "メンバー登録解除済み", zh: "成员关系已解除", ko: "멤버 등록 해제" },
 };
@@ -180,7 +180,7 @@ const expectedInvitationStatuses = {
 };
 const expectedCapabilityLabels = {
   company_owner: { ja: "会社の責任者", zh: "公司负责人", ko: "회사 책임자" },
-  company_form_admin: { ja: "会社フォーム管理者", zh: "公司表格管理员", ko: "회사 양식 관리자" },
+  company_form_admin: { ja: "書式管理者", zh: "公司表格管理员", ko: "회사 양식 관리자" },
   ordinary_member: { ja: "一般メンバー", zh: "普通成员", ko: "일반 멤버" },
 };
 const expectedCapabilityDescriptions = {

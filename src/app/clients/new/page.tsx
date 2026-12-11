@@ -58,10 +58,10 @@ export default async function NewClientPage({ searchParams }: NewClientPageProps
   const text = copy[locale];
   const sampleDefaults: ClientFormDefaults = localSampleEnabled ? { ...defaults, phone: "090-1111-2222" } : defaults;
   return (
-    <div className="mx-auto max-w-5xl space-y-6 pb-12">
+    <div className="mx-auto max-w-screen-xl space-y-4 pb-12">
       <header className="flex flex-wrap items-start justify-between gap-4 border-b border-slate-200 pb-5">
         <div><div className="flex items-center gap-2"><h1 className="text-3xl font-bold tracking-tight text-slate-950">{text.title}</h1><HelpHint id="client-new-help" label={text.title} size="md">{text.desc}</HelpHint></div></div>
-        <div className="flex flex-wrap items-center gap-2">{isDemoAuthEnabled() ? <Link href="/clients/new?sample=person-1205" className="rounded-lg border border-amber-300 bg-amber-50 px-3 py-2 text-sm font-bold text-amber-950 hover:bg-amber-100">本地合成样例</Link> : null}<button type="submit" form="client-new-form" className="rounded-lg bg-slate-950 px-3 py-2 text-sm font-bold text-white hover:bg-slate-800">{text.save}</button></div>
+        <div className="flex flex-wrap items-center gap-2">{isDemoAuthEnabled() ? <Link href="/clients/new?sample=person-1205" className="rounded-lg border border-amber-300 bg-amber-50 px-3 py-2 text-sm font-bold text-amber-950 hover:bg-amber-100">{locale === "ja" ? "ローカル確認用サンプル" : "本地合成样例"}</Link> : null}<button type="submit" form="client-new-form" className="lg:hidden rounded-lg bg-slate-950 px-3 py-2 text-sm font-bold text-white hover:bg-slate-800">{text.save}</button></div>
       </header>
       <ClientForm action={createClientEntryAction} mode="create" defaults={sampleDefaults} locale={locale} returnTo={returnTo} formId="client-new-form" entryUpload entryDraftKey={localSampleEnabled ? "broker-desk:local-sample:person-1205:values" : undefined} localSample={localSampleEnabled ? { storageKey: "broker-desk:local-sample:person-1205", candidates: { nameLatin: "TARO SAMPLE", nameKanji: "合成太郎", currentPostalCode: "100-0001", currentAddress: "東京都千代田区ローカル", partyType: "individual" } } : undefined} />
     </div>

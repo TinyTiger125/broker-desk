@@ -62,7 +62,7 @@ assert.deepEqual(
 );
 assert.equal(
   resolveCasePropertyAddressPresentation({ locale: "ja", ...common }).differenceNotice,
-  "本案件と物件主資料の住所が異なります。申込書には、本案件で確認済みの住所を使用します。",
+  "この案件で使用する所在地は、物件に登録されている所在地と異なります。申込書には、この案件で確認済みの所在地を使用します。",
 );
 assert.equal(resolveCasePropertyAddressPresentation({ locale: "zh", ...common, caseAddress: " 合成测试地址２－２ " }).showDifferenceNotice, false, "normalized equal addresses must not warn");
 assert.equal(resolveCasePropertyAddressPresentation({ locale: "zh", ...common, caseAddress: "" }).showDifferenceNotice, false, "missing case address must not promise an output value");
@@ -108,8 +108,8 @@ assert.match(zhHtml, /本案件与物件资料库的地址不同；申请书使�
 assert.match(zhHtml, /data-case-property-address-difference/);
 
 const jaHtml = render("ja");
-assert.match(jaHtml, /物件主資料の住所/);
-assert.match(jaHtml, /本案件と物件主資料の住所が異なります。申込書には、本案件で確認済みの住所を使用します。/);
+assert.match(jaHtml, /物件に登録されている所在地/);
+assert.match(jaHtml, /この案件で使用する所在地は、物件に登録されている所在地と異なります。申込書には、この案件で確認済みの所在地を使用します。/);
 
 for (const overrides of [
   { caseAddress: common.propertyAddress },

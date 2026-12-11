@@ -1,6 +1,8 @@
 "use client";
 
 import { useId, type ButtonHTMLAttributes, type HTMLAttributes, type InputHTMLAttributes, type ReactNode, type SelectHTMLAttributes } from "react";
+import { Button as AntButton, Input as AntInput, Alert, Tag } from "antd";
+import { Button as DesktopAntButton } from "antd";
 import styles from "./ui-foundation.module.css";
 
 type Tone = "primary" | "secondary" | "quiet" | "warning" | "danger";
@@ -14,29 +16,20 @@ export type ButtonProps = ButtonHTMLAttributes<HTMLButtonElement> & {
   tone?: Tone;
   controlSize?: ControlSize;
   loading?: boolean;
+  tableLink?: boolean;
 };
 
-export function Button({
-  tone = "primary",
-  controlSize = "regular",
-  loading = false,
-  disabled,
-  className,
-  children,
-  ...props
-}: ButtonProps) {
-  return (
-    <button
-      {...props}
-      type={props.type ?? "button"}
-      className={cx(styles.button, styles[`buttonTone${tone[0].toUpperCase()}${tone.slice(1)}`], styles[`controlSize${controlSize[0].toUpperCase()}${controlSize.slice(1)}`], className)}
-      disabled={disabled || loading}
-      aria-busy={loading || undefined}
-    >
-      {loading ? <span className={styles.spinner} aria-hidden="true" /> : null}
-      <span className={styles.buttonLabel}>{children}</span>
-    </button>
-  );
+// Keep existing form and permission contracts while delegating visual states to Ant.
+const antSize = { compact: "small", regular: "middle", touch: "large" } as const;
+function actionAppearance(tone: Tone) {
+  return {
+    color: ({primary:"primary", secondary:"default", quiet:"default", warning:"orange", danger:"danger"} as const)[tone],
+    variant: tone === "primary" ? "solid" as const : "outlined" as const,
+  };
+}
+export function Button({tone = "primary", controlSize = "regular", loading = false, disabled, type, children, tableLink, ...props}: ButtonProps) {
+  if (tableLink) return <DesktopAntButton {...props} color="primary" variant="link" type="link" htmlType={type ?? "button"} loading={loading} disabled={disabled || loading} aria-busy={loading || undefined}>{children}</DesktopAntButton>;
+  return <AntButton {...props} {...actionAppearance(tone)} htmlType={type ?? "button"} size={antSize[controlSize]} loading={loading} disabled={disabled || loading} aria-busy={loading || undefined}>{children}</AntButton>;
 }
 
 export type IconButtonProps = Omit<ButtonHTMLAttributes<HTMLButtonElement>, "children" | "aria-label"> & {
@@ -47,24 +40,12 @@ export type IconButtonProps = Omit<ButtonHTMLAttributes<HTMLButtonElement>, "chi
   loading?: boolean;
 };
 
-export function IconButton({ label, tone = "quiet", controlSize = "touch", loading = false, disabled, className, children, ...props }: IconButtonProps) {
-  return (
-    <button
-      {...props}
-      type={props.type ?? "button"}
-      aria-label={label}
-      title={label}
-      disabled={disabled || loading}
-      aria-busy={loading || undefined}
-      className={cx(styles.iconButton, styles[`buttonTone${tone[0].toUpperCase()}${tone.slice(1)}`], styles[`controlSize${controlSize[0].toUpperCase()}${controlSize.slice(1)}`], className)}
-    >
-      {loading ? <span className={styles.spinner} aria-hidden="true" /> : children}
-    </button>
-  );
+export function IconButton({ label, tone = "quiet", controlSize = "touch", loading = false, disabled, children, type, ...props }: IconButtonProps) {
+  return <AntButton {...props} {...actionAppearance(tone)} htmlType={type ?? "button"} size={antSize[controlSize]} aria-label={label} title={label} loading={loading} disabled={disabled || loading} aria-busy={loading || undefined} icon={children} />;
 }
 
 export function StatusBadge({ tone = "neutral", children }: { tone?: "neutral" | "info" | "success" | "warning" | "danger"; children: ReactNode }) {
-  return <span className={cx(styles.statusBadge, styles[`statusTone${tone[0].toUpperCase()}${tone.slice(1)}`])}>{children}</span>;
+  return <Tag color={({neutral:"default", info:"blue", success:"success", warning:"warning", danger:"error"} as const)[tone]}>{children}</Tag>;
 }
 
 export function FieldLabel({ htmlFor, required = false, children }: { htmlFor?: string; required?: boolean; children: ReactNode }) {
@@ -135,15 +116,8 @@ export function Surface({ as = "div", tone = "default", className, children, ...
 }
 
 export function MessageStrip({ tone = "info", title, children }: { tone?: "info" | "success" | "warning" | "danger"; title?: ReactNode; children: ReactNode }) {
-  return (
-    <div className={cx(styles.messageStrip, styles[`messageTone${tone[0].toUpperCase()}${tone.slice(1)}`])} role={tone === "danger" ? "alert" : "status"}>
-      <span className={styles.messageMarker} aria-hidden="true" />
-      <div className={styles.messageContent}>
-        {title ? <p className={styles.messageTitle}>{title}</p> : null}
-        <div className={styles.messageBody}>{children}</div>
-      </div>
-    </div>
-  );
+  return <Alert showIcon type={tone === "danger" ? "error" : tone} role={tone === "danger" ? "alert" : "status"}
+    title={title ?? children} description={title ? children : undefined} />;
 }
 
 type FieldMeta = {
@@ -178,12 +152,12 @@ function FieldMessages({ hint, error, warning, hintId, errorId, warningId }: Pic
 
 export type TextInputProps = Omit<InputHTMLAttributes<HTMLInputElement>, "id" | "className"> & FieldMeta & { className?: string };
 
-export function TextInput({ label, hint, error, warning, id, required, controlSize, className, ...props }: TextInputProps) {
+export function TextInput({ label, hint, error, warning, id, required, controlSize, className, size: nativeSize, ...props }: TextInputProps) {
   const meta = useFieldMeta({ id, label, hint, error, warning, required });
   return (
     <div className={cx(styles.formField, className)}>
       <FieldLabel htmlFor={meta.inputId} required={required}>{label}</FieldLabel>
-      <input {...props} id={meta.inputId} required={required} className={cx(styles.input, controlSize ? styles[`controlSize${controlSize[0].toUpperCase()}${controlSize.slice(1)}`] : undefined, error ? styles.inputError : warning ? styles.inputWarning : undefined)} aria-invalid={Boolean(error) || undefined} aria-describedby={meta.describedBy} />
+      <AntInput {...props} prefix={undefined} id={meta.inputId} required={required} htmlSize={nativeSize} size={antSize[controlSize ?? "regular"]} status={error ? "error" : warning ? "warning" : undefined} aria-invalid={Boolean(error) || undefined} aria-describedby={meta.describedBy} />
       <FieldMessages hint={hint} error={error} warning={warning} hintId={meta.hintId} errorId={meta.errorId} warningId={meta.warningId} />
     </div>
   );

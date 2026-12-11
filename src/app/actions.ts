@@ -124,6 +124,7 @@ import {
   ProductionReadinessError,
 } from "@/lib/production-readiness";
 import { type ComplianceAlertType } from "@/lib/compliance-alerts";
+import { readSubmittedPropertyReview, type PropertyReviewState } from "@/lib/property-review-state";
 import { normalizePropertyBusinessFields, PROPERTY_BUSINESS_FIELDS } from "@/lib/property-business-field-catalog";
 import { isCaseWorkflowType } from "@/lib/options";
 import { normalizeImportCenterObjectReturnTo } from "@/lib/import-center-return";
@@ -619,6 +620,10 @@ function parsePropertyForm(formData: FormData, locale: Locale) {
   const values = propertyFormValues(formData);
   const businessFields = propertyBusinessFields(formData, values);
   const fieldErrors: PropertyFormActionState["fieldErrors"] = {};
+  let reviewState: PropertyReviewState | undefined;
+  try { reviewState = readSubmittedPropertyReview(formData); } catch {
+    fieldErrors.name = tr(locale, { zh: "道路明细或核对状态无效，未保存。", ja: "接道明細または確認状態が無効です。保存していません。", ko: "도로 내역 또는 확인 상태가 잘못되어 저장하지 않았습니다." });
+  }
   const name = values.name.trim();
   if (!name) fieldErrors.name = propertyValidationMessage(locale, "name");
   if (values.postalCode.trim() && !isValidJapanesePostalCode(values.postalCode.trim())) {
@@ -666,6 +671,7 @@ function parsePropertyForm(formData: FormData, locale: Locale) {
       repairFee,
       notes: values.notes.trim() || undefined,
       businessFields,
+      ...(reviewState ? { reviewState } : {}),
     },
     businessFields,
   };
@@ -2635,7 +2641,7 @@ async function updatePropertyProfile(
       fieldErrors: {},
       values: parsed.values,
       businessFields: parsed.businessFields,
-      updatedRecord: { id: updated.id, name: updated.name, values: { ...parsed.values, businessFields: parsed.businessFields } as PropertyFormValues, businessFields: parsed.businessFields },
+      updatedRecord: { id: updated.id, name: updated.name, values: { ...parsed.values, reviewState: updated.reviewState, businessFields: parsed.businessFields } as PropertyFormValues, businessFields: parsed.businessFields },
     } satisfies PropertyFormActionState;
   }
   redirect(withFlash(`/properties/${propertyId}/edit?returnTo=${encodeURIComponent(returnTo)}`, "property_updated"));

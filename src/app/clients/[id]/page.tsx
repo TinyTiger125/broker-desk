@@ -1,3 +1,4 @@
+import { SubmitControl, EntryInput, EntryArea } from "@/components/entry-controls";
 import Link from "next/link";
 import { notFound } from "next/navigation";
 import { addFollowUp, changeTaskStatusAction, rescheduleTaskAction, updateClientStage } from "@/app/actions";
@@ -41,7 +42,7 @@ const texts = {
     basic: "顧客基本情報",
     legal: "法定対応ステータス",
     timeline: "フォロー履歴",
-    timelineSub: "チャット感覚ですぐ追加",
+    timelineSub: "対応内容を記録します。",
     followContentPlaceholder: "本日の会話内容・顧客反応を入力",
     nextActionPlaceholder: "次回のアクション",
     addFollow: "フォローを記録",
@@ -51,11 +52,11 @@ const texts = {
     quotes: "提案履歴",
     noQuotes: "見積履歴はありません。",
     detail: "詳細",
-    workflow: "ワークフローエンジン",
+    workflow: "案件の進行状況",
     workflowCurrent: "現在",
     nextTarget: "次の到達目標",
     doneClosed: "完了 / クローズ",
-    summary: "顧客サマリー",
+    summary: "顧客概要",
     updateStage: "ステージを更新",
     manualReason: "顧客詳細画面でステージを手動更新",
     stageGuard: "※ 遷移条件を満たすステージのみ選択可能です。",
@@ -288,7 +289,7 @@ export default async function ClientDetailPage({ params, searchParams }: ClientD
     notFound();
   }
   const client = visible.detail;
-  const phoneDisplay = client.phone || (locale === "zh" ? "电话待补全" : locale === "ko" ? "전화번호 입력 필요" : "電話番号未入力・要補完");
+  const phoneDisplay = client.phone || (locale === "zh" ? "电话待补全" : locale === "ko" ? "전화번호 입력 필요" : "電話番号未入力");
   const attachments = await listObjectArchiveAttachments({ tenantId: session.tenant.id, userId: session.user.id, targetType: "party", targetId: client.id });
   const capabilityCanWrite = session.membership.status === "active"
     && capabilityHasTenantPermission(getTenantCapability(session.membership), "record.update");
@@ -454,19 +455,19 @@ export default async function ClientDetailPage({ params, searchParams }: ClientD
                       </option>
                     ))}
                   </select>
-                  <input name="nextFollowUpAt" type="date" className="rounded-lg border border-slate-300 px-3 py-2 text-sm" />
+                  <EntryInput name="nextFollowUpAt" type="date" className="rounded-lg border border-slate-300 px-3 py-2 text-sm" />
                 </div>
-                <textarea
+                <EntryArea
                   name="content"
                   rows={3}
                   required
                   placeholder={text.followContentPlaceholder}
                   className="w-full rounded-lg border border-slate-300 px-3 py-2 text-sm"
                 />
-                <input name="nextAction" placeholder={text.nextActionPlaceholder} className="w-full rounded-lg border border-slate-300 px-3 py-2 text-sm" />
-                <button type="submit" className="rounded-lg bg-blue-600 px-3 py-2 text-sm font-medium text-white hover:bg-blue-700">
+                <EntryInput name="nextAction" placeholder={text.nextActionPlaceholder} className="w-full rounded-lg border border-slate-300 px-3 py-2 text-sm" />
+                <SubmitControl type="submit" className="rounded-lg bg-blue-600 px-3 py-2 text-sm font-medium text-white hover:bg-blue-700">
                   {text.addFollow}
-                </button>
+                </SubmitControl>
               </form>
 
               <ul className="space-y-3">
@@ -551,9 +552,9 @@ export default async function ClientDetailPage({ params, searchParams }: ClientD
                   ))}
               </select>
               <p className="text-xs text-slate-500">{text.stageGuard}</p>
-              <button type="submit" className="ui-button-stable w-full rounded-lg bg-slate-900 px-3 py-2 text-sm text-white hover:bg-slate-700">
+              <SubmitControl type="submit" className="ui-button-stable w-full rounded-lg bg-slate-900 px-3 py-2 text-sm text-white hover:bg-slate-700">
                 {text.stageUpdate}
-              </button>
+              </SubmitControl>
             </form>
           </SectionCard>
 
@@ -579,13 +580,13 @@ export default async function ClientDetailPage({ params, searchParams }: ClientD
                         <input type="hidden" name="status" value="done" />
                         <input type="hidden" name="previousStatus" value={task.status} />
                         <input type="hidden" name="returnTo" value={`/clients/${client.id}`} />
-                        <button
+                        <SubmitControl
                           type="submit"
                           disabled={task.status === "done"}
                           className="ui-button-stable rounded-md border border-emerald-300 px-2 py-1 text-xs text-emerald-700 disabled:cursor-not-allowed disabled:opacity-50"
                         >
                           {text.complete}
-                        </button>
+                        </SubmitControl>
                       </form>
                       <form action={changeTaskStatusAction}>
                         <input type="hidden" name="taskId" value={task.id} />
@@ -593,22 +594,22 @@ export default async function ClientDetailPage({ params, searchParams }: ClientD
                         <input type="hidden" name="status" value="canceled" />
                         <input type="hidden" name="previousStatus" value={task.status} />
                         <input type="hidden" name="returnTo" value={`/clients/${client.id}`} />
-                        <button
+                        <SubmitControl
                           type="submit"
                           disabled={task.status === "canceled"}
                           className="ui-button-stable rounded-md border border-slate-300 px-2 py-1 text-xs text-slate-700 disabled:cursor-not-allowed disabled:opacity-50"
                         >
                           {text.cancel}
-                        </button>
+                        </SubmitControl>
                       </form>
                       <form action={rescheduleTaskAction} className="flex items-center gap-1">
                         <input type="hidden" name="taskId" value={task.id} />
                         <input type="hidden" name="clientId" value={client.id} />
                         <input type="hidden" name="returnTo" value={`/clients/${client.id}`} />
-                        <input type="date" name="dueAt" required className="rounded-md border border-slate-300 px-2 py-1 text-xs" />
-                        <button type="submit" className="ui-button-stable rounded-md border border-blue-300 px-2 py-1 text-xs text-blue-700">
+                        <EntryInput type="date" name="dueAt" required className="rounded-md border border-slate-300 px-2 py-1 text-xs" />
+                        <SubmitControl type="submit" className="ui-button-stable rounded-md border border-blue-300 px-2 py-1 text-xs text-blue-700">
                           {text.postpone}
-                        </button>
+                        </SubmitControl>
                       </form>
                     </div>
                   </li>

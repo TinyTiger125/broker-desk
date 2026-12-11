@@ -74,7 +74,7 @@ const COPY: Record<Locale, {
   ja: {
     errors: {
       case_not_found: "案件が見つからないか、現在のアカウントではアクセスできません。",
-      mask_match_not_exact: "現在の帳票バージョンは利用できません。会社の帳票ライブラリに戻って、もう一度開いてください。",
+      mask_match_not_exact: "現在の帳票バージョンは利用できません。会社の書式一覧に戻って、もう一度開いてください。",
       application_draft_context_required: "公開済みの会社帳票を先に選択してください。",
       application_draft_save_context_required: "保存する前に公開済みの会社帳票を選択してください。",
       permission_denied: "現在のアカウントにはこの操作の権限がありません。",
@@ -94,12 +94,12 @@ const COPY: Record<Locale, {
     caseFactsDescription: "以下は現在の案件から読み込んだ、案件に登録済みの情報です。このページで今回の保証申請を入力しても、案件資料は変更されません。",
     caseFactsEmpty: "表示できる案件資料はありません。",
     noPublishedVersions: "利用できる公開済み帳票がありません。",
-    contactTemplateAdmin: "会社の帳票管理者に確認してください。",
+    contactTemplateAdmin: "会社の書式管理者に確認してください。",
     selectFormTitle: "公開済み帳票を選択",
     formLabel: "帳票",
     chooseForm: "選択してください",
     durableDataBoundary: "氏名・住所・勤務先・物件などは案件に登録済みの情報です。保証会社、申請日、今回の申告・選択はこの申請記録に保存され、案件の事実情報は変更しません。",
-    templateUnavailable: "選択した帳票は利用できません。別の公開済み帳票を選択するか、会社の帳票管理者に確認してください。",
+    templateUnavailable: "選択した帳票は利用できません。別の公開済み帳票を選択するか、会社の書式管理者に確認してください。",
     guaranteeCompany: "保証会社",
     applicationDate: "申請日",
     planType: "今回の保証プラン",

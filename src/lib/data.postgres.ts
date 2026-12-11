@@ -138,6 +138,7 @@ import {
   type VisibilityScope,
 } from "@/lib/visibility-foundation";
 import { assertNoForbiddenRecordInput } from "@/lib/record-input-guard";
+import { parsePropertyReviewState, type PropertyReviewState } from "@/lib/property-review-state";
 import { normalizePropertyBusinessFields } from "@/lib/property-business-field-catalog";
 import {
   resolveRecordVisibility,
@@ -251,6 +252,7 @@ const REQUIRED_PRODUCTION_MIGRATIONS = [
   "20261117_001_entry_preview_review_cleanup_guards.sql",
   "20261117_002_entry_upload_staging_cleanup_acl.sql",
   "20261204_001_property_business_fields.sql",
+  "20261211_001_property_review_state.sql",
 ] as const;
 
 const OPEN_STAGES: ClientStage[] = ["lead", "contacted", "quoted", "viewing", "negotiating"];
@@ -825,6 +827,7 @@ function mapProperty(row: Record<string, unknown>): Property {
     repairFee: row.repair_fee != null ? Number(row.repair_fee) : undefined,
     notes: row.notes ? String(row.notes) : undefined,
     businessFields: normalizePropertyBusinessFields(row.business_fields),
+    reviewState: row.review_state == null ? undefined : parsePropertyReviewState(row.review_state),
     createdByUserId: row.created_by_user_id ? String(row.created_by_user_id) : undefined,
     currentOwnerUserId: row.current_owner_user_id ? String(row.current_owner_user_id) : undefined,
     visibilityScope: normalizeVisibilityScope(row.visibility_scope),
@@ -6828,6 +6831,7 @@ export async function addProperty(input: {
   repairFee?: number;
   notes?: string;
   businessFields?: Record<string, string>;
+  reviewState?: PropertyReviewState;
   entryRequest?: { requestKey: string; claimToken: string };
 }) {
   await ensureSchema();
@@ -6849,9 +6853,9 @@ export async function addProperty(input: {
     }
     const result = await client.query(
     `INSERT INTO properties (
-      id, tenant_id, name, area, address, furigana, room_number, postal_code, usage, listing_price, listing_rent, listing_common_fee, size_sqm, management_fee, repair_fee, notes, business_fields,
+      id, tenant_id, name, area, address, furigana, room_number, postal_code, usage, listing_price, listing_rent, listing_common_fee, size_sqm, management_fee, repair_fee, notes, business_fields, review_state,
       created_by_user_id, current_owner_user_id, visibility_scope, owner_resolution_status
-    ) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17::jsonb,$18,$19,$20,$21)
+    ) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17::jsonb,$18::jsonb,$19,$20,$21,$22)
     RETURNING *`,
     [
       input.id?.trim() || genId("prop"),
@@ -6871,6 +6875,7 @@ export async function addProperty(input: {
       input.repairFee ?? null,
       input.notes ?? null,
       JSON.stringify(normalizePropertyBusinessFields(input.businessFields)),
+      input.reviewState ? JSON.stringify(input.reviewState) : null,
       input.createdByUserId?.trim() || null,
       ownerUserId,
       visibilityScope,
@@ -6910,6 +6915,7 @@ export async function updateProperty(
     repairFee?: number;
     notes?: string;
     businessFields?: Record<string, string>;
+    reviewState?: PropertyReviewState;
   },
 ) {
   assertNoForbiddenRecordInput(input, { allowTenantId: true });
@@ -6944,7 +6950,8 @@ export async function updateProperty(
             management_fee = $14,
             repair_fee = $15,
             notes = $16,
-            business_fields = $17::jsonb
+            business_fields = $17::jsonb,
+            review_state = COALESCE($18::jsonb, review_state)
       WHERE id = $1 AND tenant_id = $2
       RETURNING *`,
     [
@@ -6965,6 +6972,7 @@ export async function updateProperty(
       input.repairFee ?? null,
       input.notes ?? null,
       JSON.stringify(profileValues.businessFields),
+      input.reviewState ? JSON.stringify(input.reviewState) : null,
     ],
   );
   return result.rows[0] ? mapProperty(result.rows[0]) : null;

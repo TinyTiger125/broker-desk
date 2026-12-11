@@ -122,10 +122,10 @@ function formatPreviewFieldValue(field: FriendsOverlayField, value: string) {
   return formatFriendsOverlayValue(field, value);
 }
 
-function fitStatusLabel(status: FriendsOverlayTextFitStatus) {
+function fitStatusLabel(status: FriendsOverlayTextFitStatus, locale: Locale) {
   if (status === "overflows") return "長すぎ";
   if (status === "segment_overflows") return "桁数超過";
-  if (status === "wrapped") return "自動折行";
+  if (status === "wrapped") return locale === "ja" ? "自動改行" : "自動折行";
   if (status === "shrinks") return "縮小印字";
   return "";
 }
@@ -388,8 +388,8 @@ export async function GuaranteeApplicationPreviewPage({
             </h1>
             <p className="mt-1 text-sm text-slate-600">
               {isTemplateAuthoring
-                ? "公式底版、入力枠、フィールド紐付けはここでだけ管理します。保存内容は次の案件に反映されます。"
-                : "安全項目は自動入力し、残りは申込書上で確認・修正してから印字します。"}
+                ? (locale === "ja" ? "公式原本、入力枠、項目の対応付けはこの画面で管理します。保存内容は次の案件に反映されます。" : "公式底版、入力枠、フィールド紐付けはここでだけ管理します。保存内容は次の案件に反映されます。")
+                : (locale === "ja" ? "自動入力できる項目を反映します。残りは申込書上で確認・修正してから印字してください。" : "安全項目は自動入力し、残りは申込書上で確認・修正してから印字します。")}
             </p>
             {templateNeedsCalibration ? (
               <p className="mt-2 inline-flex rounded-full bg-amber-100 px-3 py-1 text-xs font-bold text-amber-800">
@@ -419,7 +419,7 @@ export async function GuaranteeApplicationPreviewPage({
             ) : selectedCase ? (
               <Link href={caseWorkbenchHref} className="inline-flex items-center gap-2 rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm font-bold text-slate-700 hover:bg-slate-50">
                 <span className="material-symbols-outlined text-[18px]">edit_note</span>
-                案件全体を編集
+                {locale === "ja" ? "案件概要を編集" : "案件全体を編集"}
               </Link>
             ) : null}
             {!isTemplateAuthoring && canDownloadPreview ? (
@@ -600,14 +600,14 @@ export async function GuaranteeApplicationPreviewPage({
               {printBlockingIssues.length > 0 || printAttentionIssues.length > 0 ? (
                 <section className="rounded-xl border border-amber-200 bg-amber-50 p-4">
                   <p className="text-sm font-black text-amber-950">印字前に確認する項目</p>
-                  <p className="mt-1 text-xs font-semibold text-amber-800">住所は枠高内で自動折行します。枠に収まらない住所や分格の桁数超過は、左の申込書上で修正してください。</p>
+                  <p className="mt-1 text-xs font-semibold text-amber-800">{locale === "ja" ? "住所は枠の高さに合わせて自動改行します。枠に収まらない住所やマス目の桁数超過は、左の申込書上で修正してください。" : "住所は枠高内で自動折行します。枠に収まらない住所や分格の桁数超過は、左の申込書上で修正してください。"}</p>
                   <div className="mt-3 grid gap-2">
                     {[...printBlockingIssues, ...printAttentionIssues].map((field) => {
                       const fit = printFitByFieldKey.get(field.fieldKey);
                       return (
                         <a key={`fit-${field.fieldKey}`} href={`#${previewFieldId(field.fieldKey)}`} className="flex items-center justify-between gap-2 rounded-lg border border-amber-200 bg-white px-3 py-2 text-xs font-bold text-amber-900 hover:bg-amber-50">
                           <span>{field.label}</span>
-                          <span className="rounded-full bg-amber-100 px-2 py-0.5 text-[10px]">{fitStatusLabel(fit?.status ?? "fits")}</span>
+                          <span className="rounded-full bg-amber-100 px-2 py-0.5 text-[10px]">{fitStatusLabel(fit?.status ?? "fits", locale)}</span>
                         </a>
                       );
                     })}
@@ -652,12 +652,12 @@ export async function GuaranteeApplicationPreviewPage({
                           ) : null}
                           {hasFitWarning ? (
                             <span className={`mt-0.5 block truncate font-semibold ${hasBlockingFitIssue ? "text-rose-700" : "text-amber-700"}`}>
-                              {fitStatusLabel(fitStatus)}
+                              {fitStatusLabel(fitStatus, locale)}
                             </span>
                           ) : null}
                         </span>
                         <span className={`shrink-0 rounded-full px-2 py-0.5 text-[10px] font-bold ${hasBlockingFitIssue ? "bg-rose-100 text-rose-800" : manualPlacementRequired || candidateNeedsConfirmation || fitStatus === "shrinks" || fitStatus === "wrapped" ? "bg-amber-100 text-amber-800" : fieldCompletionMode === "certified_auto" && value ? "bg-emerald-100 text-emerald-800" : required ? statusClass(status) : value ? "bg-slate-200 text-slate-700" : "bg-slate-200 text-slate-600"}`}>
-                          {hasBlockingFitIssue ? fitStatusLabel(fitStatus) : manualPlacementRequired ? "要配置" : candidateNeedsConfirmation ? "要保存" : fitStatus === "shrinks" ? "縮小" : fitStatus === "wrapped" ? "自動折行" : fieldCompletionMode === "certified_auto" && value ? "自動" : required ? statusLabel(status) : value ? "候補" : "任意"}
+                          {hasBlockingFitIssue ? fitStatusLabel(fitStatus, locale) : manualPlacementRequired ? "要配置" : candidateNeedsConfirmation ? "要保存" : fitStatus === "shrinks" ? "縮小" : fitStatus === "wrapped" ? (locale === "ja" ? "自動改行" : "自動折行") : fieldCompletionMode === "certified_auto" && value ? "自動" : required ? statusLabel(status) : value ? "候補" : "任意"}
                         </span>
                       </a>
                     );

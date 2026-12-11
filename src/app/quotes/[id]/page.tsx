@@ -1,3 +1,7 @@
+import { Fragment } from "react";
+import { NativeFormSelect } from "@/components/native-form-select";
+import { SubmitControl } from "@/components/entry-controls";
+import { RecordTable } from "@/components/record-table";
 import Link from "next/link";
 import { notFound } from "next/navigation";
 import { changeQuotationStatus, duplicateQuotationAction } from "@/app/actions";
@@ -218,9 +222,9 @@ export default async function QuoteDetailPage({ params, searchParams }: QuoteDet
           <CopyTextButton text={quote.summaryText} locale={locale} className="rounded-lg border border-slate-300 px-3 py-2 text-sm text-slate-700 hover:bg-slate-100" />
           {canWrite ? <form action={duplicateQuotationAction}>
             <input type="hidden" name="quoteId" value={quote.id} />
-            <button type="submit" className="rounded-lg bg-slate-900 px-3 py-2 text-sm font-medium text-white hover:bg-slate-700">
+            <SubmitControl type="submit" className="rounded-lg bg-slate-900 px-3 py-2 text-sm font-medium text-white hover:bg-slate-700">
               {text.duplicate}
-            </button>
+            </SubmitControl>
           </form> : null}
         </div>
       </header>
@@ -284,16 +288,10 @@ export default async function QuoteDetailPage({ params, searchParams }: QuoteDet
             <h2 className="text-lg font-semibold text-slate-900">{text.updateStatus}</h2>
             {canWrite ? <form action={changeQuotationStatus} className="mt-3 flex gap-2">
               <input type="hidden" name="quoteId" value={quote.id} />
-              <select name="status" defaultValue={quote.status} className="w-full rounded-lg border border-slate-300 px-3 py-2 text-sm">
-                {quoteStatusOptions.map((item) => (
-                  <option key={item.value} value={item.value}>
-                    {item.label}
-                  </option>
-                ))}
-              </select>
-              <button type="submit" className="rounded-lg bg-blue-600 px-3 py-2 text-sm font-medium text-white hover:bg-blue-700">
+              <NativeFormSelect name="status" defaultValue={quote.status} aria-label={text.updateStatus} className="w-full" size="middle" options={[...quoteStatusOptions]} />
+              <SubmitControl type="submit" className="rounded-lg bg-blue-600 px-3 py-2 text-sm font-medium text-white hover:bg-blue-700">
                 {text.update}
-              </button>
+              </SubmitControl>
             </form> : <p className="mt-3 text-sm text-slate-600">{text.readOnly}</p>}
           </article>
 
@@ -313,34 +311,7 @@ export default async function QuoteDetailPage({ params, searchParams }: QuoteDet
             <p className="mt-3 text-sm text-slate-500">{text.compareEmpty}</p>
           ) : (
             <div className="mt-3 overflow-x-auto">
-              <table className="min-w-full text-sm">
-                <thead>
-                  <tr className="border-b border-slate-200 text-left text-slate-500">
-                    <th className="px-2 py-2">{text.plan}</th>
-                    <th className="px-2 py-2">{text.totalInitial}</th>
-                    <th className="px-2 py-2">{text.downLoan.split(" /")[0]}</th>
-                    <th className="px-2 py-2">{text.monthlyPayment}</th>
-                    <th className="px-2 py-2">{text.monthlyTotal}</th>
-                    <th className="px-2 py-2">{text.rateYears}</th>
-                    <th className="px-2 py-2">{text.createdAt}</th>
-                  </tr>
-                </thead>
-                <tbody>
-                  {clientQuotes.map((item) => (
-                    <tr key={item.id} className={`border-b border-slate-100 ${item.id === quote.id ? "bg-blue-50/70" : ""}`}>
-                      <td className="px-2 py-2 font-medium text-slate-900">{item.quoteTitle}</td>
-                      <td className="px-2 py-2">{formatCurrency(item.totalInitialCost, locale)}</td>
-                      <td className="px-2 py-2">{formatCurrency(item.downPayment, locale)}</td>
-                      <td className="px-2 py-2">{formatCurrency(item.monthlyPaymentEstimate, locale)}</td>
-                      <td className="px-2 py-2">{formatCurrency(item.monthlyTotalCost, locale)}</td>
-                      <td className="px-2 py-2">
-                        {item.interestRate}% / {item.loanYears} {text.yearSuffix}
-                      </td>
-                      <td className="px-2 py-2 text-slate-500">{formatDate(item.createdAt, locale)}</td>
-                    </tr>
-                  ))}
-                </tbody>
-              </table>
+              <RecordTable headings={[text.plan, text.totalInitial, text.downLoan.split(" /")[0], text.monthlyPayment, text.monthlyTotal, text.rateYears, text.createdAt]} rows={clientQuotes.map((item) => ({key:item.id,cells:[<Fragment key="cell-0">{item.quoteTitle}</Fragment>, <Fragment key="cell-1">{formatCurrency(item.totalInitialCost, locale)}</Fragment>, <Fragment key="cell-2">{formatCurrency(item.downPayment, locale)}</Fragment>, <Fragment key="cell-3">{formatCurrency(item.monthlyPaymentEstimate, locale)}</Fragment>, <Fragment key="cell-4">{formatCurrency(item.monthlyTotalCost, locale)}</Fragment>, <Fragment key="cell-5">{item.interestRate}% / {item.loanYears} {text.yearSuffix}</Fragment>, <Fragment key="cell-6">{formatDate(item.createdAt, locale)}</Fragment>],attrs:{className:item.id===quote.id?"bg-blue-50":undefined}}))} empty={undefined}/>
             </div>
           )}
         </section>

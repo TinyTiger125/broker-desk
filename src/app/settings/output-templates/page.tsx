@@ -1,10 +1,10 @@
-import Link from "next/link";
 import { applyOutputTemplateVersionAction, updateOutputTemplateSettingsAction } from "@/app/actions";
 import { getOutputTemplateSettings, listOutputTemplateVersions } from "@/lib/data";
 import { formatJapanesePhoneForDisplay } from "@/lib/japanese-mobile-phone";
 import { getLocale, type Locale } from "@/lib/locale";
 import { type OutputTemplateSettingsInput } from "@/lib/output-doc";
 import { requireTenantSession } from "@/lib/tenant-session";
+import { Button, Card, Checkbox, Input, Tag } from "antd";
 
 export const dynamic = "force-dynamic";
 
@@ -255,67 +255,65 @@ export default async function OutputTemplateSettingsPage({ searchParams }: Outpu
       </header>
 
       <form action={updateOutputTemplateSettingsAction} className="space-y-5">
-        <section className="rounded-2xl border border-slate-200 bg-white p-5 shadow-sm">
-          <h2 className="text-lg font-semibold text-slate-900">{copy.companyBlockTitle}</h2>
+        <Card variant="borderless" className="bd-antd-surface" title={copy.companyBlockTitle}>
           <p className="mt-1 text-xs text-slate-500">{copy.companyBlockDesc}</p>
           <div className="mt-4 grid gap-3 md:grid-cols-2">
             <label className="space-y-1 text-sm">
               <span className="text-slate-600">{templateFieldLabels.companyName}</span>
-              <input name="companyName" defaultValue={settings.companyName} className="w-full rounded-lg border border-slate-300 px-3 py-2" />
+              <Input size="large" name="companyName" defaultValue={settings.companyName} />
             </label>
             <label className="space-y-1 text-sm">
               <span className="text-slate-600">{templateFieldLabels.department}</span>
-              <input name="department" defaultValue={settings.department} className="w-full rounded-lg border border-slate-300 px-3 py-2" />
+              <Input size="large" name="department" defaultValue={settings.department} />
             </label>
             <label className="space-y-1 text-sm">
               <span className="text-slate-600">{templateFieldLabels.representative}</span>
-              <input name="representative" defaultValue={settings.representative} className="w-full rounded-lg border border-slate-300 px-3 py-2" />
+              <Input size="large" name="representative" defaultValue={settings.representative} />
             </label>
             <label className="space-y-1 text-sm">
               <span className="text-slate-600">{templateFieldLabels.licenseNumber}</span>
-              <input name="licenseNumber" defaultValue={settings.licenseNumber} className="w-full rounded-lg border border-slate-300 px-3 py-2" />
+              <Input size="large" name="licenseNumber" defaultValue={settings.licenseNumber} />
             </label>
             <label className="space-y-1 text-sm md:col-span-2">
               <span className="text-slate-600">{templateFieldLabels.postalAddress}</span>
-              <input name="postalAddress" defaultValue={settings.postalAddress} className="w-full rounded-lg border border-slate-300 px-3 py-2" />
+              <Input size="large" name="postalAddress" defaultValue={settings.postalAddress} />
             </label>
             <label className="space-y-1 text-sm">
               <span className="text-slate-600">{templateFieldLabels.phone}</span>
-              <input name="phone" type="tel" defaultValue={formatJapanesePhoneForDisplay(settings.phone)} inputMode="tel" autoComplete="tel" placeholder="03-1234-5678 / 090-1234-5678" className="w-full rounded-lg border border-slate-300 px-3 py-2" />
+              <Input size="large" name="phone" type="tel" defaultValue={formatJapanesePhoneForDisplay(settings.phone)} inputMode="tel" autoComplete="tel" placeholder="03-1234-5678 / 090-1234-5678" />
             </label>
             <label className="space-y-1 text-sm">
               <span className="text-slate-600">{templateFieldLabels.email}</span>
-              <input name="email" defaultValue={settings.email} className="w-full rounded-lg border border-slate-300 px-3 py-2" />
+              <Input size="large" name="email" defaultValue={settings.email} />
             </label>
           </div>
-        </section>
+        </Card>
 
-        <section className="rounded-2xl border border-slate-200 bg-slate-50 p-5">
-          <h2 className="text-lg font-semibold text-slate-900">{copy.opsMemoTitle}</h2>
+        <Card variant="borderless" className="bd-antd-surface" title={copy.opsMemoTitle}>
           <ul className="mt-2 list-disc space-y-1 pl-5 text-sm text-slate-700">
             <li>{copy.opsMemo1}</li>
             <li>{copy.opsMemo2}</li>
             <li>{copy.opsMemo3}</li>
           </ul>
           <div className="mt-4 flex flex-wrap gap-2">
-            <button type="submit" className="ui-button-stable rounded-lg bg-slate-900 px-4 py-2 text-sm font-medium text-white hover:bg-slate-700">
+            <Button type="primary" htmlType="submit">
               {copy.saveSettings}
-            </button>
-            <button type="submit" name="resetToStandard" value="1" className="ui-button-stable rounded-lg border border-slate-300 px-4 py-2 text-sm text-slate-700 hover:bg-slate-100">
+            </Button>
+            <Button htmlType="submit" name="resetToStandard" value="1">
               {copy.resetTemplate}
-            </button>
+            </Button>
           </div>
           <div className="mt-4 grid gap-3 md:grid-cols-2">
             <label className="space-y-1 text-sm">
               <span className="text-slate-600">{copy.versionLabel}</span>
-              <input name="versionLabel" placeholder={copy.versionLabelPlaceholder} className="w-full rounded-lg border border-slate-300 px-3 py-2" />
+              <Input size="large" name="versionLabel" placeholder={copy.versionLabelPlaceholder} />
             </label>
             <label className="space-y-1 text-sm">
               <span className="text-slate-600">{copy.changeNote}</span>
-              <input name="changeNote" placeholder={copy.changeNotePlaceholder} className="w-full rounded-lg border border-slate-300 px-3 py-2" />
+              <Input size="large" name="changeNote" placeholder={copy.changeNotePlaceholder} />
             </label>
           </div>
-        </section>
+        </Card>
       </form>
 
       <details className="group rounded-2xl border border-slate-200 bg-white p-5 shadow-sm">
@@ -338,21 +336,21 @@ export default async function OutputTemplateSettingsPage({ searchParams }: Outpu
                     </p>
                   </div>
                   {version.isActive ? (
-                    <span className="ui-tag-stable rounded-md border border-emerald-200 bg-emerald-50 px-2 py-1 text-xs text-emerald-700">{copy.activeVersion}</span>
+                      <Tag color="success">{copy.activeVersion}</Tag>
                   ) : (
                     <div className="space-y-2">
-                      <Link href={`/settings/output-templates?diffVersionId=${version.id}`} className="ui-button-stable rounded-lg border border-slate-300 px-3 py-1.5 text-xs font-medium text-slate-700 hover:bg-slate-100">
+                      <Button href={`/settings/output-templates?diffVersionId=${version.id}`} size="small">
                         {copy.checkDiff}
-                      </Link>
+                      </Button>
                       <form action={applyOutputTemplateVersionAction} className="space-y-1">
                         <input type="hidden" name="versionId" value={version.id} />
                         <label className="flex items-start gap-2 text-[11px] text-slate-600">
-                          <input type="checkbox" name="confirmApply" value="1" required className="mt-0.5" />
+                          <Checkbox name="confirmApply" value="1" required />
                           <span>{copy.confirmApply}</span>
                         </label>
-                        <button type="submit" className="ui-button-stable rounded-lg border border-slate-300 px-3 py-1.5 text-xs font-medium text-slate-700 hover:bg-slate-100">
+                        <Button htmlType="submit" size="small">
                           {copy.applyVersion}
-                        </button>
+                        </Button>
                       </form>
                     </div>
                   )}
@@ -370,9 +368,7 @@ export default async function OutputTemplateSettingsPage({ searchParams }: Outpu
               <h2 className="text-lg font-semibold text-slate-900">{copy.diffPreviewTitle}: v{diffTarget.versionNumber} · {diffTarget.versionLabel}</h2>
               <p className="mt-1 text-xs text-slate-500">{copy.diffPreviewDesc}</p>
             </div>
-            <Link href="/settings/output-templates" className="ui-button-stable rounded-lg border border-slate-300 px-3 py-1.5 text-xs font-medium text-slate-700 hover:bg-slate-100">
-              {copy.closeDiff}
-            </Link>
+            <Button href="/settings/output-templates" size="small">{copy.closeDiff}</Button>
           </div>
           {diffRows.length === 0 ? (
             <p className="mt-4 text-sm text-slate-600">{copy.noDiff}</p>

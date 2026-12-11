@@ -1,4 +1,5 @@
 import { BoardKanban } from "@/components/board-kanban";
+import { BoardPageHeader } from "@/components/board-page-header";
 import { getBoardData } from "@/lib/data";
 import { getLocale } from "@/lib/locale";
 import { requireTenantSession } from "@/lib/tenant-session";
@@ -93,10 +94,7 @@ export default async function BoardPage() {
 
   return (
     <div className="space-y-6">
-      <div>
-        <h1 className="text-3xl font-bold tracking-tight text-slate-900">{text.title}</h1>
-        <p className="mt-1 text-sm text-slate-600">{text.desc}</p>
-      </div>
+      <BoardPageHeader title={text.title} description={text.desc} />
       <BoardKanban initialBoard={initialBoard} locale={locale} />
     </div>
   );

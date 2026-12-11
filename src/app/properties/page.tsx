@@ -1,3 +1,4 @@
+import { PropertyListFilters } from "@/components/property-list-filters";
 import Link from "next/link";
 import { redirect } from "next/navigation";
 import { ArchiveRecordButton } from "@/components/archive-record-button";
@@ -11,11 +12,15 @@ import { normalizeLifecycleFilter, type LifecycleFilter } from "@/lib/record-lif
 import { getTenantCapability, requireTenantSession } from "@/lib/tenant-session";
 import { capabilityHasTenantPermission } from "@/lib/tenant-permissions";
 import { createRequestContext } from "@/lib/visibility-resolver";
+import { LocalPropertyRecentSample } from "@/components/local-property-recent-sample";
+import { PropertiesDesktopList } from "@/components/property-desktop-list";
+import { isDemoAuthEnabled } from "@/lib/auth-mode";
+import { matchesPropertyQuery, normalizePropertySearchText } from "@/lib/property-search";
 
 export const dynamic = "force-dynamic";
 
 const PROPERTIES_PAGE_SIZE = 12;
-type PropertySort = "default" | "price";
+type PropertySort = "default" | "name";
 
 type PropertiesPageProps = {
   searchParams?: Promise<{
@@ -40,14 +45,14 @@ const propertiesCopy = {
     description: "物件を探し、詳細を確認・更新します。",
     addProperty: "新規物件",
     searchLabel: "物件を検索",
-    queryPlaceholder: "物件名またはエリア",
+    queryPlaceholder: "物件名・フリガナ・郵便番号・住所・区域・棟・階・号室・地番",
     lifecycle: "記録状態",
-    active: "未保管",
-    archived: "保管済み",
+    active: "未アーカイブ",
+    archived: "アーカイブ済み",
     all: "すべて",
     sort: "並び順",
     defaultSort: "標準",
-    priceHigh: "価格の高い順",
+    nameSort: "物件名順",
     search: "検索",
     clear: "条件をクリア",
     viewAll: "すべての物件を表示",
@@ -81,14 +86,14 @@ const propertiesCopy = {
     description: "查找物件并查看或更新详细内容。",
     addProperty: "新增物件",
     searchLabel: "查找物件",
-    queryPlaceholder: "按物件名称或区域搜索",
+    queryPlaceholder: "搜索物件名称、假名、邮编、地址、区域、栋、楼层、房号或地番",
     lifecycle: "记录状态",
     active: "未归档",
     archived: "已归档",
     all: "全部",
     sort: "排序",
     defaultSort: "默认顺序",
-    priceHigh: "价格从高到低",
+    nameSort: "按物件名称",
     search: "搜索",
     clear: "清除条件",
     viewAll: "显示全部物件",
@@ -122,14 +127,14 @@ const propertiesCopy = {
     description: "매물을 찾아 상세 내용을 확인하거나 수정합니다.",
     addProperty: "매물 추가",
     searchLabel: "매물 검색",
-    queryPlaceholder: "매물명 또는 지역 검색",
+    queryPlaceholder: "매물명·후리가나·우편번호·주소·지역·동·층·호실·지번 검색",
     lifecycle: "기록 상태",
     active: "사용 중",
     archived: "보관됨",
     all: "전체",
     sort: "정렬",
     defaultSort: "기본 순서",
-    priceHigh: "가격 높은 순",
+    nameSort: "매물명순",
     search: "검색",
     clear: "조건 지우기",
     viewAll: "모든 매물 보기",
@@ -168,7 +173,8 @@ function parsePage(value?: string): number {
 }
 
 function normalizeSort(value?: string): PropertySort {
-  return value === "price" ? "price" : "default";
+  // Keep accepting old bookmarked ?sort=price links, but give them the new name ordering.
+  return value === "name" || value === "price" ? "name" : "default";
 }
 
 function buildPropertiesHref(filters: PropertyFilters): string {
@@ -224,21 +230,12 @@ export default async function PropertiesPage({ searchParams }: PropertiesPagePro
     : properties.filter((property) => property.status === lifecycle);
   const searched = query
     ? lifecycleFiltered.filter((property) => {
-        const normalized = query.toLocaleLowerCase();
-        return (
-          property.name.toLocaleLowerCase().includes(normalized) ||
-          property.area.toLocaleLowerCase().includes(normalized)
-        );
+        return matchesPropertyQuery(property.propertyIdentity, query);
       })
     : lifecycleFiltered;
   const sorted = [...searched];
-  if (sort === "price") {
-    sorted.sort((a, b) => {
-      const aValid = a.listingPrice > 0;
-      const bValid = b.listingPrice > 0;
-      if (aValid !== bValid) return aValid ? -1 : 1;
-      return b.listingPrice - a.listingPrice;
-    });
+  if (sort === "name") {
+    sorted.sort((a, b) => normalizePropertySearchText(a.propertyIdentity.title).localeCompare(normalizePropertySearchText(b.propertyIdentity.title), "ja", { numeric: true }) || a.id.localeCompare(b.id));
   }
 
   const pageCount = Math.max(1, Math.ceil(sorted.length / PROPERTIES_PAGE_SIZE));
@@ -247,6 +244,9 @@ export default async function PropertiesPage({ searchParams }: PropertiesPagePro
     redirect(buildPropertiesHref({ ...filters, page: safePage }));
   }
   const visibleProperties = sorted.slice((safePage - 1) * PROPERTIES_PAGE_SIZE, safePage * PROPERTIES_PAGE_SIZE);
+  const desktopRecords = visibleProperties.map(({ id, propertyIdentity: { title, unit, location, kind }, status, canArchive, readOnly, readOnlyReason }) => ({
+    id, propertyIdentity: { title, unit, location, kind }, status, canArchive, readOnly, readOnlyReason,
+  }));
   const rangeStart = sorted.length === 0 ? 0 : (safePage - 1) * PROPERTIES_PAGE_SIZE + 1;
   const rangeEnd = Math.min(sorted.length, safePage * PROPERTIES_PAGE_SIZE);
   const returnTo = buildPropertiesHref({ ...filters, page: safePage });
@@ -276,7 +276,7 @@ export default async function PropertiesPage({ searchParams }: PropertiesPagePro
         {canUpdateRecords ? (
           <Link
             href={createHref}
-            className="inline-flex min-h-11 items-center gap-2 rounded-lg bg-[var(--bd-ink)] px-4 text-sm font-semibold text-white focus-visible:outline focus-visible:outline-[length:var(--bd-focus-ring-width)] focus-visible:outline-[color:var(--bd-focus-ring-color)] focus-visible:outline-offset-[var(--bd-focus-ring-offset)]"
+            className="inline-flex min-h-11 items-center gap-2 rounded-lg bg-[var(--bd-ink)] px-4 text-sm font-semibold text-white focus-visible:outline focus-visible:outline-[length:var(--bd-focus-ring-width)] focus-visible:outline-[color:var(--bd-focus-ring-color)] focus-visible:outline-offset-[var(--bd-focus-ring-offset)] lg:hidden"
           >
             <span className="material-symbols-outlined text-[17px]" aria-hidden="true">add</span>
             {copy.addProperty}
@@ -285,6 +285,7 @@ export default async function PropertiesPage({ searchParams }: PropertiesPagePro
       </PageHeader>
 
       <PageFlashBanner message={flashMessage} />
+      <LocalPropertyRecentSample enabled={isDemoAuthEnabled()} locale={locale} />
 
       <ListReturnState scope="properties" listUrl={returnTo}>
         <section
@@ -296,7 +297,7 @@ export default async function PropertiesPage({ searchParams }: PropertiesPagePro
           <ListReportShell
             scope={<h2 id="properties-results-heading" className="m-0 text-lg font-bold text-slate-900">{copy.results}</h2>}
             filters={(
-              <section aria-labelledby="properties-filter-heading">
+              <><div className="hidden lg:block"><PropertyListFilters key={returnTo} action="/properties" query={query} label={copy.searchLabel} placeholder={copy.queryPlaceholder} submit={copy.search} clear={copy.clear} clearHref={hasNonDefaultFilters?clearHref:undefined} fields={[{name:"lifecycle",value:lifecycle,label:copy.lifecycle,options:[{value:"active",label:copy.active},{value:"archived",label:copy.archived},{value:"all",label:copy.all}]},{name:"sort",value:sort,label:copy.sort,options:[{value:"default",label:copy.defaultSort},{value:"name",label:copy.nameSort}]}]}/></div><section className="lg:hidden" aria-labelledby="properties-filter-heading">
                 <div className="mb-3 flex flex-wrap items-center justify-between gap-3">
                   <h2 id="properties-filter-heading" className="text-lg font-bold text-slate-900">{copy.searchLabel}</h2>
                   {hasNonDefaultFilters ? (
@@ -324,7 +325,7 @@ export default async function PropertiesPage({ searchParams }: PropertiesPagePro
                     <span className="sr-only">{copy.sort}</span>
                     <select name="sort" defaultValue={sort} className="min-w-36 bg-transparent text-base outline-none sm:text-sm">
                       <option value="default">{copy.sort}: {copy.defaultSort}</option>
-                      <option value="price">{copy.priceHigh}</option>
+                      <option value="name">{copy.nameSort}</option>
                     </select>
                   </label>
                   <button type="submit" className="inline-flex min-h-11 items-center justify-center gap-2 rounded-lg bg-[#001e40] px-4 text-sm font-bold text-white focus-visible:outline focus-visible:outline-[length:var(--bd-focus-ring-width)] focus-visible:outline-[color:var(--bd-focus-ring-color)] focus-visible:outline-offset-[var(--bd-focus-ring-offset)]">
@@ -332,7 +333,7 @@ export default async function PropertiesPage({ searchParams }: PropertiesPagePro
                     {copy.search}
                   </button>
                 </form>
-              </section>
+              </section></>
             )}
             summary={!readError ? <p className="m-0 text-xs font-medium text-slate-500">{copy.resultRange(rangeStart, rangeEnd, sorted.length)}</p> : undefined}
             pagination={pageCount > 1 && !readError ? (
@@ -357,7 +358,18 @@ export default async function PropertiesPage({ searchParams }: PropertiesPagePro
             />
             ) : undefined}
             results={!readError && sorted.length > 0 ? (
-              <div className="overflow-x-auto">
+              <div data-property-results>
+              <PropertiesDesktopList
+                records={desktopRecords}
+                showKind={sorted.some((property) => Boolean(property.propertyIdentity.kind))}
+                labels={{
+                  companyRead: copy.companyRead,
+                  ownerReadOnly: copy.ownerReadOnly,
+                }}
+                locale={locale}
+                returnTo={returnTo}
+              />
+              <div className="lg:hidden overflow-x-auto">
               <div role="table" aria-label={copy.results} className="w-full min-w-0">
             <div role="rowgroup">
               <div role="row" className="hidden gap-4 border-b border-slate-200/80 bg-slate-50/70 px-5 py-2 text-xs font-bold uppercase tracking-wide text-slate-500 lg:grid lg:grid-cols-[minmax(10rem,1.4fr)_minmax(5.5rem,.8fr)_minmax(7rem,1fr)_minmax(6rem,.8fr)_minmax(6rem,.8fr)_minmax(5.5rem,.6fr)_minmax(7rem,auto)] lg:items-center">
@@ -413,6 +425,7 @@ export default async function PropertiesPage({ searchParams }: PropertiesPagePro
                 );
               })}
             </div>
+              </div>
               </div>
               </div>
             ) : undefined}

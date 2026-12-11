@@ -45,6 +45,7 @@ import { capabilityHasTenantPermission } from "@/lib/tenant-permissions";
 import { createRequestContext } from "@/lib/visibility-resolver";
 import { buildObjectVersionFingerprint, parseObjectImportNotes } from "@/lib/object-import-contract";
 import type { ObjectImportCandidateRecord, ObjectImportTargetRecord } from "@/lib/object-import-repository";
+import { Button, Tag } from "antd";
 import {
   buildImportCenterRecentInputs,
   type ImportCenterRecentCategory,
@@ -169,7 +170,7 @@ const recentCategoryUi: Record<ImportCenterRecentCategory, { icon: string; class
 };
 
 const recentCategoryLabels: Record<Locale, Record<ImportCenterRecentCategory, string>> = {
-  ja: { case: "案件", person: "人物", property: "物件", unknown: "未分類" },
+  ja: { case: "案件", person: "関係者（個人・法人）", property: "物件", unknown: "未分類" },
   zh: { case: "案件", person: "人物", property: "物件", unknown: "待分类" },
   ko: { case: "案件", person: "관계자", property: "매물", unknown: "분류 대기" },
 };
@@ -195,7 +196,7 @@ function getCopy(locale: Locale) {
   const copyByLocale = {
     ja: {
       pageTitle: "情報入力",
-      cardExcelTitle: "Excel 一括読取",
+      cardExcelTitle: "Excelの一括読み取り",
       cardExcelSubtitle: "物件台帳化を優先",
       cardPdfTitle: "PDF / スキャン登録",
       cardPdfSubtitle: "旧契約・書面を保管",
@@ -209,7 +210,7 @@ function getCopy(locale: Locale) {
       phExcelJob: "例: 物件台帳_2026Q2.xlsx",
       phPdfJob: "例: 旧契約書一括登録（10件）",
       phManualJob: "例: 修繕履歴_管理物件A",
-      phMemoExcel: "例: 31件、ヘッダ確認済",
+      phMemoExcel: "例: 31件、見出し確認済み",
       phMemoPdf: "例: 契約種別確認待ち",
       phMemoManual: "例: 先に発生日だけ入力",
       historyTitle: "資料登録履歴",
@@ -230,7 +231,7 @@ function getCopy(locale: Locale) {
       autoMapCol: "対応案",
       sampleValue: "確認内容",
       unmapped: "この列は保存しない",
-      recentImportHistory: "最近の読取履歴",
+      recentImportHistory: "最近の読み取り履歴",
       viewArchive: "アーカイブ表示",
       issueStatsTitle: "確認事項の集計",
       issueStatsDesc: "必要な確認の件数と内訳",
@@ -243,7 +244,7 @@ function getCopy(locale: Locale) {
       validationFormatMismatch: "データ形式の不一致",
       validationSchemaSuggestion: "保存先の確認",
       validationUnmappedMsg: "案件に保存する必須項目がまだ選ばれていません。",
-      validationFormatMsg: "読取元データに形式の揺れがあります。",
+      validationFormatMsg: "読み取り元のデータに形式のばらつきがあります。",
       validationSchemaMsg: "保存先を確認してください。",
       actionResolveNow: "今すぐ修正",
       actionAutoFix: "確認結果を保存",
@@ -287,7 +288,7 @@ function getCopy(locale: Locale) {
       typeUnset: "未設定",
       uploadDatePrefix: "登録日",
       openStorage: "保存ファイルを開く",
-      optionImportJob: "書類読込",
+      optionImportJob: "資料の読み取り",
       optionProperty: "物件",
       optionContract: "契約",
       optionServiceRequest: "対応履歴",
@@ -722,7 +723,7 @@ export default async function ImportCenterPage({ searchParams }: ImportCenterPag
     missing_required_mapping: copy.validationUnmappedRequired,
     unknown_target_fields: copy.validationFormatMismatch,
     mapping_ready: copy.validationSchemaSuggestion,
-    import_zero_success: locale === "zh" ? "保存结果为 0" : locale === "ko" ? "저장 성공 0건" : "保存成功 0 件",
+    import_zero_success: locale === "zh" ? "保存结果为 0" : locale === "ko" ? "저장 성공 0건" : "保存できた件数：0件",
     import_row_missing_name:
       locale === "zh" ? "存在空名称行" : locale === "ko" ? "매물명 누락 행 있음" : "物件名未入力行あり",
     import_row_invalid_listing_price:
@@ -1283,9 +1284,9 @@ export default async function ImportCenterPage({ searchParams }: ImportCenterPag
   const inputTaskJob = isExtractedQueuedMapping ? undefined : xlsxJob ?? (requestedJob && isInputFileExtractionJob(requestedJob) ? requestedJob : undefined);
   const failedInputJob = inputTaskJob?.status === "failed" && !inputTaskJob.finalImportStartedAt ? inputTaskJob : undefined;
   const materialObjects = [
-    { key: "case", icon: "business_center", iconClass: "bg-blue-50 text-blue-700", title: locale === "zh" ? "案件" : locale === "ko" ? "안건" : "案件", desc: locale === "zh" ? "创建或读取案件资料。" : locale === "ko" ? "안건 자료를 만들거나 읽습니다." : "案件の資料を作成・読取します。", manualHref: "/cases/new?from=entry" },
-    { key: "person", icon: "group", iconClass: "bg-emerald-50 text-emerald-700", title: locale === "zh" ? "相关人员" : locale === "ko" ? "관계자" : "関係者", desc: locale === "zh" ? "创建或读取客户、卖方、保证人等相关人员资料。" : locale === "ko" ? "고객·매도인·보증인 등 관계자 자료를 만들거나 읽습니다." : "顧客・売主・保証人など、関係者の資料を作成・読取します。", manualHref: "/clients/new?returnTo=%2Fimport-center" },
-    { key: "property", icon: "apartment", iconClass: "bg-violet-50 text-violet-700", title: locale === "zh" ? "物件" : locale === "ko" ? "매물" : "物件", desc: locale === "zh" ? "创建或读取物件资料。" : locale === "ko" ? "매물 자료를 만들거나 읽습니다." : "物件の資料を作成・読取します。", manualHref: "/properties/new?returnTo=%2Fimport-center" },
+    { key: "case", icon: "business_center", iconClass: "bg-blue-50 text-blue-700", title: locale === "zh" ? "案件" : locale === "ko" ? "안건" : "案件", desc: locale === "zh" ? "创建或读取案件资料。" : locale === "ko" ? "안건 자료를 만들거나 읽습니다." : "案件を登録し、資料を読み取ります。", manualHref: "/cases/new?from=entry" },
+    { key: "person", icon: "group", iconClass: "bg-emerald-50 text-emerald-700", title: locale === "zh" ? "相关人员" : locale === "ko" ? "관계자" : "関係者", desc: locale === "zh" ? "创建或读取客户、卖方、保证人等相关人员资料。" : locale === "ko" ? "고객·매도인·보증인 등 관계자 자료를 만들거나 읽습니다." : "顧客・売主・保証人などを登録し、資料を読み取ります。", manualHref: "/clients/new?returnTo=%2Fimport-center" },
+    { key: "property", icon: "apartment", iconClass: "bg-violet-50 text-violet-700", title: locale === "zh" ? "物件" : locale === "ko" ? "매물" : "物件", desc: locale === "zh" ? "创建或读取物件资料。" : locale === "ko" ? "매물 자료를 만들거나 읽습니다." : "物件を登録し、資料を読み取ります。", manualHref: "/properties/new?returnTo=%2Fimport-center" },
   ] as const;
   return (
     <div className="bd-page bd-import-page space-y-6">
@@ -1326,17 +1327,14 @@ export default async function ImportCenterPage({ searchParams }: ImportCenterPag
                 {sourceLabel[requestedJob.sourceType]} / {targetLabel[requestedJob.targetEntity]} / {statusLabel[requestedJob.status]}
               </p>
             </div>
-            <Link
-              href={requestedJobActionHref}
-              className="inline-flex items-center justify-center gap-2 rounded-lg bg-[#001e40] px-4 py-2 text-xs font-black text-white hover:bg-[#003366]"
-            >
+            <Button href={requestedJobActionHref} type="primary">
               <span className="material-symbols-outlined text-[16px]">
                 {requestedJobCase && !isInputFileExtractionJob(requestedJob) && !isBatchMappingJob(requestedJob) ? "arrow_forward" : "arrow_downward"}
               </span>
               {requestedJobCase && !isInputFileExtractionJob(requestedJob) && !isBatchMappingJob(requestedJob)
                 ? locale === "zh" ? "到案件中核对" : locale === "ko" ? "안건에서 확인" : "案件で確認"
                 : locale === "zh" ? "去处理这份资料" : locale === "ko" ? "이 자료 처리" : "この資料を処理"}
-            </Link>
+            </Button>
             {wizardStep === "processing" ? (
               <Link href="/import-center?advanced=1" className="text-xs font-bold text-blue-800 underline underline-offset-4">
                 {locale === "zh" ? "安全离开，稍后从最近记录恢复" : locale === "ko" ? "안전하게 나가고 최근 기록에서 다시 열기" : "安全に離れ、最近の記録から再開"}
@@ -1389,7 +1387,7 @@ export default async function ImportCenterPage({ searchParams }: ImportCenterPag
                     ? "这条历史记录没有可继续核对的读取值。可以重新读取原文件，或前往整理信息。"
                     : locale === "ko"
                       ? "이 기존 기록에는 계속 확인할 판독값이 없습니다. 원본 파일을 다시 읽거나 정보 정리로 이동하세요."
-                      : "この旧記録には続けて確認できる読取値がありません。元ファイルを読み直すか、情報整理へ進んでください。"}
+                      : "この旧記録には続けて確認できる読み取り結果がありません。元ファイルを読み直すか、情報整理へ進んでください。"}
               </p>
             </div>
             <div className="flex shrink-0 flex-wrap gap-2">
@@ -1403,12 +1401,8 @@ export default async function ImportCenterPage({ searchParams }: ImportCenterPag
                 </Link>
               ) : (
                 <>
-                  <Link href="#source-upload" className="rounded-lg bg-blue-700 px-4 py-2 text-xs font-black text-white hover:bg-blue-800">
-                    {locale === "zh" ? "重新读取" : locale === "ko" ? "다시 읽기" : "読み直す"}
-                  </Link>
-                  <Link href={reviewHref} className="rounded-lg border border-slate-300 bg-white px-4 py-2 text-xs font-black text-slate-700 hover:bg-slate-50">
-                    {locale === "zh" ? "前往整理信息" : locale === "ko" ? "정보 정리로 이동" : "情報整理へ進む"}
-                  </Link>
+                  <Button href="#source-upload" type="primary">{locale === "zh" ? "重新读取" : locale === "ko" ? "다시 읽기" : "読み直す"}</Button>
+                  <Button href={reviewHref}>{locale === "zh" ? "前往整理信息" : locale === "ko" ? "정보 정리로 이동" : "情報整理へ進む"}</Button>
                 </>
               )}
             </div>
@@ -1435,16 +1429,12 @@ export default async function ImportCenterPage({ searchParams }: ImportCenterPag
                     <div><h3 className="text-lg font-black text-slate-950">{object.title}</h3><p className="mt-1 text-sm font-semibold text-slate-500">{object.desc}</p></div>
                   </div>
                   <div className="grid gap-3 sm:grid-cols-2">
-                    <Link data-import-action="unified" href={object.manualHref} className="inline-flex min-h-14 min-w-0 items-center justify-between gap-2 rounded-lg border border-slate-200 px-3 text-sm font-black text-slate-900 hover:border-blue-300 hover:bg-blue-50/40 sm:px-4">
+                    <Button data-import-action="unified" href={object.manualHref} block size="large" className="h-14 justify-between text-sm font-black">
                       <span className="inline-flex min-w-0 items-center gap-2 whitespace-nowrap"><span className="material-symbols-outlined shrink-0 text-blue-700">add_circle</span><span className="whitespace-nowrap">{locale === "zh" ? "新建" : locale === "ko" ? "새로 만들기" : "新規作成"}</span></span><span aria-hidden="true">›</span>
-                    </Link>
-                    <Link
-                      data-import-action="existing"
-                      href={`${existingObjectHref}${objectReturnTo ? `&returnTo=${encodeURIComponent(objectReturnTo)}` : ""}`}
-                      className="inline-flex min-h-14 min-w-0 items-center justify-between gap-2 rounded-lg border border-slate-200 px-3 text-sm font-black text-slate-900 hover:border-emerald-300 hover:bg-emerald-50/40 sm:px-4"
-                    >
+                    </Button>
+                    <Button data-import-action="existing" href={`${existingObjectHref}${objectReturnTo ? `&returnTo=${encodeURIComponent(objectReturnTo)}` : ""}`} block size="large" className="h-14 justify-between text-sm font-black">
                       <span className="inline-flex min-w-0 items-center gap-2 whitespace-nowrap"><span className="material-symbols-outlined shrink-0 text-emerald-700">folder_open</span><span className="whitespace-nowrap">{locale === "zh" ? "从已有记录选择" : locale === "ko" ? "기존 기록에서 선택" : "既存から選ぶ"}</span></span><span aria-hidden="true">›</span>
-                    </Link>
+                    </Button>
                   </div>
                 </section>
                 );
@@ -1508,7 +1498,7 @@ export default async function ImportCenterPage({ searchParams }: ImportCenterPag
       <section id="source-upload" className="scroll-mt-24 overflow-hidden rounded-2xl border border-slate-200 bg-white shadow-sm">
         <div className="border-b border-slate-100 p-5">
           <p className="text-[11px] font-black uppercase tracking-wider text-blue-700">
-            {locale === "zh" ? "读取资料" : locale === "ko" ? "자료 읽기" : "書類読込"}
+            {locale === "zh" ? "读取资料" : locale === "ko" ? "자료 읽기" : "資料の読み取り"}
           </p>
           <h2 className="text-base font-bold text-slate-950">
             {wizardStep !== "select"
@@ -1570,7 +1560,7 @@ export default async function ImportCenterPage({ searchParams }: ImportCenterPag
                       ? "进入案件可查看已有资料；读取后的核对结果会先等待确认，再追加到案件。"
                       : locale === "ko"
                         ? "안건에서 기존 자료를 확인할 수 있습니다. 읽은 뒤 확인 결과는 검토 후 안건에 추가됩니다."
-                        : "案件で既存資料を確認できます。読取後の確認結果は確認後に案件へ追加します。"}
+                        : "案件で既存資料を確認できます。読み取り結果は、内容を確認してから案件へ追加します。"}
                   </p>
                 </div>
                 <Link href="/organize-center" className="text-xs font-bold text-blue-700 hover:underline">
@@ -1609,8 +1599,8 @@ export default async function ImportCenterPage({ searchParams }: ImportCenterPag
               </h3>
               <p className="mt-1 text-xs font-semibold leading-5 text-amber-900">
                 {selectedObject === "property"
-                  ? locale === "zh" ? "读取结果只会作为候选显示；确认前不会改动物件档案。" : locale === "ko" ? "읽기 결과는 후보로만 표시되며 확인 전에는 매물 정보를 바꾸지 않습니다." : "読取結果は候補として表示し、確認するまで物件台帳を変更しません。"
-                  : locale === "zh" ? "读取结果只会作为候选显示；确认前不会改动客户档案。" : locale === "ko" ? "읽기 결과는 후보로만 표시되며 확인 전에는 고객 정보를 바꾸지 않습니다." : "読取結果は候補として表示し、確認するまで顧客情報を変更しません."}
+                  ? locale === "zh" ? "读取结果只会作为候选显示；确认前不会改动物件档案。" : locale === "ko" ? "읽기 결과는 후보로만 표시되며 확인 전에는 매물 정보를 바꾸지 않습니다." : "読み取り結果は候補として表示します。確認するまで物件台帳は変更されません。"
+                  : locale === "zh" ? "读取结果只会作为候选显示；确认前不会改动客户档案。" : locale === "ko" ? "읽기 결과는 후보로만 표시되며 확인 전에는 고객 정보를 바꾸지 않습니다." : "読み取り結果は候補として表示します。確認するまで顧客情報は変更されません。"}
               </p>
             </div>
             <div className="flex flex-wrap gap-2">
@@ -1705,7 +1695,7 @@ export default async function ImportCenterPage({ searchParams }: ImportCenterPag
           <p role="status" className="border-t border-slate-200 p-5 text-sm text-slate-600">
             {locale === "zh" ? "物件导入已开始，原件及读取记录已保留。为避免重复写入，不能重新执行或删除原件。"
               : locale === "ko" ? "매물 가져오기를 시작하여 원본과 읽기 기록을 보관합니다. 중복 저장을 방지하기 위해 다시 실행하거나 원본을 삭제할 수 없습니다."
-                : "物件取込は開始済みです。原本と読取記録を保持し、重複登録を防ぐため再実行・原本削除はできません。"}
+                : "物件取込は開始済みです。原本と読み取り記録を保持し、重複登録を防ぐため再実行・原本削除はできません。"}
           </p>
         ) : null}
 
@@ -1777,7 +1767,7 @@ export default async function ImportCenterPage({ searchParams }: ImportCenterPag
                   </h3>
                   <span className="rounded-full bg-indigo-100 px-2 py-0.5 text-[10px] font-bold text-indigo-700">
                     {inputExtractionPreview.extractionStatus === "recognized"
-                      ? locale === "zh" ? "已读取" : locale === "ko" ? "읽기 완료" : "読取済み"
+                      ? locale === "zh" ? "已读取" : locale === "ko" ? "읽기 완료" : "読み取り済み"
                       : locale === "zh" ? "需确认" : locale === "ko" ? "확인 필요" : "確認が必要"}
                   </span>
                 </div>
@@ -1804,7 +1794,7 @@ export default async function ImportCenterPage({ searchParams }: ImportCenterPag
                 <dt className="font-semibold text-indigo-900">{locale === "zh" ? "状态" : locale === "ko" ? "상태" : "状態"}</dt>
                 <dd className="mt-1 text-slate-700">
                   {inputExtractionPreview.extractionStatus === "recognized"
-                    ? locale === "zh" ? "已读取" : locale === "ko" ? "읽기 완료" : "読取済み"
+                    ? locale === "zh" ? "已读取" : locale === "ko" ? "읽기 완료" : "読み取り済み"
                     : locale === "zh" ? "需确认" : locale === "ko" ? "확인 필요" : "確認が必要"}
                 </dd>
               </div>
@@ -1939,12 +1929,9 @@ export default async function ImportCenterPage({ searchParams }: ImportCenterPag
                   </div>
                 ))}
               </div>
-              <button
-                type="submit"
-                className="rounded-lg bg-blue-700 px-5 py-2 text-sm font-bold text-white hover:bg-blue-800"
-              >
+              <Button type="primary" htmlType="submit">
                 {locale === "zh" ? "保存到物件台账" : locale === "ko" ? "매물 대장에 저장" : "物件台帳に保存"}
-              </button>
+              </Button>
             </form>
             </details>
           </div>
@@ -2096,7 +2083,7 @@ export default async function ImportCenterPage({ searchParams }: ImportCenterPag
 	          })}
           {jobs.length === 0 ? (
             <p className="rounded-lg border border-dashed border-slate-200 p-3 text-sm text-slate-500">
-              {locale === "zh" ? "还没有读取记录。" : locale === "ko" ? "아직 읽기 기록이 없습니다." : "まだ読取記録はありません。"}
+              {locale === "zh" ? "还没有读取记录。" : locale === "ko" ? "아직 읽기 기록이 없습니다." : "読み取り履歴はまだありません。"}
             </p>
           ) : null}
         </div>
@@ -2124,21 +2111,13 @@ export default async function ImportCenterPage({ searchParams }: ImportCenterPag
                   <input type="hidden" name="jobId" value={defaultJob?.id} />
                   <input type="hidden" name="targetEntity" value={defaultTarget} />
                   <input type="hidden" name="sourceColumns" value={defaultSourceColumns} />
-                  <button
-                    disabled={!hasEditableMapping}
-                    className="rounded-lg px-4 py-2 text-xs font-bold text-slate-600 hover:bg-slate-100 disabled:cursor-not-allowed disabled:opacity-50"
-                  >
+                  <Button htmlType="submit" disabled={!hasEditableMapping}>
                     {copy.saveDraft}
-                  </button>
+                  </Button>
                 </form>
-                <button
-                  type="submit"
-                  form="mapping-form"
-                  disabled={!hasEditableMapping}
-                  className="rounded-lg bg-gradient-to-br from-[#001e40] to-[#003366] px-5 py-2 text-xs font-bold text-white shadow-md disabled:cursor-not-allowed disabled:opacity-50"
-                >
+                <Button type="primary" htmlType="submit" form="mapping-form" disabled={!hasEditableMapping}>
                   {copy.continueValidation}
-	                </button>
+                </Button>
 	              </div>
 	            </div>
 	            {defaultJob ? (
@@ -2156,9 +2135,9 @@ export default async function ImportCenterPage({ searchParams }: ImportCenterPag
 	                      {defaultJob.notes ? ` / ${defaultJob.notes}` : ""}
 	                    </p>
 	                  </div>
-	                  <span className="inline-flex w-fit rounded-full bg-rose-50 px-3 py-1 text-[11px] font-black text-rose-700 ring-1 ring-rose-100">
+                      <Tag color="error" className="m-0 text-[11px] font-black">
 	                    {statusLabel[defaultJob.status]}
-	                  </span>
+                      </Tag>
 	                </div>
 	                {focusedMappingJob?.validationMessage ? (
 	                  <p className="mt-3 rounded-lg border border-blue-100 bg-white px-3 py-2 text-xs font-semibold text-slate-700">
@@ -2267,7 +2246,7 @@ export default async function ImportCenterPage({ searchParams }: ImportCenterPag
             </h3>
             <dl className="mt-3 grid grid-cols-2 gap-2 text-xs sm:grid-cols-3">
               <div className="rounded-lg bg-white p-3">
-                <dt className="font-semibold text-slate-500">{locale === "zh" ? "读取待确认" : locale === "ko" ? "읽기 확인 대기" : "読取・確認待ち"}</dt>
+                <dt className="font-semibold text-slate-500">{locale === "zh" ? "读取待确认" : locale === "ko" ? "읽기 확인 대기" : "読み取り・確認待ち"}</dt>
                 <dd className="mt-1 text-xl font-black text-slate-900">{mappedJobCount}</dd>
               </div>
               <div className="rounded-lg bg-white p-3">
@@ -2356,7 +2335,10 @@ export default async function ImportCenterPage({ searchParams }: ImportCenterPag
                     <form action={resolveImportValidationAction}>
                       <input type="hidden" name="jobId" value={item.jobId} />
                       <input type="hidden" name="operation" value={item.operation} />
-                      <button
+                      <Button
+                        size="small"
+                        type={item.level === "critical" || item.level === "warning" ? "primary" : "link"}
+                        danger={item.level === "critical"}
                         className={
                           "mt-3 rounded-md px-3 py-1.5 text-[10px] font-bold " +
                           (item.level === "critical"
@@ -2367,15 +2349,15 @@ export default async function ImportCenterPage({ searchParams }: ImportCenterPag
                         }
                       >
                         {item.actionLabel}
-                      </button>
+                      </Button>
                     </form>
                   ) : null}
                   {(item.operation === "retry" || item.level === "critical") && !jobs.find((job) => job.id === item.jobId)?.finalImportStartedAt ? (
                     <form action={retryImportJobAction} className="mt-2">
                       <input type="hidden" name="jobId" value={item.jobId} />
-                      <button className="rounded-md border border-slate-200 bg-slate-50 px-3 py-1.5 text-[10px] font-bold text-slate-700 hover:bg-slate-100">
+                      <Button size="small">
                         {locale === "zh" ? "重新读取" : locale === "ko" ? "재시도" : "再試行"}
-                      </button>
+                      </Button>
                     </form>
                   ) : null}
                 </div>
@@ -2427,9 +2409,9 @@ export default async function ImportCenterPage({ searchParams }: ImportCenterPag
                   <input name="fileSizeBytes" type="number" min={0} className="w-full rounded-lg border border-slate-200 bg-slate-50 px-3 py-2 text-sm" />
                 </label>
               </div>
-              <button type="submit" className="w-full rounded-lg bg-[#001e40] py-2 text-xs font-bold text-white">
+              <Button type="primary" htmlType="submit" block>
                 {copy.btnRegisterAttachment}
-              </button>
+              </Button>
             </form>
             <FormDraftAssist
               formId="import-attachment-form"

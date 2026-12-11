@@ -2,9 +2,9 @@ import type { Locale } from "@/lib/locale";
 
 const COPY = {
   ja: {
-    propertyAddressLabel: "物件主資料の住所",
-    caseAddressLabel: "本案件で使用する住所",
-    differenceNotice: "本案件と物件主資料の住所が異なります。申込書には、本案件で確認済みの住所を使用します。",
+    propertyAddressLabel: "物件に登録されている所在地",
+    caseAddressLabel: "この案件で使用する所在地",
+    differenceNotice: "この案件で使用する所在地は、物件に登録されている所在地と異なります。申込書には、この案件で確認済みの所在地を使用します。",
   },
   zh: {
     propertyAddressLabel: "物件资料库地址",

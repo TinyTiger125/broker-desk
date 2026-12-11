@@ -16,6 +16,7 @@ import { getTenantCapability, requireTenantSession, TenantSessionError } from "@
 import { capabilityHasTenantPermission } from "@/lib/tenant-permissions";
 import { createRequestContext } from "@/lib/visibility-resolver";
 import { normalizeImportCenterObjectReturnTo } from "@/lib/import-center-return";
+import type { PropertyIdentity } from "@/lib/property-search";
 import { redirect } from "next/navigation";
 
 export const dynamic = "force-dynamic";
@@ -41,6 +42,7 @@ type WorkObject = {
   type: ReliableObjectType;
   title: string;
   subtitle: string;
+  propertyIdentity?: PropertyIdentity;
   relation: string;
   relationLabel: string;
   relatedObjects?: Array<{
@@ -67,6 +69,7 @@ const copyByLocale = {
     branchPropertyDesc: "住所、部屋番号、賃料、費用を物件ごとに確認します。",
     keyword: "キーワード",
     lifecycle: "記録状態",
+    actions: "操作",
     searchPlaceholder: "名前、物件、案件、資料名で検索",
     filter: "絞り込む",
     clear: "キーワードをクリア",
@@ -74,8 +77,12 @@ const copyByLocale = {
     all: "すべて",
     case: "案件",
     createCase: "案件を新規作成",
-    party: "関係者",
+    party: "関係者（個人・法人）",
     property: "物件",
+    propertyListTitle: "物件一覧",
+    propertyTotal: "{count} 件",
+    propertySearchPlaceholder: "物件名・フリガナ・郵便番号・住所・区域・棟・階・号室・地番で検索",
+    area: "エリア",
     taskUpdated: "更新",
     noResults: "現在の条件に一致する対象はありません。",
     clearFilters: "キーワードをクリア",
@@ -83,9 +90,9 @@ const copyByLocale = {
     objectCount: "対象",
     continueCheck: "一覧で続けて確認",
     relationCase: "案件内の関係",
-    casePartyLabel: "人物",
+    casePartyLabel: "関係者",
     casePropertyLabel: "物件",
-    visibilityLabel: "可視範囲",
+    visibilityLabel: "閲覧範囲",
     companyReadOnly: "会社メンバーが閲覧できます（変更不可）",
     ownerReadOnly: "現在のアカウントは閲覧のみです。",
     relationParty: "希望エリア",
@@ -94,9 +101,9 @@ const copyByLocale = {
     pageOf: "ページ",
     previousPage: "前へ",
     nextPage: "次へ",
-    activeRecords: "未保管",
-    archivedRecords: "保管済み",
-    archiveHint: "削除ではなく保管します。未保管一覧から外れ、後で復元できます。",
+    activeRecords: "未アーカイブ",
+    archivedRecords: "アーカイブ済み",
+    archiveHint: "アーカイブしても記録は削除されません。通常の一覧から外れ、後で復元できます。",
     allRecords: "すべての記録",
     noKeyword: "キーワード未設定",
     noRelation: "未入力",
@@ -113,10 +120,10 @@ const copyByLocale = {
     permissionDeniedTitle: "この整理対象へのアクセス権がありません",
     permissionDeniedBody: "この対象へのアクセス権がありません。会社の責任者にアクセス範囲をご確認ください。",
     retry: "再試行",
-    inboxUnavailableTitle: "資料の帰属一覧は現在利用できません",
+    inboxUnavailableTitle: "資料の保存先一覧は現在利用できません",
     inboxUnavailableBody: "資料の追加先をまだ確定できません。資料入力で処理状況を確認し、対象を選んでください。",
     openImportCenter: "資料入力を開く",
-    recordArchived: "記録を保管しました。",
+    recordArchived: "記録をアーカイブしました。",
     recordRestored: "記録を復元しました。",
   },
   zh: {
@@ -128,6 +135,7 @@ const copyByLocale = {
     branchPropertyDesc: "按物件查看地址、房号、租金和费用。",
     keyword: "关键字",
     lifecycle: "记录状态",
+    actions: "操作",
     searchPlaceholder: "搜索姓名、物件、案件、资料名",
     filter: "筛选",
     clear: "清除关键词",
@@ -137,6 +145,10 @@ const copyByLocale = {
     createCase: "新建案件",
     party: "主体",
     property: "物件",
+    propertyListTitle: "物件列表",
+    propertyTotal: "共 {count} 套物件",
+    propertySearchPlaceholder: "搜索物件名称、假名、邮编、地址、区域、栋、楼层、房号或地番",
+    area: "区域",
     taskUpdated: "更新",
     noResults: "当前条件没有结果。",
     clearFilters: "清除关键词",
@@ -189,6 +201,7 @@ const copyByLocale = {
     branchPropertyDesc: "주소, 호수, 임대료, 비용을 매물별로 확인합니다.",
     keyword: "검색어",
     lifecycle: "기록 상태",
+    actions: "작업",
     searchPlaceholder: "이름, 매물, 안건, 자료명 검색",
     filter: "필터",
     clear: "키워드 지우기",
@@ -198,6 +211,10 @@ const copyByLocale = {
     createCase: "안건 새로 만들기",
     party: "관계자",
     property: "매물",
+    propertyListTitle: "매물 목록",
+    propertyTotal: "매물 {count}건",
+    propertySearchPlaceholder: "매물명·후리가나·우편번호·주소·지역·동·층·호실·지번 검색",
+    area: "지역",
     taskUpdated: "업데이트",
     noResults: "현재 조건에 맞는 결과가 없습니다.",
     clearFilters: "키워드 지우기",
@@ -472,6 +489,7 @@ async function OrganizeCenterContent({ locale, params }: { locale: Locale; param
       lifecycleStatus: item.status ?? "active",
       title: item.name,
       subtitle: item.area,
+      propertyIdentity: item.propertyIdentity,
       relation: copy.propertyRelationHint,
       relationLabel: copy.relationProperty,
       href: `/properties/${encodeURIComponent(item.id)}/edit`,
@@ -490,6 +508,7 @@ async function OrganizeCenterContent({ locale, params }: { locale: Locale; param
     lifecycleStatus: item.lifecycleStatus,
     title: item.title,
     subtitle: item.subtitle,
+    propertyIdentity: item.propertyIdentity,
     relation: item.relation,
     relationLabel: item.relationLabel,
     relatedObjects: item.relatedObjects,
@@ -523,6 +542,7 @@ export default async function OrganizeCenterPage({ searchParams }: OrganizeCente
     searchParams ?? Promise.resolve({} as OrganizeCenterQuery),
   ]);
   const copy = copyByLocale[locale];
+  const isPropertyList = params.type === "property";
   const flashMessage = params.flash === "record_archived"
     ? copy.recordArchived
     : params.flash === "record_restored"
@@ -530,8 +550,14 @@ export default async function OrganizeCenterPage({ searchParams }: OrganizeCente
       : undefined;
 
   return (
-    <PageFrame className="bd-page bd-organize-page space-y-6 pb-16">
-      <PageHeader className="bd-page-header" title={copy.title} description={copy.description} />
+    <PageFrame className={`bd-page bd-organize-page space-y-6 pb-16${isPropertyList ? " bd-property-list-page" : ""}`}>
+      <PageHeader className="bd-page-header" title={isPropertyList ? copy.propertyListTitle : copy.title} description={isPropertyList ? undefined : copy.description}>
+        {isPropertyList ? (
+          <Link className="bd-property-list-up" href={normalizeOrganizeReturnTo(params.returnTo) ?? "/organize-center"}>
+            <span aria-hidden="true">←</span> {copy.backToSelector}
+          </Link>
+        ) : null}
+      </PageHeader>
       <PageFlashBanner message={flashMessage} />
 
       <Suspense fallback={<OrganizeCenterLoading copy={copy} params={params} />}>

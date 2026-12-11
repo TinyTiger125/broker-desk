@@ -1,9 +1,11 @@
+import {PropertyListFilters} from "@/components/property-list-filters";
 import Link from "next/link";
 import { redirect } from "next/navigation";
 import { ArchiveRecordButton } from "@/components/archive-record-button";
 import { ListReportShell, PageFrame, PageHeader, StateSurface } from "@/components/layout-system";
 import { ListReturnState } from "@/components/list-return-state";
 import { PageFlashBanner } from "@/components/page-flash-banner";
+import { PartiesDesktopList } from "@/components/party-desktop-list";
 import { listHubParties, type HubPartyItem } from "@/lib/hub";
 import { t } from "@/lib/i18n";
 import { getLocale } from "@/lib/locale";
@@ -61,8 +63,8 @@ const partiesCopy = {
     corporate: "法人",
     individual: "個人",
     lifecycle: "記録状態",
-    active: "未保管",
-    archived: "保管済み",
+    active: "未アーカイブ",
+    archived: "アーカイブ済み",
     all: "すべて",
     filter: "検索",
     noParties: "登録されている関係者はまだありません。",
@@ -76,7 +78,7 @@ const partiesCopy = {
     page: (current: number, total: number) => `${current} / ${total}ページ`,
     previous: "前のページ",
     next: "次のページ",
-    pageTitle: "関係者",
+    pageTitle: "関係者（個人・法人）",
     name: "関係者名",
     role: "役割",
     type: "種別",
@@ -89,7 +91,7 @@ const partiesCopy = {
     updated: "関係者を更新しました。",
     archivedFeedback: "関係者をアーカイブしました。",
     restoredFeedback: "関係者を復元しました。",
-    backToWorkbench: "ワークベンチに戻る",
+    backToWorkbench: "ホームへ戻る",
     readOnly: "会社メンバーに公開／読み取り専用",
     ownerReadOnly: "現在のアカウントは閲覧のみです。",
     pendingReview: "本人確認資料の確認待ち",
@@ -298,7 +300,8 @@ export default async function PartiesPage({ searchParams }: PartiesPageProps) {
                     <Link href={clearHref} className="inline-flex min-h-11 items-center text-sm font-bold text-slate-700 hover:text-[#002fa7] focus-visible:outline focus-visible:outline-[length:var(--bd-focus-ring-width)] focus-visible:outline-[color:var(--bd-focus-ring-color)] focus-visible:outline-offset-[var(--bd-focus-ring-offset)]">{copy.clear}</Link>
                   ) : null}
                 </div>
-                <form action="/parties" method="get" className="grid gap-3 lg:grid-cols-[minmax(240px,1fr)_auto_auto_auto]">
+                <div className="hidden lg:block"><PropertyListFilters key={query+type+lifecycle} action="/parties" query={query} label={copy.searchLabel} placeholder={copy.searchPlaceholder} fields={[{name:"type",label:copy.type,value:type,options:[{value:"all",label:copy.all},{value:"individual",label:copy.individual},{value:"corporate",label:copy.corporate}]},{name:"lifecycle",label:copy.lifecycle,value:lifecycle,options:[{value:"active",label:copy.active},{value:"archived",label:copy.archived},{value:"all",label:copy.all}]}]} submit={copy.filter} clear={copy.clear}/></div>
+                <form action="/parties" method="get" className="grid gap-3 lg:hidden">
                   <label className="sr-only" htmlFor="party-query">{copy.searchLabel}</label>
                   <input
                     id="party-query"
@@ -360,6 +363,37 @@ export default async function PartiesPage({ searchParams }: PartiesPageProps) {
               />
             ) : undefined}
             results={!readError && filtered.length > 0 ? (
+              <>
+                <PartiesDesktopList
+                  records={visibleParties}
+                  total={filtered.length}
+                  page={safePage}
+                  pageCount={pageCount}
+                  locale={locale}
+                  returnTo={returnTo}
+                  labels={{
+                    name: copy.name,
+                    contact: copy.contact,
+                    type: copy.type,
+                    role: copy.role,
+                    status: copy.status,
+                    actions: copy.actions,
+                    corporate: copy.corporate,
+                    individual: copy.individual,
+                    active: copy.active,
+                    archived: copy.archived,
+                    results: copy.results,
+                    total: copy.resultRange(0, 0, filtered.length),
+                    currentPage: copy.page(safePage, pageCount),
+                    pendingReview: copy.pendingReview,
+                    relationTree: copy.relationTree,
+                    open: locale === "zh" ? "打开" : locale === "ko" ? "열기" : "開く",
+                    noValue: notSet,
+                    companyRead: copy.readOnly,
+                    ownerReadOnly: copy.ownerReadOnly,
+                  }}
+                />
+              <div className="lg:hidden">
               <div role="table" aria-label={copy.results}>
                 <div role="rowgroup">
                   <div role="row" className="hidden gap-4 border-b border-slate-200/80 bg-slate-50/70 px-5 py-2 text-xs font-bold uppercase tracking-wide text-slate-500 lg:grid lg:grid-cols-[minmax(12rem,1.2fr)_minmax(11rem,1fr)_minmax(7rem,.65fr)_minmax(9rem,.9fr)_minmax(6rem,.55fr)_auto] lg:items-center">
@@ -427,6 +461,8 @@ export default async function PartiesPage({ searchParams }: PartiesPageProps) {
                   })}
                 </div>
               </div>
+              </div>
+              </>
             ) : undefined}
           />
         </section>

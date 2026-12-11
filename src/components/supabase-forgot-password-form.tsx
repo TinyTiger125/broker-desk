@@ -1,9 +1,22 @@
 "use client";
+import { Alert, Button, Card, Input } from "antd";
 
 import { useState } from "react";
 import { createSupabaseBrowserClient } from "@/lib/supabase/client";
+import type { Locale } from "@/lib/locale";
 
-export function SupabaseForgotPasswordForm() {
+export function SupabaseForgotPasswordForm({ locale = "zh" }: { locale?: Locale }) {
+  const copy = locale === "ja"
+    ? {
+        success: "有効なアカウントに登録されたメールアドレスであれば、パスワード再設定メールを送信しました。受信トレイを確認してください。",
+        email: "メールアドレス",
+        submit: "再設定メールを送信",
+      }
+    : {
+        success: "如果邮箱对应有效账户，密码重置邮件已发送。请检查收件箱。",
+        email: "邮箱",
+        submit: "发送重置邮件",
+      };
   const [email, setEmail] = useState("");
   const [submitted, setSubmitted] = useState(false);
   const [pending, setPending] = useState(false);
@@ -25,16 +38,16 @@ export function SupabaseForgotPasswordForm() {
   }
 
   if (submitted) {
-    return <p role="status" className="border border-slate-200 bg-white p-6 text-sm leading-6 text-slate-700">如果邮箱对应有效账户，密码重置邮件已发送。请检查收件箱。</p>;
+    return <Alert role="status" showIcon type="success" title={copy.success}/>;
   }
 
   return (
-    <form onSubmit={submit} className="grid gap-4 border border-slate-200 bg-white p-6 shadow-sm sm:p-8">
+    <Card><form onSubmit={submit} className="grid gap-4">
       <label className="grid gap-2 text-sm font-bold text-slate-900">
-        <span>邮箱</span>
-        <input required type="email" autoComplete="email" value={email} onChange={(event) => setEmail(event.target.value)} className="min-h-11 border border-slate-300 px-3 font-normal outline-none focus:border-slate-950" />
+        <span>{copy.email}</span>
+        <Input required type="email" autoComplete="email" value={email} onChange={(event) => setEmail(event.target.value)} />
       </label>
-      <button type="submit" disabled={pending} className="min-h-11 border border-slate-950 bg-slate-950 px-4 text-sm font-bold text-white disabled:opacity-60">{pending ? "…" : "发送重置邮件"}</button>
-    </form>
+      <Button type="primary" htmlType="submit" loading={pending} disabled={pending}>{pending ? "…" : copy.submit}</Button>
+    </form></Card>
   );
 }

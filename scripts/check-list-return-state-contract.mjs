@@ -586,11 +586,19 @@ function analyzeAppNav(source) {
   const markedHeaders = visit(liveReturn, (node) => ts.isJsxElement(node)
     && node.openingElement.tagName.getText(tree) === "header"
     && Boolean(jsxAttribute(node.openingElement, "data-app-shell-top-occluder")));
-  assert.equal(markedHeaders.length, 2, "AppNav must mark exactly its real mobile and desktop top headers");
-  for (const header of markedHeaders) assertReachable(header, liveReturn, "AppShell top occluder marker");
-  const classes = markedHeaders.map((header) => jsxStringAttribute(header.openingElement, "className"));
-  assert.equal(classes.filter((value) => value.includes("app-mobile-header") && value.includes("sticky") && value.includes("top-0") && value.includes("lg:hidden")).length, 1, "the real mobile sticky header must own one semantic occluder marker");
-  assert.equal(classes.filter((value) => value.includes("app-desktop-header") && value.includes("fixed") && value.includes("top-0") && value.includes("lg:flex")).length, 1, "the real desktop fixed header must own one semantic occluder marker");
+  assert.equal(markedHeaders.length, 1, "AppNav must mark its mobile header");
+  assertReachable(markedHeaders[0], liveReturn, "mobile header");
+  assert.match(jsxStringAttribute(markedHeaders[0].openingElement, "className"), /app-mobile-header.*sticky.*top-0.*lg:hidden/);
+  const shells=visit(liveReturn, n => ts.isJsxSelfClosingElement(n) && n.tagName.getText(tree)==="PropertyNativeShell");
+  assert.equal(shells.length,1,"Exactly one desktop shell must be mounted");
+  assertReachable(shells[0],liveReturn,"desktop shell mount");
+  const desktop = parse(readFileSync(resolve(root,"src/components/property-native-shell.tsx"),"utf8"),"property-native-shell.tsx");
+  const render = finalReturn(directFunction(desktop,"PropertyNativeShell"),"PropertyNativeShell");
+  const headers = visit(render,n=>ts.isJsxElement(n) && Boolean(jsxAttribute(n.openingElement,"data-app-shell-top-occluder")));
+  assert.equal(headers.length,1);
+  assert.equal(headers[0].openingElement.tagName.getText(desktop),"Layout.Header");
+  assertReachable(headers[0],render,"desktop header");
+  assert.match(readFileSync(resolve(root,"src/app/globals.css"),"utf8"),/\.bd-native-property-shell > header\s*\{position:fixed;inset:0 0 auto/);
 }
 
 function compileFunction(source, filename, name) {

@@ -23,7 +23,7 @@ function assertTenantCreateActionAtomicity(source) {
   assert(!source.includes("await addAuditLog("), "platform create Action must not split tenant creation from its audit writer");
 }
 
-function assertPlatformNavigation({ navSource, mainNavSource, routeTitleSource, accountsPageSource, templatesPageSource }) {
+function assertPlatformNavigation({ navSource, shellSource, mainNavSource, routeTitleSource, accountsPageSource, templatesPageSource }) {
   assert(navSource.split("getPlatformOwnerSession()").length === 2, "AppNav must reuse exactly one platform-session resolution");
   assert(navSource.includes("const hasPlatformAccess = Boolean(platformSession)"), "platform navigation visibility must derive only from the shared platform session");
   assert(!navSource.includes("clerkEnabled || hasPlatformAccess") && !navSource.includes("isConfiguredPlatformOwnerUser"), "platform navigation must not use Clerk/configured-only authority");
@@ -32,8 +32,9 @@ function assertPlatformNavigation({ navSource, mainNavSource, routeTitleSource, 
     assert(navSource.includes(text), `platform navigation locale copy must include ${text}`);
   }
   assert(navSource.includes("const platformLinks = hasPlatformAccess ? getPlatformLinks(locale) : []"), "platform links must be absent without persisted platform access");
-  assert(navSource.split('data-platform-admin-group').length === 4, "platform group must render once in the mobile menu, desktop sidebar, and desktop header menu");
-  assert((navSource.match(/platformLinks\.length > 0 \?/g) ?? []).length === 3, "mobile menu, desktop sidebar, and desktop header menu must each guard platform links with the shared access result");
+  assert(navSource.split('data-platform-admin-group').length === 3, "platform group must render once in each responsive account/workspace menu");
+  assert((navSource.match(/platformLinks\.length > 0 \?/g) ?? []).length === 2, "mobile and desktop header menus must each guard platform links with the shared access result");
+  assert(shellSource.includes("platformLinks.map") && shellSource.includes("items={[...items,...platformLinks.map"), "desktop sidebar must consume the already-authorized platform links");
 
   assert(mainNavSource.includes('"/platform/accounts": "admin_panel_settings"') && mainNavSource.includes('"/platform/templates": "dashboard_customize"'), "platform navigation links must have stable icons and active-link callers");
   assert(routeTitleSource.includes('pathname.startsWith("/platform/accounts")') && routeTitleSource.includes('pathname.startsWith("/platform/templates")'), "platform routes must have explicit route-title branches");
@@ -89,7 +90,7 @@ const PLATFORM_FLASH_EXPECTATIONS = {
   },
   invitation_sent: {
     tone: "success",
-    ja: "遠端認証サービスが招待作成を受け付けました。受信箱への到達は確認されていません。",
+    ja: "外部認証サービスが招待作成を受け付けました。受信箱への到達は確認されていません。",
     zh: "远端身份服务已受理邀请创建请求，尚未确认收件箱到达。",
     ko: "원격 인증 서비스가 초대 생성 요청을 접수했습니다. 받은편지함 도착은 확인되지 않았습니다.",
   },
@@ -101,7 +102,7 @@ const PLATFORM_FLASH_EXPECTATIONS = {
   },
   invitation_delivery_uncertain: {
     tone: "warning",
-    ja: "アカウントは作成済みです。遠端認証サービスが招待作成を受け付けた可能性がありますが、結果と受信箱への到達を確認できませんでした。むやみに再送せず、遠端認証サービスと既存アカウントの招待状態を先に確認してください。",
+    ja: "アカウントは作成済みです。外部認証サービスが招待作成を受け付けた可能性がありますが、結果と受信箱への到達を確認できませんでした。むやみに再送せず、外部認証サービスと既存アカウントの招待状態を先に確認してください。",
     zh: "账户已存在；远端身份服务可能已受理邀请创建，但结果和收件箱到达未能确认。请勿盲目重发，先核对远端身份服务与现有账户的邀请状态。",
     ko: "계정은 이미 존재합니다. 원격 인증 서비스가 초대 생성을 접수했을 수 있지만 결과와 받은편지함 도착을 확인하지 못했습니다. 무작정 다시 보내지 말고 원격 인증 서비스와 기존 계정의 초대 상태를 먼저 확인해 주세요.",
   },
@@ -1548,7 +1549,8 @@ assert(postgres.includes("return withTransaction(async (client)") && postgres.in
 assert(session.includes('"service_unavailable"') && session.includes("requireTenantReadOnlySession"), "tenant session must separate business and restricted read-only access");
 assert(platformSession.includes("getPlatformOwnerSession"), "platform authorization must expose one shared resolver");
 assert(nav.includes("getPlatformOwnerSession") && !nav.includes("clerkEnabled || hasPlatformAccess"), "platform navigation must use the real shared authorization result");
-assertPlatformNavigation({ navSource: nav, mainNavSource: mainNav, routeTitleSource: routeTitle, accountsPageSource: platformPage, templatesPageSource: platformTemplatesPage });
+const nativeShell = read("src/components/property-native-shell.tsx");
+assertPlatformNavigation({ navSource: nav, shellSource: nativeShell, mainNavSource: mainNav, routeTitleSource: routeTitle, accountsPageSource: platformPage, templatesPageSource: platformTemplatesPage });
 for (const [label, sources] of [
   ["configured-only platform navigation", { navSource: replaceRequired(nav, "const hasPlatformAccess = Boolean(platformSession)", "const hasPlatformAccess = clerkEnabled || Boolean(platformSession)", "configured-only platform navigation") }],
   ["missing official template link", { navSource: replaceRequired(nav, 'href: "/platform/templates"', 'href: "/templates"', "missing official template link") }],
@@ -1560,6 +1562,7 @@ for (const [label, sources] of [
   try {
     assertPlatformNavigation({
       navSource: sources.navSource ?? nav,
+      shellSource: nativeShell,
       mainNavSource: sources.mainNavSource ?? mainNav,
       routeTitleSource: sources.routeTitleSource ?? routeTitle,
       accountsPageSource: platformPage,

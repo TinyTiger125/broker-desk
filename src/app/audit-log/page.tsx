@@ -1,8 +1,8 @@
-import Link from "next/link";
 import { formatDate } from "@/lib/format";
 import { listAuditLogs, listUsers } from "@/lib/data";
 import { getLocale, type Locale } from "@/lib/locale";
 import { requireTenantSession } from "@/lib/tenant-session";
+import { Button, Card, Input } from "antd";
 
 export const dynamic = "force-dynamic";
 
@@ -197,17 +197,17 @@ export default async function AuditLogPage({ searchParams }: AuditLogPageProps) 
 
   return (
     <div className="space-y-6">
+      <Card variant="borderless" className="bd-antd-surface" styles={{ body: { padding: 24 } }}>
       <header className="flex flex-wrap items-end justify-between gap-3">
         <div>
           <h1 className="text-3xl font-bold tracking-tight text-slate-900">{copy.title}</h1>
           <p className="mt-1 text-sm text-slate-600">{copy.subtitle}</p>
         </div>
-        <Link href="/workspace" className="rounded-lg border border-slate-300 px-3 py-2 text-sm text-slate-700 hover:bg-slate-100">
-          {copy.backToWorkspace}
-        </Link>
+        <Button href="/workspace">{copy.backToWorkspace}</Button>
       </header>
+      </Card>
 
-      <section className="rounded-xl border border-slate-200 bg-white p-4 shadow-sm">
+      <Card variant="borderless" className="bd-antd-surface" styles={{ body: { padding: 16 } }}>
         <form action="/audit-log" method="get" className="grid gap-3 md:grid-cols-7">
           <label className="space-y-1">
             <span className="text-xs font-semibold text-slate-600">{copy.preset}</span>
@@ -260,23 +260,19 @@ export default async function AuditLogPage({ searchParams }: AuditLogPageProps) 
           </label>
           <label className="space-y-1 md:col-span-2">
             <span className="text-xs font-semibold text-slate-600">{copy.query}</span>
-            <input name="q" defaultValue={query} className="w-full rounded-lg border border-slate-200 bg-slate-50 px-2.5 py-2 text-sm" />
+            <Input name="q" defaultValue={query} placeholder={copy.query} />
           </label>
           <div className="flex items-end gap-2 md:col-span-5">
-            <button type="submit" className="rounded-lg bg-slate-900 px-3 py-2 text-sm font-semibold text-white hover:bg-slate-700">
+            <Button type="primary" htmlType="submit">
               {copy.apply}
-            </button>
-            <Link href="/audit-log" className="rounded-lg border border-slate-300 px-3 py-2 text-sm text-slate-700 hover:bg-slate-100">
-              {copy.reset}
-            </Link>
-            <Link href={exportHref} className="rounded-lg border border-slate-300 px-3 py-2 text-sm text-slate-700 hover:bg-slate-100">
-              {copy.exportCsv}
-            </Link>
+            </Button>
+            <Button href="/audit-log">{copy.reset}</Button>
+            <Button href={exportHref}>{copy.exportCsv}</Button>
           </div>
         </form>
-      </section>
+      </Card>
 
-      <section className="overflow-hidden rounded-xl border border-slate-200 bg-white shadow-sm">
+      <Card variant="borderless" className="bd-antd-surface overflow-hidden" styles={{ body: { padding: 0 } }}>
         <div className="hidden overflow-x-auto md:block">
           <table className="w-full border-collapse text-left">
             <thead className="bg-slate-50">
@@ -324,7 +320,7 @@ export default async function AuditLogPage({ searchParams }: AuditLogPageProps) 
           ))}
         </div>
         {filteredLogs.length === 0 ? <p className="px-4 py-8 text-center text-sm text-slate-500">{copy.noLogs}</p> : null}
-      </section>
+      </Card>
     </div>
   );
 }

@@ -16,7 +16,7 @@ import { listHubParties } from "@/lib/hub";
 import { getLocale } from "@/lib/locale";
 import { requireTenantSession } from "@/lib/tenant-session";
 import { createRequestContext } from "@/lib/visibility-resolver";
-
+import { Card } from "antd";
 export const dynamic = "force-dynamic";
 
 const outputCenterCopy = {
@@ -85,7 +85,7 @@ const outputCenterCopy = {
     guaranteePrimaryTitle: "出力",
     guaranteePrimaryPanelTitle: "確認",
     guaranteePrimaryDesc: "案件を選び、不足項目を確認してから申込書を出します。",
-    guaranteeNextAction: "次にやること",
+    guaranteeNextAction: "次の操作",
     guaranteeChecklist: "確認が必要な項目",
     guaranteeChecklistHint: "グループ別の進捗は案件資料の完全度を示すもので、この申込書の必須項目の完了度とは異なります。申込書に表示された必須の不足項目を補ってください。",
     outputPathCase: "案件",
@@ -120,7 +120,7 @@ const outputCenterCopy = {
     guaranteePreviewNeedsCase: "案件を選択すると、確認済みデータを使って申込書を出せます。",
     guaranteeSourceConfirmed: "確認済み案件データ",
     guaranteeSourceDraft: "申込書追加情報",
-    guaranteeSourceCandidate: "読取内容（確認が必要）",
+    guaranteeSourceCandidate: "読み取り内容（未確認）",
     guaranteeSourceMissing: "未入力",
     guaranteeCaseLink: "案件を確認",
     guaranteeImportLink: "資料を読み取る",
@@ -859,7 +859,7 @@ export default async function OutputCenterPage({ searchParams }: OutputCenterPag
       ) : null}
 
       {shouldShowGuaranteeFlow ? (
-      <section className="rounded border border-slate-300 bg-white p-4">
+      <Card variant="borderless" className="rounded border border-slate-300 bg-white" styles={{ body: { padding: 16 } }}>
         <div className="flex flex-col gap-4 lg:flex-row lg:items-start lg:justify-between">
           <div>
             <p className="text-xs font-black text-[#002FA7]">{copy.guaranteeCase}</p>
@@ -891,7 +891,7 @@ export default async function OutputCenterPage({ searchParams }: OutputCenterPag
             ) : null}
           </div>
         </div>
-      </section>
+      </Card>
       ) : null}
 
       {shouldShowGuaranteeFlow && !selectedCase ? (

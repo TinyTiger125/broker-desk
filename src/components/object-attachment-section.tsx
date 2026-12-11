@@ -1,3 +1,4 @@
+import {SubjectAttachmentPanel} from "./subject-attachment-panel";
 import { uploadObjectAttachmentAction } from "@/app/actions";
 import { ObjectAttachmentList, OBJECT_ATTACHMENT_CATEGORY_LABELS, OBJECT_ATTACHMENT_COPY } from "@/components/object-attachment-list";
 import type { Locale } from "@/lib/locale";
@@ -8,7 +9,7 @@ export { ObjectAttachmentList } from "@/components/object-attachment-list";
 export { OBJECT_ATTACHMENT_CATEGORY_LABELS as CATEGORY_LABELS, OBJECT_ATTACHMENT_COPY as COPY } from "@/components/object-attachment-list";
 
 export function ObjectAttachmentSection({
-  locale, targetType, targetId, items, canWrite, listClassName,
+  locale, targetType, targetId, items, canWrite, listClassName, nativeSubject=false,
 }: {
   locale: Locale;
   targetType: ObjectAttachmentTargetType;
@@ -16,9 +17,11 @@ export function ObjectAttachmentSection({
   items: ObjectAttachmentItem[];
   canWrite: boolean;
   listClassName?: string;
+  nativeSubject?:boolean;
 }) {
   const text = OBJECT_ATTACHMENT_COPY[locale];
   const labels = OBJECT_ATTACHMENT_CATEGORY_LABELS[locale];
+  if(nativeSubject || targetType === "property" || targetType === "case") return <SubjectAttachmentPanel title={text.title} description={text.desc} categoryLabel={text.category} fileLabel={text.file} uploadLabel={text.upload} action={uploadObjectAttachmentAction} targetType={targetType} targetId={targetId} canWrite={canWrite} options={OBJECT_ATTACHMENT_CATEGORIES.map(value=>({value,label:labels[value]}))}><ObjectAttachmentList locale={locale} items={items} className={listClassName}/></SubjectAttachmentPanel>;
   return (
     <section id="object-attachments" className="scroll-mt-24 overflow-hidden rounded-2xl border border-slate-200 bg-white shadow-sm">
       <div className="border-b border-slate-100 p-5">

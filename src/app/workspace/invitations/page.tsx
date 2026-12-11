@@ -1,3 +1,4 @@
+import { Card } from "antd";
 import Link from "next/link";
 import { getDefaultUser, listPendingTenantInvitations } from "@/lib/data";
 import { getLocale } from "@/lib/locale";
@@ -18,7 +19,7 @@ export default async function WorkspaceInvitationsPage() {
 
   return (
     <section className="broker-desk-auth-route flex min-h-screen items-center justify-center bg-[#f8f9ff] px-5 py-10 sm:px-8">
-      <div className="w-full max-w-2xl border border-slate-200 bg-white p-6 shadow-sm sm:p-8">
+      <Card className="w-full max-w-2xl">
         <p className="text-sm font-black uppercase tracking-[0.14em] text-[#1960a3]">Broker Desk</p>
         <h1 className="mt-3 text-3xl font-black text-slate-950">{title}</h1>
         <div className="mt-6 grid gap-3">
@@ -40,7 +41,7 @@ export default async function WorkspaceInvitationsPage() {
           ))}
         </div>
         <Link href="/workspace" className="mt-7 inline-flex min-h-10 items-center border border-slate-300 px-4 text-sm font-bold text-slate-900 hover:bg-slate-50">{back}</Link>
-      </div>
+      </Card>
     </section>
   );
 }

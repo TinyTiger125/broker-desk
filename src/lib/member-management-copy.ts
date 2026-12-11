@@ -5,7 +5,7 @@ export const MEMBER_CAPABILITY_PRESETS = ["company_owner", "company_form_admin",
 
 export const MEMBER_CAPABILITY_LABELS: Record<TenantCapabilityPreset, Record<Locale, string>> = {
   company_owner: { ja: "会社の責任者", zh: "公司负责人", ko: "회사 책임자" },
-  company_form_admin: { ja: "会社フォーム管理者", zh: "公司表格管理员", ko: "회사 양식 관리자" },
+  company_form_admin: { ja: "書式管理者", zh: "公司表格管理员", ko: "회사 양식 관리자" },
   ordinary_member: { ja: "一般メンバー", zh: "普通成员", ko: "일반 멤버" },
 };
 
@@ -29,7 +29,7 @@ export const MEMBER_CAPABILITY_DESCRIPTIONS: Record<TenantCapabilityPreset, Reco
 
 export const MEMBERSHIP_STATUS_LABELS: Record<TenantMembershipStatus, Record<Locale, string>> = {
   active: { ja: "所属中", zh: "已加入", ko: "소속 중" },
-  invited: { ja: "所属待ち", zh: "待加入", ko: "소속 대기" },
+  invited: { ja: "参加待ち", zh: "待加入", ko: "소속 대기" },
   suspended: { ja: "利用停止中", zh: "成员关系已暂停", ko: "이용 중지" },
   removed: { ja: "メンバー登録解除済み", zh: "成员关系已解除", ko: "멤버 등록 해제" },
 };
@@ -46,16 +46,16 @@ export const INVITATION_STATUS_LABELS: Record<TenantInvitationStatus, Record<Loc
 export const INVITATION_DELIVERY_STATE_LABELS: Record<TenantInvitationDeliveryState, Record<Locale, string>> = {
   ready: { ja: "送信可能", zh: "可发送", ko: "발송 가능" },
   sending: { ja: "送信中", zh: "发送中", ko: "발송 중" },
-  unknown: { ja: "送信結果を要確認", zh: "发送结果待确认", ko: "발송 결과 확인 필요" },
-  provider_accepted: { ja: "認証サービス受付済み（受信未確認）", zh: "身份认证服务已受理（未确认收件）", ko: "인증 서비스 접수됨 (수신 미확인)" },
+  unknown: { ja: "送信結果の確認が必要", zh: "发送结果待确认", ko: "발송 결과 확인 필요" },
+  provider_accepted: { ja: "認証サービス受付済み（到達未確認）", zh: "身份认证服务已受理（未确认收件）", ko: "인증 서비스 접수됨 (수신 미확인)" },
 };
 
 export function getMemberManagementCopy(locale: Locale) {
   return {
-    title: locale === "zh" ? "公司成员与权限" : locale === "ko" ? "회사 멤버와 권한" : "会社メンバーと権限",
+    title: locale === "zh" ? "公司成员与权限" : locale === "ko" ? "회사 멤버와 권한" : "メンバー・権限管理",
     subscriptionSummary: locale === "zh" ? "订阅摘要" : locale === "ko" ? "구독 요약" : "契約概要",
-    purchasedSeats: locale === "zh" ? "总席位" : locale === "ko" ? "전체 좌석" : "総席数",
-    servicePeriod: locale === "zh" ? "服务期间" : locale === "ko" ? "서비스 기간" : "サービス期間",
+    purchasedSeats: locale === "zh" ? "总席位" : locale === "ko" ? "전체 좌석" : "契約ユーザー数",
+    servicePeriod: locale === "zh" ? "服务期间" : locale === "ko" ? "서비스 기간" : "利用期間",
     serviceBlocked: locale === "zh" ? "当前服务状态只允许查看摘要和成员；业务操作与成员变更已暂停。" : locale === "ko" ? "현재 서비스 상태에서는 요약과 멤버만 볼 수 있으며 업무 작업과 멤버 변경은 중지됩니다." : "現在のサービス状態では概要とメンバーのみ閲覧でき、業務操作とメンバー変更は停止されています。",
     subtitle:
       locale === "zh"
@@ -69,15 +69,15 @@ export function getMemberManagementCopy(locale: Locale) {
         ? "选择权限范围后发送邀请。对方明确接受前不会成为公司成员。"
         : locale === "ko"
           ? "권한 범위를 선택해 초대합니다. 상대가 명시적으로 수락하기 전에는 회사 멤버가 되지 않습니다."
-          : "権限の範囲を選んで招待します。相手が明示的に承諾するまでは会社メンバーになりません。",
+          : "付与する権限を選び、招待を送信してください。招待された方が承諾すると、会社のメンバーとして登録されます。",
     permissionGuide: locale === "zh" ? "权限范围说明" : locale === "ko" ? "권한 범위 안내" : "権限範囲の説明",
     name: locale === "zh" ? "姓名" : locale === "ko" ? "이름" : "氏名",
-    email: locale === "zh" ? "邮箱" : locale === "ko" ? "이메일" : "メール",
+    email: locale === "zh" ? "邮箱" : locale === "ko" ? "이메일" : "メールアドレス",
     role: locale === "zh" ? "权限范围" : locale === "ko" ? "권한 범위" : "権限範囲",
     status: locale === "zh" ? "状态" : locale === "ko" ? "상태" : "状態",
-    membershipStatus: locale === "zh" ? "成员关系状态" : locale === "ko" ? "소속 상태" : "所属状態",
-    invitationStatus: locale === "zh" ? "邀请状态" : locale === "ko" ? "초대 상태" : "招待状態",
-    invitationDeliveryState: locale === "zh" ? "发送状态" : locale === "ko" ? "발송 상태" : "送信状態",
+    membershipStatus: locale === "zh" ? "成员关系状态" : locale === "ko" ? "소속 상태" : "メンバーの状態",
+    invitationStatus: locale === "zh" ? "邀请状态" : locale === "ko" ? "초대 상태" : "招待の状態",
+    invitationDeliveryState: locale === "zh" ? "发送状态" : locale === "ko" ? "발송 상태" : "送信状況",
     invitationDeliveryRecovery: locale === "zh"
         ? "请先在身份认证服务核对邀请；必要时手动撤销服务侧邀请，再停止本地记录并重新邀请。"
       : locale === "ko"
@@ -91,8 +91,8 @@ export function getMemberManagementCopy(locale: Locale) {
     actions: locale === "zh" ? "操作" : locale === "ko" ? "작업" : "操作",
     saveRole: locale === "zh" ? "保存权限" : locale === "ko" ? "권한 저장" : "権限を保存",
     suspend: locale === "zh" ? "停用" : locale === "ko" ? "중지" : "停止",
-    reactivate: locale === "zh" ? "恢复" : locale === "ko" ? "재활성화" : "再有効化",
-    sendInvite: locale === "zh" ? "发送邀请" : locale === "ko" ? "초대 보내기" : "招待送信",
+    reactivate: locale === "zh" ? "恢复" : locale === "ko" ? "재활성화" : "利用を再開",
+    sendInvite: locale === "zh" ? "发送邀请" : locale === "ko" ? "초대 보내기" : "招待を送信",
     sendingInvite: locale === "zh" ? "发送中…" : locale === "ko" ? "전송 중…" : "送信中…",
     revokeInvite: locale === "zh" ? "撤销邀请" : locale === "ko" ? "초대 취소" : "招待を取り消す",
     remove: locale === "zh" ? "移除成员" : locale === "ko" ? "멤버 제거" : "メンバーを削除",
@@ -124,7 +124,7 @@ export function getMemberManagementCopy(locale: Locale) {
         ? "邀请发送后保持邀请中；受邀者使用匹配邮箱明确接受后，才会成为公司成员。"
         : locale === "ko"
           ? "초대 후에는 초대 중 상태로 유지됩니다. 초대받은 이메일로 명시적으로 수락해야 회사 멤버가 됩니다."
-          : "招待後は招待中のまま保持され、招待先のメールアドレスで明示的に承諾してから会社メンバーになります。",
+          : "招待先のメールアドレスで招待を承諾すると、会社のメンバーとして登録されます。それまでは招待中の状態が続きます。",
     memberList: locale === "zh" ? "成员列表" : locale === "ko" ? "멤버 목록" : "メンバー一覧",
     memberCount: (count: number) =>
       locale === "zh" ? `${count} 名成员` : locale === "ko" ? `멤버 ${count}명` : `${count}名のメンバー`,
@@ -149,12 +149,12 @@ export function getMemberManagementCopy(locale: Locale) {
 export function getMemberManagementFlash(locale: Locale, flash?: string) {
   const messages: Record<string, Record<Locale, string>> = {
     member_invited: {
-      ja: "認証サービスが招待作成を受け付けました。受信箱への到達は確認されておらず、受け入れられるまで有効化されません。",
+      ja: "認証サービスが招待の作成を受け付けました。メールの到達は未確認です。招待された方が承諾するまで、メンバーとしては有効になりません。",
       zh: "身份认证服务已受理邀请创建请求；对方接受前仍处于邀请中，收件箱到达未确认。",
       ko: "인증 서비스가 초대 생성 요청을 접수했습니다. 수락 전에는 초대 중 상태이며 받은편지함 도착은 확인되지 않았습니다.",
     },
     member_invited_pending: {
-      ja: "招待を作成しました。送信設定を確認してから受け取ったメールアドレスで承諾してください。",
+      ja: "招待を作成しました。送信設定を確認し、招待された方に招待先のメールアドレスで承諾するよう案内してください。",
       zh: "已创建邀请，当前处于邀请中；请确认发送设置并让对方使用受邀邮箱接受。",
       ko: "초대를 만들었습니다. 발송 설정을 확인한 뒤 초대받은 이메일로 수락해 주세요.",
     },
@@ -164,7 +164,7 @@ export function getMemberManagementFlash(locale: Locale, flash?: string) {
       ko: "멤버는 초대 중으로 보존되었지만 초대 이메일 발송에 실패했습니다. 설정을 확인하고 다시 시도해 주세요.",
     },
     invitation_sent: {
-      ja: "認証サービスが招待作成を受け付けました。再送結果の受信箱への到達は確認されていません。",
+      ja: "認証サービスが招待の作成を受け付けました。今回再送したメールの到達は未確認です。",
       zh: "身份认证服务已受理邀请创建请求；本次重试的收件箱到达未确认。",
       ko: "인증 서비스가 초대 생성 요청을 접수했습니다. 이번 재시도의 받은편지함 도착은 확인되지 않았습니다.",
     },
@@ -186,11 +186,11 @@ export function getMemberManagementFlash(locale: Locale, flash?: string) {
       ko: "로컬 초대 기록을 중지했습니다. 인증 서비스의 초대가 취소되었다는 뜻은 아닙니다. 생성되었을 수 있다면 인증 서비스를 확인하고 필요할 때 수동으로 취소하세요.",
     },
     member_role_updated: { ja: "メンバーの権限を更新しました。", zh: "已更新成员权限。", ko: "멤버 권한을 업데이트했습니다." },
-    member_suspended: { ja: "メンバーを停止しました。", zh: "已暂停成员。", ko: "멤버를 중지했습니다." },
-    member_reactivated: { ja: "メンバーを復元しました。", zh: "已恢复成员。", ko: "멤버를 복원했습니다." },
+    member_suspended: { ja: "メンバーの利用を停止しました。", zh: "已暂停成员。", ko: "멤버를 중지했습니다." },
+    member_reactivated: { ja: "メンバーの利用を再開しました。", zh: "已恢复成员。", ko: "멤버를 복원했습니다." },
     member_removed: { ja: "メンバーを削除しました。", zh: "已移除成员。", ko: "멤버를 제거했습니다." },
     last_owner_protected: {
-      ja: "最後の有効な会社責任者は降格・停止できません。先に別の会社責任者を指定してください。",
+      ja: "利用中の会社責任者が1人しかいないため、権限の変更や利用停止はできません。先に別の会社責任者を指定してください。",
       zh: "最后一名有效公司负责人不能降级或停用。请先指定另一名公司负责人。",
       ko: "마지막 유효 회사 책임자는 권한을 낮추거나 중지할 수 없습니다. 먼저 다른 회사 책임자를 지정하세요.",
     },

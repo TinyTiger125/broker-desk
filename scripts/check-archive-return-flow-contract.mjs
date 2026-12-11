@@ -308,7 +308,7 @@ function assertCaseReturnNormalizer(source) {
 }
 
 const ORGANIZE_FLASH = {
-  ja: { recordArchived: "記録を保管しました。", recordRestored: "記録を復元しました。" },
+  ja: { recordArchived: "記録をアーカイブしました。", recordRestored: "記録を復元しました。" },
   zh: { recordArchived: "记录已归档。", recordRestored: "记录已恢复。" },
   ko: { recordArchived: "기록을 보관했습니다.", recordRestored: "기록을 복원했습니다." },
 };
@@ -572,8 +572,13 @@ const wrongReturnToCases = [
 ];
 for (const [file, functionName, mapReceiver, from, to, expected] of wrongReturnToCases) {
   const source = read(file);
-  const mutated = source.replace(from, to);
-  assert.notEqual(mutated, source, `${file} returnTo mutation target must exist`);
+  // Mutate the checked archive action, even when a sibling desktop table takes the same prop.
+  const sf = parse(file, source);
+  const ret = finalReachableReturn(directFunction(sf, functionName), sf);
+  const root = mapReceiver ? returnedMapExpression(ret.expression, mapReceiver, sf) : ret.expression;
+  const prop = jsxAttribute(oneOpening(root, "ArchiveRecordButton", sf), "returnTo");
+  assert.equal(prop?.getText(sf), from);
+  const mutated = source.slice(0, prop.getStart(sf)) + to + source.slice(prop.end);
   assert.throws(() => assertCaller(file, functionName, mapReceiver, expected, mutated), /returnTo/);
 }
 

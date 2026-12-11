@@ -4,6 +4,7 @@ import { listCaseWorkbenchFieldRules } from "@/lib/data";
 import { listCaseWorkbenchRuleCatalog } from "@/lib/case-workbench-field-rules";
 import { getLocale, type Locale } from "@/lib/locale";
 import { requireTenantSession } from "@/lib/tenant-session";
+import { Card } from "antd";
 
 export const dynamic = "force-dynamic";
 
@@ -28,6 +29,7 @@ export default async function CaseWorkbenchFieldSettingsPage({ searchParams }: C
 
   return (
     <div className="space-y-6">
+      <Card variant="borderless" className="bd-antd-surface" styles={{ body: { padding: 24 } }}>
       <header>
         <div>
           <p className="text-xs font-black uppercase tracking-[0.18em] text-indigo-700">
@@ -45,6 +47,7 @@ export default async function CaseWorkbenchFieldSettingsPage({ searchParams }: C
           </p>
         </div>
       </header>
+      </Card>
       <CaseWorkbenchFieldRulesSettings
         action={updateCaseWorkbenchFieldRulesAction}
         locale={locale}

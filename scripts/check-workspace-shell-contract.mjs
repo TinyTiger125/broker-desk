@@ -34,7 +34,15 @@ if ((page.match(/<StateSurface\b/g) ?? []).length !== 2) {
   failures.push("workspace page: error and empty states must use StateSurface exactly once each");
 }
 
-requireText(selector, 'type="button"', "workspace selector native keyboard button");
+if (selector.includes("<Button")) {
+  requireText(selector, 'htmlType="button"', "workspace selector Ant keyboard button type");
+  requireText(selector, "minHeight:64", "workspace selector Ant touch-sized option height");
+  requireText(selector, 'padding:"12px 16px"', "workspace selector Ant option padding");
+  requireText(selector, 'whiteSpace:"normal"', "workspace selector Ant natural wrapping");
+} else {
+  requireText(selector, 'type="button"', "workspace selector native keyboard button");
+  requireText(selector, "min-h-11 min-w-20 shrink-0", "workspace status touch-sized rail");
+}
 requireText(selector, "onClick={() => void chooseWorkspace(item.tenantId)}", "workspace selector button activation");
 requireText(selector, "if (pendingRef.current) return;", "workspace selector synchronous duplicate guard");
 if (selector.indexOf("if (pendingRef.current) return;") > selector.indexOf("pendingRef.current = true")) {
@@ -51,7 +59,6 @@ requireText(selector, "failedTenantIdRef", "workspace selection failure focus ta
 requireText(selector, "optionRefs.current.get(failedTenantIdRef.current)?.focus()", "workspace selection failure focus restoration");
 requireText(selector, "aria-busy={pendingTenantId !== null || undefined}", "workspace selection pending semantics");
 requireText(selector, "break-words text-base", "workspace name natural wrapping");
-requireText(selector, "min-h-11 min-w-20 shrink-0", "workspace status touch-sized rail");
 if (selector.includes("document.querySelector") || selector.includes("window.querySelector")) {
   failures.push("workspace selector: focus recovery must use scoped refs, not global DOM queries");
 }

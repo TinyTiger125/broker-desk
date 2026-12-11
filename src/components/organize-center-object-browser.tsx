@@ -1,18 +1,23 @@
 "use client";
 
-import Link from "next/link";
+import { Button as AntButton } from "antd";
 import { ArchiveRecordButton } from "@/components/archive-record-button";
 import { ListReportShell, StateSurface } from "@/components/layout-system";
 import { ListReturnState } from "@/components/list-return-state";
+import { PropertyListFilters } from "./property-list-filters";
+import { OrganizePropertyDesktopList } from "@/components/property-desktop-list";
+import { OrganizePartyDesktopList } from "@/components/party-desktop-list";
+import { CaseDesktopList } from "@/components/case-desktop-list";
+import { OrganizeCenterBranchCards } from "@/components/organize-center-branch-cards";
 import {
   Button,
   SectionHeader,
   SelectInput,
   StatusBadge,
-  Surface,
   TextInput,
 } from "@/components/ui-foundation";
 import type { Locale } from "@/lib/locale";
+import { matchesPropertyQuery, normalizePropertySearchText, type PropertyIdentity } from "@/lib/property-search";
 import type { LifecycleFilter, LifecycleStatus } from "@/lib/record-lifecycle";
 
 type ObjectType = "all" | "case" | "party" | "property";
@@ -22,6 +27,7 @@ export type OrganizeCenterBrowserItem = {
   type: Exclude<ObjectType, "all">;
   title: string;
   subtitle: string;
+  propertyIdentity?: PropertyIdentity;
   relation: string;
   relationLabel: string;
   relatedObjects?: Array<{
@@ -68,7 +74,7 @@ function getTypeIcon(type: OrganizeCenterBrowserItem["type"]) {
 }
 
 function buildSearchText(item: OrganizeCenterBrowserItem) {
-  return [item.title, item.subtitle, item.relation, ...(item.relatedObjects ?? []).map((related) => related.value)].join(" ").toLowerCase();
+  return [item.title, item.subtitle, item.relation, ...(item.relatedObjects ?? []).map((related) => related.value)].join(" ");
 }
 
 function getRelatedObjectUi(type: "party" | "property") {
@@ -78,10 +84,14 @@ function getRelatedObjectUi(type: "party" | "property") {
 }
 
 function filterItems(items: OrganizeCenterBrowserItem[], type: ObjectType, query: string) {
-  const normalizedQuery = query.trim().toLowerCase();
   return items.filter((item) => {
     if (type !== "all" && item.type !== type) return false;
-    if (normalizedQuery && !buildSearchText(item).includes(normalizedQuery)) return false;
+    if (query.trim()) {
+      const matches = item.type === "property" && item.propertyIdentity
+        ? matchesPropertyQuery(item.propertyIdentity, query)
+        : normalizePropertySearchText(buildSearchText(item)).includes(normalizePropertySearchText(query));
+      if (!matches) return false;
+    }
     return true;
   });
 }
@@ -121,45 +131,7 @@ export function OrganizeCenterObjectBrowser({
       };
     });
 
-    return (
-      <Surface as="section" className="p-4 sm:p-5">
-        {returnTo ? (
-          <Link href={returnTo} className="mb-4 inline-flex min-h-[var(--bd-control-height-touch)] items-center rounded-md border border-slate-300 bg-white px-3 py-1.5 text-xs font-bold text-slate-700 hover:bg-slate-50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#3158d8]">
-            {copy.backToSelector}
-          </Link>
-        ) : null}
-        <SectionHeader title={copy.objectCenter} />
-        <div className="mt-5 grid gap-3 sm:grid-cols-2 xl:grid-cols-3">
-          {branchCards.map((card) => (
-            <Link
-              key={card.type}
-              href={buildListHref(card.type, "", "active", 1, returnTo)}
-              data-testid={`organize-branch-${card.type}`}
-              className="group flex min-h-48 flex-col rounded-lg border border-slate-200 bg-white p-4 text-left transition hover:border-[#3158d8] hover:bg-[#f6f8ff] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#3158d8]"
-            >
-              <div className="flex items-start justify-between gap-3">
-                <span className="flex h-11 w-11 items-center justify-center rounded-lg bg-slate-100 text-[#002FA7]">
-                  <span className="material-symbols-outlined text-[22px]" aria-hidden="true">{card.icon}</span>
-                </span>
-                <span className="rounded-full bg-slate-950 px-2 py-0.5 text-[11px] font-black tabular-nums text-white">
-                  {card.total}
-                </span>
-              </div>
-              <h2 className="mt-4 text-xl font-black text-slate-950">{card.title}</h2>
-              <p className="mt-2 flex-1 text-sm font-semibold leading-6 text-slate-500">{card.description}</p>
-              <div className="mt-5 flex items-end justify-between gap-3 border-t border-slate-100 pt-4">
-                <span className="text-xs font-bold leading-5 text-slate-600">
-                  {copy.continueCheck}
-                </span>
-                <span className="material-symbols-outlined shrink-0 text-[18px] text-slate-400 transition group-hover:translate-x-0.5 group-hover:text-[#002FA7]" aria-hidden="true">
-                  arrow_forward
-                </span>
-              </div>
-            </Link>
-          ))}
-        </div>
-      </Surface>
-    );
+    return <OrganizeCenterBranchCards branches={branchCards} copy={copy} returnTo={returnTo} />;
   }
 
   const filteredItems = filterItems(items, selectedType, query);
@@ -176,6 +148,10 @@ export function OrganizeCenterObjectBrowser({
       <span className="ml-2 text-xs font-semibold text-slate-500">{copy.pageOf} {safePage} / {pageCount}</span>
     </p>
   );
+  const isPropertyList = selectedType === "property";
+  const isPartyList = selectedType === "party";
+  const isCaseList = selectedType === "case";
+  const isNativeDesktopList = isPropertyList || isPartyList;
 
   return (
     <ListReturnState scope={"organize"} listUrl={listHref}>
@@ -186,19 +162,19 @@ export function OrganizeCenterObjectBrowser({
         className="rounded-lg focus-visible:outline focus-visible:outline-[length:var(--bd-focus-ring-width)] focus-visible:outline-[color:var(--bd-focus-ring-color)] focus-visible:outline-offset-[var(--bd-focus-ring-offset)]"
       >
         <ListReportShell
-      className="organize-object-browser"
-      scope={
+      className={isPropertyList ? "organize-object-browser property-list-browser" : isPartyList ? "organize-object-browser party-list-browser" : "organize-object-browser"}
+      scope={isPropertyList ? undefined :
         <div className="flex flex-wrap items-start justify-between gap-3">
           <div>
-            <Link href={returnTo ?? "/organize-center"} className="inline-flex min-h-[var(--bd-control-height-touch)] items-center rounded-md border border-slate-300 bg-white px-3 py-1.5 text-xs font-bold text-slate-700 hover:bg-slate-50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#3158d8]">
-              {copy.backToSelector}
-            </Link>
-            <div className="mt-4">
-              <SectionHeader level="h2" title={getTypeLabel(selectedType, copy)} />
-            </div>
+            <AntButton href={returnTo ?? "/organize-center"}>{copy.backToSelector}</AntButton>
+            {!isPropertyList ? (
+              <div className="mt-4">
+                <SectionHeader level="h2" title={getTypeLabel(selectedType, copy)} />
+              </div>
+            ) : null}
           </div>
           <div className="flex flex-wrap items-center justify-end gap-2">
-            {selectedType === "case" && canCreateCase ? <Link href="/cases/new" data-testid="organize-create-case" className="inline-flex min-h-[var(--bd-control-height-touch)] items-center justify-center rounded-md bg-slate-950 px-4 text-sm font-bold text-white hover:bg-slate-800 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#3158d8]">{copy.createCase}</Link> : null}
+            {selectedType === "case" && canCreateCase ? <AntButton type="primary" href="/cases/new" data-testid="organize-create-case">{copy.createCase}</AntButton> : null}
             <span className="inline-flex items-center gap-1 rounded-full bg-slate-100 px-3 py-1.5 text-xs font-bold text-slate-700">
               <span className="material-symbols-outlined text-[16px] text-[#3158d8]" aria-hidden="true">{getTypeIcon(selectedType)}</span>
               {getTypeLabel(selectedType, copy)}
@@ -206,7 +182,7 @@ export function OrganizeCenterObjectBrowser({
           </div>
         </div>
       }
-      filters={
+      filters={<>{(isPropertyList || selectedType==="party" || isCaseList) && <div className="hidden lg:block"><PropertyListFilters key={listHref} action="/organize-center" query={query} label={copy.keyword} placeholder={isPropertyList?copy.propertySearchPlaceholder:copy.searchPlaceholder} hidden={{type:selectedType,...(returnTo?{returnTo}:{})}} fields={[{name:"lifecycle",label:copy.lifecycle,value:lifecycleFilter,options:[{value:"active",label:copy.activeRecords},{value:"archived",label:copy.archivedRecords},{value:"all",label:copy.allRecords}]}]} submit={copy.filter} clear={copy.clear} clearHref={hasKeyword?buildListHref(selectedType,"",lifecycleFilter,1,returnTo):undefined}/></div>}<div className={isPropertyList||selectedType==="party"||isCaseList?"lg:hidden":""}>
         <form action="/organize-center" method="get" data-organize-object-filters className="grid gap-3 md:grid-cols-[minmax(0,1fr)_minmax(12rem,0.42fr)_auto_auto] md:items-end">
           <input type="hidden" name="type" value={selectedType} />
           {returnTo ? <input type="hidden" name="returnTo" value={returnTo} /> : null}
@@ -215,7 +191,7 @@ export function OrganizeCenterObjectBrowser({
             name="q"
             label={copy.keyword}
             defaultValue={query}
-            placeholder={copy.searchPlaceholder}
+            placeholder={isPropertyList ? copy.propertySearchPlaceholder : copy.searchPlaceholder}
             className="min-w-0"
             controlSize="touch"
           />
@@ -224,16 +200,62 @@ export function OrganizeCenterObjectBrowser({
             <option value="archived">{copy.archivedRecords}</option>
             <option value="all">{copy.allRecords}</option>
           </SelectInput>
-          <Button type="submit" tone="primary" controlSize="touch">{copy.filter}</Button>
-          <Link href={buildListHref(selectedType, "", lifecycleFilter, 1, returnTo)} className="inline-flex min-h-[var(--bd-control-height-touch)] items-center justify-center rounded-md border border-slate-300 bg-white px-4 text-sm font-bold text-slate-800 hover:bg-slate-50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#3158d8]">
+          <Button type="submit" tone={isPropertyList ? "quiet" : "primary"} controlSize="touch">{copy.filter}</Button>
+          <AntButton href={buildListHref(selectedType, "", lifecycleFilter, 1, returnTo)} hidden={isPropertyList && !hasKeyword}>
             {copy.clear}
-          </Link>
-        </form>
-      }
-      summary={resultSummary}
+          </AntButton>
+        </form></div></>}
+      summary={isPropertyList && pageCount === 1 ? <span className="text-sm font-medium text-slate-600">{copy.propertyTotal.replace("{count}", String(filteredItems.length))}</span> : resultSummary}
       results={filteredItems.length > 0 ? (
-        <div className="divide-y divide-slate-200">
+        <div
+          data-organize-list-type={selectedType}
+          role={isPropertyList ? "table" : undefined}
+          aria-label={isPropertyList ? `${copy.property} ${copy.objectCount}` : undefined}
+        >
+          {isPropertyList ? (
+            <OrganizePropertyDesktopList
+              items={visibleItems}
+              showKind={filteredItems.some((item) => Boolean(item.propertyIdentity?.kind))}
+              locale={locale}
+              listHref={listHref}
+            />
+          ) : null}
+          {isPartyList ? (
+            <OrganizePartyDesktopList
+              items={visibleItems}
+              filteredTotal={filteredItems.length}
+              page={safePage}
+              pageCount={pageCount}
+              copy={copy}
+              locale={locale}
+              listHref={listHref}
+            />
+          ) : null}
+          {isCaseList ? (
+            <CaseDesktopList
+              items={visibleItems}
+              filteredTotal={filteredItems.length}
+              page={safePage}
+              pageCount={pageCount}
+              copy={copy}
+              locale={locale}
+              listHref={listHref}
+            />
+          ) : null}
+          <div className={isNativeDesktopList || isCaseList ? "lg:hidden" : ""}>
+          {isPropertyList ? (
+            <div role="row" className="gap-2 border-b border-slate-200 bg-slate-50/70 px-5 py-2 text-[11px] font-bold tracking-wide text-slate-500 lg:grid lg:grid-cols-[minmax(14rem,2fr)_minmax(5rem,.65fr)_minmax(7rem,.8fr)_minmax(11rem,1fr)] lg:items-center">
+              <span role="columnheader">{copy.property}</span>
+              <span role="columnheader">{copy.area}</span>
+              <span role="columnheader">{copy.lifecycle}</span>
+              <span role="columnheader" className="text-right">{copy.actions}</span>
+            </div>
+          ) : null}
+          <div className={isPropertyList ? "" : "divide-y divide-slate-200"} role={isPropertyList ? "rowgroup" : undefined}>
           {visibleItems.map((item) => {
+            if (isPropertyList) {
+              return <PropertyListRow key={`${item.type}:${item.id}`} item={item} copy={copy} locale={locale} listHref={listHref} />;
+            }
             const itemHref = `${item.href}${item.href.includes("?") ? "&" : "?"}returnTo=${encodeURIComponent(listHref)}`;
             return (
             <article
@@ -311,26 +333,25 @@ export function OrganizeCenterObjectBrowser({
             </article>
             );
           })}
+          </div>
+          </div>
         </div>
       ) : null}
       pagination={
-        <div className="flex flex-wrap items-center justify-between gap-3">
-          {resultSummary}
-          {pageCount > 1 ? (
-          <nav aria-label={copy.pageStatus} className="flex flex-wrap items-center gap-2">
+        pageCount > 1 ? (
+          <nav aria-label={copy.pageStatus} className="flex flex-wrap items-center justify-end gap-2">
             {safePage > 1 ? (
-              <Link href={buildListHref(selectedType, query, lifecycleFilter, safePage - 1, returnTo)} data-testid="organize-page-previous" className="inline-flex min-h-[var(--bd-control-height-touch)] items-center rounded-md border border-slate-300 bg-white px-3 text-xs font-bold text-slate-700 hover:bg-slate-50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#3158d8]">
+              <AntButton href={buildListHref(selectedType, query, lifecycleFilter, safePage - 1, returnTo)} data-testid="organize-page-previous">
                 {copy.previousPage}
-              </Link>
+              </AntButton>
             ) : null}
             {safePage < pageCount ? (
-              <Link href={buildListHref(selectedType, query, lifecycleFilter, safePage + 1, returnTo)} data-testid="organize-page-next" className="inline-flex min-h-[var(--bd-control-height-touch)] items-center rounded-md border border-slate-300 bg-white px-3 text-xs font-bold text-slate-700 hover:bg-slate-50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#3158d8]">
+              <AntButton href={buildListHref(selectedType, query, lifecycleFilter, safePage + 1, returnTo)} data-testid="organize-page-next">
                 {copy.nextPage}
-              </Link>
+              </AntButton>
             ) : null}
           </nav>
-          ) : null}
-        </div>
+        ) : null
       }
       state={
         filteredItems.length === 0 ? (
@@ -338,12 +359,82 @@ export function OrganizeCenterObjectBrowser({
             tone="empty"
             title={copy.noResults}
             description={hasKeyword ? copy.clearKeywordHint : undefined}
-            action={hasKeyword ? <Link href={buildListHref(selectedType, "", lifecycleFilter, 1, returnTo)} className="inline-flex min-h-[var(--bd-control-height-touch)] items-center justify-center rounded-md border border-slate-300 bg-white px-3 py-2 text-sm font-bold text-slate-800 hover:bg-slate-50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#3158d8]">{copy.clearFilters}</Link> : undefined}
+            action={hasKeyword ? <AntButton href={buildListHref(selectedType, "", lifecycleFilter, 1, returnTo)}>{copy.clearFilters}</AntButton> : undefined}
           />
         ) : null
       }
         />
       </section>
     </ListReturnState>
+  );
+}
+
+function PropertyListRow({
+  item,
+  copy,
+  locale,
+  listHref,
+}: {
+  item: OrganizeCenterBrowserItem;
+  copy: Record<string, string>;
+  locale: Locale;
+  listHref: string;
+}) {
+  const itemHref = `${item.href}${item.href.includes("?") ? "&" : "?"}returnTo=${encodeURIComponent(listHref)}`;
+  const statusLabel = item.lifecycleStatus === "archived" ? copy.archivedRecords : copy.activeRecords;
+
+  return (
+    <article
+      role="row"
+      data-list-row-link={itemHref}
+      data-list-row-return-trigger={`${item.type}:${item.id}`}
+      className="grid min-w-0 cursor-pointer gap-2 border-b border-slate-200/80 px-5 py-3 transition-colors motion-reduce:transition-none last:border-b-0 hover:bg-slate-50 focus-within:bg-slate-50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-[#3158d8] lg:grid-cols-[minmax(14rem,2fr)_minmax(5rem,.65fr)_minmax(7rem,.8fr)_minmax(11rem,1fr)] lg:items-center"
+    >
+      <div role="cell" className="min-w-0">
+        <a
+          href={itemHref}
+          data-list-row-anchor
+          data-list-return-trigger={`${item.type}:${item.id}`}
+          aria-label={`${item.title} · ${getTypeLabel(item.type, copy)}`}
+          className="group/record inline-flex min-h-10 max-w-full min-w-0 items-center gap-2 rounded-md text-sm font-bold leading-5 text-slate-950 underline-offset-4 hover:text-[#002fa7] hover:underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#3158d8] focus-visible:ring-offset-2"
+        >
+          <span className="min-w-0 break-words">{item.title}</span>
+          <span className="material-symbols-outlined shrink-0 text-[17px] text-slate-400 transition-transform motion-reduce:transition-none group-hover/record:translate-x-0.5 group-hover/record:text-[#002fa7]" aria-hidden="true">arrow_forward</span>
+        </a>
+        {item.visibilityLabel ? <p className="mt-0.5 text-xs font-semibold text-slate-500">{item.visibilityLabel}</p> : null}
+      </div>
+
+      <div role="cell" className="min-w-0 text-sm font-medium text-slate-700">
+        <span className="mr-2 text-[11px] font-bold text-slate-400 lg:hidden">{copy.area}</span>
+        <span className="break-words">{item.subtitle || copy.noRelation}</span>
+      </div>
+
+      <div role="cell" className="text-sm font-semibold text-slate-700">
+        <span className="mr-2 text-[11px] font-bold text-slate-400 lg:hidden">{copy.lifecycle}</span>
+        <StatusBadge tone={item.lifecycleStatus === "archived" ? "neutral" : "info"}>
+          {statusLabel}
+        </StatusBadge>
+      </div>
+
+      <div role="cell" className="flex min-w-0 flex-wrap items-center justify-between gap-3 text-xs font-semibold text-slate-500 lg:justify-end">
+        {item.updatedLabel && item.updatedLabel !== copy.noDate ? <span className="tabular-nums">{copy.taskUpdated}: {item.updatedLabel}</span> : null}
+        {item.canArchive ? (
+          <div data-list-row-ignore className="min-w-0 max-w-full">
+            <ArchiveRecordButton
+              entityType={item.type}
+              entityId={item.id}
+              recordLabel={item.title}
+              status={item.lifecycleStatus}
+              locale={locale}
+              returnTo={listHref}
+              returnStateScope="organize"
+              returnFocusKey={`${item.type}:${item.id}`}
+              compact
+              tone="quiet"
+            />
+          </div>
+        ) : null}
+      </div>
+    </article>
   );
 }

@@ -47,6 +47,6 @@ for (const copy of [
 assert(client.includes("clearPreviewConfirmation();"), "failed or successful generation must clear the confirmation before another attempt");
 assert(client.includes('postJson(locale, "generationStatus"') && client.includes("generationInProgress"), "active generation must retain a safe status refresh path");
 assert(client.includes('postJson(locale, "preview"') && client.includes("setMessage(text.previewLocked)"), "the recovery path must be able to generate a new preview successfully");
-assert(client.includes("templateUnavailable") && client.includes("会社の帳票管理者"), "unavailable forms must direct the user to select another form or contact the manager");
+assert(client.includes("templateUnavailable") && client.includes("会社の書式管理者"), "unavailable forms must direct the user to select another form or contact the manager");
 
 console.log("guarantee application recovery behavior: PASS (three locales, expired/stale retry path, form selection recovery, and confirmation clearing)");

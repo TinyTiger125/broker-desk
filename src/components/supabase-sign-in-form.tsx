@@ -1,4 +1,5 @@
 "use client";
+import { Alert, Button, Card, Input } from "antd";
 
 import { useEffect, useState } from "react";
 import { useRouter } from "next/navigation";
@@ -46,40 +47,36 @@ export function SupabaseSignInForm({
   }
 
   return (
-    <form data-auth-hydrated={hydrated} onSubmit={submit} className="grid w-full gap-4 border border-slate-200 bg-white p-6 shadow-sm sm:p-8">
+    <Card><form data-auth-hydrated={hydrated} onSubmit={submit} className="grid gap-4">
       <label className="grid gap-2 text-sm font-bold text-slate-900">
         <span>{emailLabel}</span>
-        <input
+        <Input
           required
           type="email"
           autoComplete="email"
           value={email}
           onChange={(event) => setEmail(event.target.value)}
-          className="min-h-11 border border-slate-300 px-3 font-normal outline-none focus:border-slate-950"
         />
       </label>
       <label className="grid gap-2 text-sm font-bold text-slate-900">
         <span>{passwordLabel}</span>
-        <input
+        <Input
           required
           type="password"
           autoComplete="current-password"
           value={password}
           onChange={(event) => setPassword(event.target.value)}
-          className="min-h-11 border border-slate-300 px-3 font-normal outline-none focus:border-slate-950"
         />
       </label>
-      {error ? <p role="alert" className="text-sm font-bold text-red-700">{error}</p> : null}
-      <button
-        type="submit"
+      {error ? <Alert role="alert" type="error" showIcon title={error}/> : null}
+      <Button type="primary" htmlType="submit" loading={pending}
         disabled={!hydrated || pending}
-        className="min-h-11 border border-slate-950 bg-slate-950 px-4 text-sm font-bold text-white transition hover:bg-slate-800 disabled:cursor-wait disabled:opacity-60"
       >
         {pending ? "…" : submitLabel}
-      </button>
+      </Button>
       <a href="/forgot-password" className="text-center text-sm font-bold text-[#1960a3] underline underline-offset-4">
         {forgotPasswordLabel}
       </a>
-    </form>
+    </form></Card>
   );
 }

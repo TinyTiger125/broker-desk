@@ -1,15 +1,15 @@
 "use client";
 
 import { useFormStatus } from "react-dom";
-import { Button } from "@/components/ui-foundation";
+import { Button } from "antd";
 
 export function TemplateCopyButton({ idleLabel, pendingLabel }: { idleLabel: string; pendingLabel: string }) {
   const { pending } = useFormStatus();
   return (
     <Button
-      type="submit"
-      tone="quiet"
-      controlSize="touch"
+      htmlType="submit"
+      type="default"
+      size="large"
       loading={pending}
       aria-live="polite"
       className="w-full"

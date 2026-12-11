@@ -20,11 +20,11 @@ const source = Object.fromEntries(Object.keys(paths).map((key, index) => [key, e
 const expectedCopy = {
   ja: {
     notFoundTitle: "ページが見つかりません",
-    notFoundDescription: "ページが移動したか、アクセス権がない可能性があります。資料は削除されていません。",
-    routeErrorTitle: "このページを一時的に開けません",
-    routeErrorDescription: "資料は削除されていません。まず再試行してください。問題が続く場合は、ワークスペースに戻ってからもう一度開いてください。",
-    globalErrorTitle: "サービスを一時的に利用できません",
-    globalErrorDescription: "しばらくしてから再試行してください。問題が続く場合は、ワークスペースに戻ってからもう一度開いてください。",
+    notFoundDescription: "URLが正しいか確認してください。ページが移動したか、閲覧権限がない可能性があります。",
+    routeErrorTitle: "ページを表示できません",
+    routeErrorDescription: "もう一度お試しください。解決しない場合は、ワークスペースを選び直してからページを開いてください。",
+    globalErrorTitle: "現在サービスを利用できません",
+    globalErrorDescription: "時間をおいてもう一度お試しください。解決しない場合は、ワークスペースを選び直してください。",
     loading: "読み込んでいます",
     requestId: "リクエスト番号",
     retry: "再試行",
@@ -122,7 +122,7 @@ const closest = (node, predicate) => {
 const hasTouchTarget = (node) => /(?:^|\s)(?:min-h-11|h-11|min-h-\[44px\])(?:\s|$)/.test(attributeText(node, "className").replace(/^['"]|['"]$/g, ""));
 
 const panelTree = parseTsx("panel");
-for (const shell of ["PageFrame", "PageHeader", "StateSurface"]) {
+for (const shell of ["Card", "Result"]) {
   assert.equal(jsxElements(panelTree, shell).length, 1, `system-state panel must use one ${shell}`);
 }
 assert.equal(jsxElements(panelTree, "main").length, 0, "system-state panel must not own a main landmark");
@@ -131,13 +131,16 @@ assert(semanticContainer, "system-state panel must provide a shared alert/status
 const roleContract = attributeText(semanticContainer, "role");
 assert(roleContract.includes("alert") && roleContract.includes("status"), "system-state semantic container must distinguish alert and status");
 const liveContract = attributeText(semanticContainer, "aria-live");
-assert(liveContract.includes("assertive") && liveContract.includes("polite"), "system-state semantic container must distinguish assertive and polite announcements");
-const semanticHeaders = jsxElements(semanticContainer, "PageHeader");
-assert.equal(semanticHeaders.length, 1, "title and description must be inside the shared semantic container");
-assert(containsIdentifier(attribute(semanticHeaders[0], "title"), "title"), "PageHeader title must come from the panel title");
-assert(containsIdentifier(attribute(semanticHeaders[0], "description"), "description"), "PageHeader description must come from the panel description");
-assert.equal(jsxElements(semanticContainer, "StateSurface").length, 1, "state details must share the title semantic container");
-assert(containsIdentifier(semanticContainer, "actions"), "recovery actions must share the title semantic container");
+assert(
+  (liveContract.includes("assertive") && liveContract.includes("polite"))
+    || (!liveContract && roleContract.includes("alert") && roleContract.includes("status")),
+  "system-state semantic container must distinguish assertive and polite announcements",
+);
+const result = jsxElements(semanticContainer, "Result");
+assert.equal(result.length, 1, "title, description and state details must share the semantic container");
+assert(containsIdentifier(attribute(result[0], "title"), "title"), "Result title must come from the panel title");
+assert(containsIdentifier(attribute(result[0], "subTitle"), "description"), "Result description must come from the panel description");
+assert(containsIdentifier(attribute(result[0], "extra"), "actions"), "recovery actions must share the title semantic container");
 
 for (const [key, kind] of [["routeError", "route"], ["globalError", "global"]]) {
   const tree = parseTsx(key);

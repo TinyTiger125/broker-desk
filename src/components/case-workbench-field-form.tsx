@@ -1,5 +1,6 @@
 "use client";
 
+import { Button as NativeButton, Input } from "antd";
 import type { ReactNode } from "react";
 import { useEffect, useRef, useState } from "react";
 import { useFormStatus } from "react-dom";
@@ -25,6 +26,7 @@ type CaseWorkbenchFieldFormProps = {
   returnAnchor?: string;
   returnView?: "quick" | "overview";
   showSaveWhenPristine?: boolean;
+  keyboardConfirm?: boolean;
   saveButtonPlacement?: "stacked" | "inline";
   readOnly?: boolean;
   editLabel?: string;
@@ -45,6 +47,7 @@ type CaseWorkbenchFieldFormProps = {
 
 function FieldSaveButton({
   dirty,
+  keyboardConfirm = false,
   saveLabel,
   savingLabel,
   showWhenPristine = false,
@@ -59,6 +62,7 @@ function FieldSaveButton({
   editButtonAriaLabel,
 }: {
   dirty: boolean;
+  keyboardConfirm?: boolean;
   saveLabel: string;
   savingLabel: string;
   showWhenPristine?: boolean;
@@ -78,6 +82,10 @@ function FieldSaveButton({
   useEffect(() => {
     onPendingChange?.(pending);
   }, [onPendingChange, pending]);
+
+  if (keyboardConfirm && !readOnly) {
+    return <span role="status" aria-live="polite" className={wrapperClassName}>{pending ? savingLabel : null}</span>;
+  }
 
   return (
     <div className={`overflow-hidden transition-all duration-200 ${placement === "inline" ? "mt-0" : visible ? "mt-4" : "mt-0"} ${visible ? "max-h-12 opacity-100" : "max-h-0 opacity-0"} ${wrapperClassName}`}>
@@ -123,6 +131,7 @@ export function CaseWorkbenchFieldForm({
   returnField,
   returnAnchor = "case-main-editor",
   returnView,
+  keyboardConfirm = false,
   showSaveWhenPristine = false,
   saveButtonPlacement = "stacked",
   readOnly = false,
@@ -193,9 +202,9 @@ export function CaseWorkbenchFieldForm({
   };
 
   const postalLookupButton = postalAddress ? (
-    <button type="button" onClick={() => void lookupPostalAddress()} disabled={effectiveReadOnly || postalLookupStatus === "loading"} className="min-h-11 shrink-0 rounded-lg border border-slate-300 bg-white px-3 text-sm font-bold text-slate-700 hover:bg-slate-50 disabled:opacity-60">
+    <NativeButton htmlType="button" loading={postalLookupStatus === "loading"} onClick={() => void lookupPostalAddress()} disabled={effectiveReadOnly || postalLookupStatus === "loading"}>
       {postalAddress.locale === "zh" ? "查询地址" : postalAddress.locale === "ko" ? "주소 검색" : "住所検索"}
-    </button>
+    </NativeButton>
   ) : undefined;
 
   const handleEdit = () => {
@@ -258,10 +267,16 @@ export function CaseWorkbenchFieldForm({
         // Let the browser/IME finish candidate confirmation. Synthetic Enter
         // from an active composition must never be turned into a save.
         if (event.nativeEvent.isComposing || event.keyCode === 229) return;
-        if (event.target instanceof HTMLInputElement) {
-          event.preventDefault();
-          event.currentTarget.requestSubmit();
+        const target = event.target;
+        // An open combobox owns Enter to select an option, not save the field.
+        if (target instanceof HTMLElement && target.getAttribute("role") === "combobox" && target.getAttribute("aria-expanded") === "true") return;
+        if (target instanceof HTMLTextAreaElement) {
+          if (!keyboardConfirm || !(event.ctrlKey || event.metaKey)) return;
+        } else if (!(target instanceof HTMLInputElement) && !(keyboardConfirm && target instanceof HTMLSelectElement)) {
+          return;
         }
+        event.preventDefault();
+        event.currentTarget.requestSubmit();
       }}
       onSubmit={(event) => {
         if (effectiveReadOnly) {
@@ -334,8 +349,8 @@ export function CaseWorkbenchFieldForm({
       {postalAddress && postalLookupStatus !== "idle" ? <p role={postalLookupStatus === "invalid" || postalLookupStatus === "unavailable" ? "alert" : "status"} className={`text-xs font-semibold ${postalLookupStatus === "found" ? "text-emerald-700" : postalLookupStatus === "loading" ? "text-slate-600" : "text-amber-700"}`}>
         {postalLookupStatus === "loading" ? postalAddress.locale === "zh" ? "正在查询地址…" : postalAddress.locale === "ko" ? "주소 검색 중…" : "住所を検索中…" : postalLookupStatus === "found" ? postalAddress.locale === "zh" ? "查询完成，请核对下方地址并保存。" : postalAddress.locale === "ko" ? "검색이 완료되었습니다. 아래 주소를 확인하고 저장해 주세요." : "検索が完了しました。下の住所を確認して保存してください。" : postalLookupStatus === "invalid" ? postalAddress.locale === "zh" ? "请输入7位邮编。" : postalAddress.locale === "ko" ? "우편번호 7자리를 입력해 주세요." : "郵便番号は7桁で入力してください。" : postalLookupStatus === "not_found" ? postalAddress.locale === "zh" ? "未找到该邮编，请手动填写地址。" : postalAddress.locale === "ko" ? "우편번호를 찾지 못했습니다. 주소를 직접 입력해 주세요." : "郵便番号が見つかりません。住所を入力してください。" : postalAddress.locale === "zh" ? "暂时无法查询地址，请手动填写。" : postalAddress.locale === "ko" ? "주소를 검색할 수 없습니다. 직접 입력해 주세요." : "住所を検索できません。手入力してください。"}
       </p> : null}
-      {postalAddress && postalAddressDraft !== null ? <div className="space-y-1"><label htmlFor={`case-postal-address-${fieldKey}`} className="text-sm font-semibold text-slate-700">{postalAddress.label}</label><input id={`case-postal-address-${fieldKey}`} name={`field:${postalAddress.fieldKey}`} value={postalAddressDraft} onChange={(event) => setPostalAddressDraft(event.target.value)} className="w-full rounded-lg border border-slate-300 bg-white px-3 py-2.5 text-sm text-slate-900" /></div> : null}
-      <FieldSaveButton dirty={dirty} saveLabel={saveLabel} savingLabel={savingLabel} showWhenPristine={showSaveWhenPristine} placement={saveButtonPlacement} readOnly={effectiveReadOnly} editLabel={editLabel} onEdit={handleEdit} onPendingChange={onPendingChange} wrapperClassName={saveButtonWrapperClassName} buttonClassName={saveButtonClassName} buttonAriaLabel={saveButtonAriaLabel} editButtonAriaLabel={editButtonAriaLabel} />
+      {postalAddress && postalAddressDraft !== null ? <div className="space-y-1"><label htmlFor={`case-postal-address-${fieldKey}`} className="text-sm font-semibold text-slate-700">{postalAddress.label}</label><Input id={`case-postal-address-${fieldKey}`} name={`field:${postalAddress.fieldKey}`} value={postalAddressDraft} onChange={(event) => setPostalAddressDraft(event.target.value)} /></div> : null}
+      <FieldSaveButton keyboardConfirm={keyboardConfirm} dirty={dirty} saveLabel={saveLabel} savingLabel={savingLabel} showWhenPristine={showSaveWhenPristine} placement={saveButtonPlacement} readOnly={effectiveReadOnly} editLabel={editLabel} onEdit={handleEdit} onPendingChange={onPendingChange} wrapperClassName={saveButtonWrapperClassName} buttonClassName={saveButtonClassName} buttonAriaLabel={saveButtonAriaLabel} editButtonAriaLabel={editButtonAriaLabel} />
     </form>
   );
 }
