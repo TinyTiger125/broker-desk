@@ -117,7 +117,8 @@ Module._load = function(request, parent, ...rest) {
     ] };
     return { documentType: "identity_passport", pages: page(["Name: Synthetic Person"]), candidates: [{ ...shared, fieldKey: "applicant.name" }, { ...shared, fieldKey: "applicant.residenceCardNumber", value: "DO_NOT_MAP" }] };
   } };
-  if (request === "@/lib/openai-object-reader") return { readObjectDocumentWithOpenAi: async ({ filename, documentType, mode }) => {
+  if (request === "@/lib/openai-object-reader") return { ENTRY_PROPERTY_READER_BUDGET_MS: 270_000, readObjectDocumentWithOpenAi: async ({ filename, documentType, mode, deadlineAt }) => {
+    assert(Number.isFinite(deadlineAt) && deadlineAt > Date.now() && deadlineAt <= Date.now() + 270_000, "property reads receive the remaining batch deadline");
     readerCalls += 1;
     objectDocumentType = documentType;
     objectReaderModes.push(mode);

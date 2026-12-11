@@ -14,9 +14,9 @@ import type { PropertyRoadRow } from "@/lib/property-road-rows";
 
 export const dynamic = "force-dynamic";
 // The property preview invokes a bounded external reader. Keep the Server
-// Action above the non-fluid Hobby default while the reader owns its own
+// Action within the Fluid Compute ceiling while the reader owns its own
 // shorter abort deadline.
-export const maxDuration = 60;
+export const maxDuration = 300;
 
 type NewPropertyPageProps = {
   searchParams?: Promise<{ returnTo?: string; from?: string; sample?: string; resume?: string }>;

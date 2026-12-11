@@ -24,7 +24,7 @@ import { buildEntryDraftKey } from "@/lib/entry-draft-key";
 import { buildPropertyRelationshipHref } from "@/lib/relationship-navigation";
 
 export const dynamic = "force-dynamic";
-export const maxDuration = 60;
+export const maxDuration = 300;
 
 type EditPropertyPageProps = {
   params: Promise<{ id: string }>;

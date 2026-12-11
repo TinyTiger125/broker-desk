@@ -6,7 +6,7 @@ import type { Locale } from "@/lib/locale";
 import { validateEntryUploads } from "@/lib/entry-upload-validation";
 import { entryFileKey, requiresCrossFileIdentityReview, type EntryPreviewCandidate, type EntryPreviewSourceEvidence, type EntryPreviewState } from "@/lib/entry-preview";
 import { readIdentityDocumentWithOpenAi } from "@/lib/openai-identity-reader";
-import { readObjectDocumentWithOpenAi } from "@/lib/openai-object-reader";
+import { ENTRY_PROPERTY_READER_BUDGET_MS, readObjectDocumentWithOpenAi } from "@/lib/openai-object-reader";
 import { selectPrimaryIdentityReaderCandidates } from "@/lib/identity-reader-attribution";
 import { selectSingleObjectReaderCandidates } from "@/lib/object-reader-attribution";
 import { customerIdentityFieldKey, customerIdentityFieldLabel, hasExactPrintedIdentityEvidence, hasPrintedIdentityPageEvidence, hasStrictPrintedAddressPageEvidence, isCustomerNameFieldKey, isCustomerNameRepresentationValue, normalizeCustomerGenderValue, normalizeCustomerIdentityValue } from "@/lib/customer-identity-field-catalog";
@@ -234,7 +234,7 @@ async function previewEntryDocumentsActionImpl(formData: FormData): Promise<Entr
           fileDiagnostic = localFixture.diagnostics;
         }
         else {
-          const result = await readObjectDocumentWithOpenAi({ buffer, filename: file.name, documentType: inferPropertyDocumentType(file.name), diagnostics: { requestId, fileIndex }, mode: objectReaderMode });
+          const result = await readObjectDocumentWithOpenAi({ buffer, filename: file.name, documentType: inferPropertyDocumentType(file.name), diagnostics: { requestId, fileIndex }, mode: objectReaderMode, deadlineAt: startedAt + ENTRY_PROPERTY_READER_BUDGET_MS });
           fields = selectSingleObjectReaderCandidates(result.candidates).candidates;
           fileDiagnostic = summarizeEntryReaderPages({ fileName: file.name, pages: result.pages, candidates: result.candidates });
         }

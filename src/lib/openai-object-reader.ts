@@ -16,9 +16,11 @@ import {
   type ObjectReaderResponse,
 } from "@/lib/object-reader-contract";
 
-// Leave headroom inside the 60s Server Action/page ceiling for request
-// parsing, diagnostics and the final structured result serialization.
+// Keep existing queue callers within their own shorter execution limits.
 const OBJECT_READER_TIMEOUT_MS = 50_000;
+// Interactive property reads explicitly opt into the longer page budget.
+const ENTRY_PROPERTY_READER_TIMEOUT_MS = 240_000;
+export const ENTRY_PROPERTY_READER_BUDGET_MS = 270_000;
 // The reader returns only source lines that support a proposed candidate. It
 // does not need a second transcription of every page or one `not_found`
 // object for every catalog row. Keep the ceiling high enough for a dense
@@ -149,9 +151,15 @@ export function buildOpenAiObjectReaderInput(
   }];
 }
 
-export async function readObjectDocumentWithOpenAi(input: { buffer: Buffer; filename: string; documentType?: PropertyDocumentType; signal?: AbortSignal; diagnostics?: ObjectReaderDiagnostics; mode?: ObjectReaderMode }): Promise<ObjectReaderResponse> {
+export async function readObjectDocumentWithOpenAi(input: { buffer: Buffer; filename: string; documentType?: PropertyDocumentType; signal?: AbortSignal; diagnostics?: ObjectReaderDiagnostics; mode?: ObjectReaderMode; deadlineAt?: number }): Promise<ObjectReaderResponse> {
+  // The entry action shares one absolute deadline across its sequential files.
+  // Never start a provider call after that budget has already expired.
+  const timeoutMs = input.deadlineAt === undefined
+    ? OBJECT_READER_TIMEOUT_MS
+    : Math.min(ENTRY_PROPERTY_READER_TIMEOUT_MS, input.deadlineAt - Date.now());
+  if (timeoutMs <= 0) throw new ObjectReaderContractError("timeout");
   const controller = new AbortController();
-  const timer = setTimeout(() => controller.abort(), OBJECT_READER_TIMEOUT_MS);
+  const timer = setTimeout(() => controller.abort(), timeoutMs);
   const signal = input.signal ? AbortSignal.any([input.signal, controller.signal]) : controller.signal;
   const startedAt = Date.now();
   const diagnostics = input.diagnostics;
