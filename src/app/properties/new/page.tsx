@@ -5,6 +5,7 @@ import { AntContextHelp } from "@/components/ant-context-help";
 import { Button as AntButton } from "antd";
 import { PropertyNewTitle } from "@/components/property-edit-desk";
 import { normalizeImportCenterObjectReturnTo } from "@/lib/import-center-return";
+import { standardPropertyReaderEnabled } from "@/lib/property-quick-fields";
 import { getLocale } from "@/lib/locale";
 import { isDemoAuthEnabled } from "@/lib/auth-mode";
 import { requireTenantSession } from "@/lib/tenant-session";
@@ -121,19 +122,15 @@ export default async function NewPropertyPage({ searchParams }: NewPropertyPageP
   const localSampleVariant = params.sample === "c3-1205-v2" ? "v2" : localRoadSampleEnabled ? "road" : "v7";
   const localJourneyEnabled = isDemoAuthEnabled() && params.sample === "c3-local-journey";
   const localSampleEnabled = isDemoAuthEnabled() && (params.sample === "c3-1205" || params.sample === "c3-1205-v2" || localJourneyEnabled || localRoadSampleEnabled);
-  // The isolated reader fixture supplies row identities and values only after
-  // the normal Read action returns; the page starts with an empty row list so
-  // it never presents a prefilled demo as if it came from a document.
-  const localRoadRows: readonly PropertyRoadRow[] | undefined = process.env.BROKER_DESK_LOCAL_RUNTIME === "1"
-    && (process.env.BROKER_DESK_READER_FIXTURE === "c3-1207-r3" && process.env.BROKER_DESK_R3_ROAD_ROWS_PATH
-      || process.env.BROKER_DESK_READER_FIXTURE === "c3-1207-r4"
-      || process.env.BROKER_DESK_READER_FIXTURE === "c3-1207-r5"
-      || process.env.BROKER_DESK_READER_FIXTURE === "c3-1207-r7")
-    ? localRoadSampleEnabled ? localRoadPreviewRows : []
-    : undefined;
+  // Road rows are part of the normal property form contract.  The optional
+  // sample only seeds its own demo values; production never depends on the
+  // offline reader gate to render or submit roadRows.
+  const localRoadRows: readonly PropertyRoadRow[] = localRoadSampleEnabled ? localRoadPreviewRows : [];
   const legacyReturnTo = params.from === "entry" ? "/import-center" : undefined;
   const returnTo = normalizeReturnTo(params.returnTo ?? legacyReturnTo);
   const text = copy[locale];
+  const quickRead = standardPropertyReaderEnabled();
+  const quickHelp = locale === "zh" ? "选择一份可复制文字的区分所有建筑重説 PDF。核对草稿后保存，不调用外部 AI。" : locale === "ko" ? "텍스트 선택이 가능한 구분소유 건물 중요사항설명서 PDF 한 부를 선택하세요. 외부 AI 없이 읽고 확인 후 저장합니다." : "文字を選択できる区分所有建物の重要事項説明書（PDF）を1部選んでください。外部AIを使わずに読み取ります。";
   const localJourneyValues: Partial<PropertyFormValues> = {
     name: "合成サンプル青葉レジデンス",
     area: "千代田区",
@@ -208,11 +205,12 @@ export default async function NewPropertyPage({ searchParams }: NewPropertyPageP
 
   return (
     <div className="bd-property-edit-native space-y-4 pb-12">
-      <PropertyNewTitle title={text.title} help={<AntContextHelp label={text.title}>{text.desc}</AntContextHelp>} actions={<>
-        {isDemoAuthEnabled() && !localJourneyEnabled && <><AntButton href="/properties/new?sample=c3-1205-v2">{text.localSample}</AntButton><AntButton href="/properties/new?sample=c3-local-journey">{text.localJourneySample}</AntButton><AntButton href="/properties/new?sample=c3-local-road">{text.localRoadSample}</AntButton></>}
+      <PropertyNewTitle title={text.title} help={<AntContextHelp label={text.title}>{quickRead ? quickHelp : text.desc}</AntContextHelp>} actions={<>
+        {!quickRead && isDemoAuthEnabled() && !localJourneyEnabled && <><AntButton href="/properties/new?sample=c3-1205-v2">{text.localSample}</AntButton><AntButton href="/properties/new?sample=c3-local-journey">{text.localJourneySample}</AntButton><AntButton href="/properties/new?sample=c3-local-road">{text.localRoadSample}</AntButton></>}
         <AntButton href={returnTo}>{locale==="zh"?"返回":locale==="ko"?"돌아가기":"戻る"}</AntButton>
       </>}/>
       <PropertyResponsiveForm
+        quickRead={quickRead && !localSampleEnabled}
         action={createPropertyEntryAction}
         locale={locale}
         initialValues={sampleValues}

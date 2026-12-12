@@ -6,6 +6,8 @@ import { HelpHint } from "@/components/help-hint";
 import { entryFileKey, safeEntryPreviewCandidates, selectableEntryPreviewCandidates, type EntryPreviewState } from "@/lib/entry-preview";
 import type { Locale } from "@/lib/locale";
 import { stageEntryUploadFiles } from "@/lib/entry-upload-staging-client";
+import { QUICK_PAIRED_KEYS, QUICK_LAND_NOTE_KEYS, quickBaseKey } from "@/lib/property-quick-fields";
+import { PropertyQuickReview, type QuickFormTools } from "@/components/property-quick-review";
 import { PropertyEntryCandidateReview } from "@/components/property-entry-candidate-review";
 import type { EntryUploadStagedFileRef } from "@/lib/entry-upload-staging";
 import type { EntryPreviewReadDiagnostics } from "@/lib/entry-preview-diagnostics";
@@ -35,6 +37,7 @@ type EntryPreviewProps = {
   context?: "entry" | "case";
   locale: Locale;
   compact?: boolean;
+  quickForm?: QuickFormTools;
   onConfirm: (candidate: EntryPreviewCandidate) => void;
   onApplyCandidate?: (candidate: EntryPreviewCandidate, preview: EntryPreviewState) => void;
   onApplyPropertyCandidate?: (key: string, value: string, source?: EntryPreviewCandidate, automatic?: boolean) => boolean;
@@ -175,15 +178,19 @@ export function mergeEntryPreviewStates(previous: EntryPreviewState | undefined,
   for (const candidate of previous?.candidates ?? []) candidates.set(candidate.id, candidate);
   for (const candidate of incoming.candidates) candidates.set(candidate.id, candidate);
   const readProofs = { ...(previous?.readProofs ?? {}), ...(incoming.readProofs ?? {}) };
+  const candidateAudit = [...(previous?.candidateAudit ?? []), ...(incoming.candidateAudit ?? [])];
   const filesByName = new Map<string, NonNullable<EntryPreviewState["readDiagnostics"]>["files"][number]>();
   for (const file of previous?.readDiagnostics?.files ?? []) filesByName.set(file.fileName, file);
   for (const file of incoming.readDiagnostics?.files ?? []) filesByName.set(file.fileName, file);
   const readDiagnostics = aggregateEntryReaderDiagnostics([...filesByName.values()]);
+  const sources = new Map([...(previous?.quickSources ?? []), ...(incoming.quickSources ?? [])].map(source=>[source.fileKey,source]));
   return {
     ...incoming,
+    ...(sources.size ? {quickSources:[...sources.values()]} : {}),
     candidates: [...candidates.values()],
     readFileKeys: [...new Set([...(previous?.readFileKeys ?? []), ...incoming.readFileKeys])],
     ...(Object.keys(readProofs).length > 0 ? { readProofs } : {}),
+    ...(candidateAudit.length > 0 ? { candidateAudit } : {}),
     ...(readDiagnostics ? { readDiagnostics } : {}),
   };
 }
@@ -193,10 +200,16 @@ export function getUnreadEntryFiles(files: readonly File[], readFileKeys: readon
   return files.filter((file) => !read.has(entryFileKey(file)));
 }
 
-export function EntryPreview({ files, kind, context, locale, compact = false, onConfirm, onApplyCandidate, onApplyPropertyCandidate, onLocateCandidate, onReadFileKeys, onStagedFiles, onStagingPending, onReadComplete }: EntryPreviewProps) {
+export function EntryPreview({ files, quickForm, kind, context, locale, compact = false, onConfirm, onApplyCandidate, onApplyPropertyCandidate, onLocateCandidate, onReadFileKeys, onStagedFiles, onStagingPending, onReadComplete }: EntryPreviewProps) {
   const text = copy[locale];
   const [preview, setPreview] = useState<{ files: File[]; kind: EntryPreviewKind; context?: "entry" | "case"; state: EntryPreviewState }>();
   const [decisions, setDecisions] = useState<{ files: File[]; kind: EntryPreviewKind; context?: "entry" | "case"; values: Record<string, "auto_saved" | "confirmed" | "rejected"> }>();
+  const [readingFiles, setReadingFiles] = useState<File[]>();
+  const reading = readingFiles === files;
+  const quickFormRef = useRef(quickForm);
+  useEffect(() => { quickFormRef.current = quickForm; }, [quickForm]);
+  const applyRef = useRef(onApplyPropertyCandidate);
+  useEffect(()=>{applyRef.current=onApplyPropertyCandidate;},[onApplyPropertyCandidate]);
   const [propertyApplied, setPropertyApplied] = useState<{ files: File[]; candidateIds: string[] }>();
   const [pending, startTransition] = useTransition();
   const requestIdRef = useRef(0);
@@ -232,6 +245,7 @@ export function EntryPreview({ files, kind, context, locale, compact = false, on
     if (!filesToRead.length) return;
     const requestId = ++requestIdRef.current;
     pendingRef.current = true;
+    setReadingFiles(files);
     onStagingPending?.(true);
     startTransition(() => {
       void (async () => {
@@ -255,13 +269,36 @@ export function EntryPreview({ files, kind, context, locale, compact = false, on
       })().then((result) => {
         if (requestId !== requestIdRef.current) return;
         const merged = mergeEntryPreviewStates(previous, result);
+        // Read the latest inputs even if the user edited them while the PDF was being parsed.
+        const currentForm = quickFormRef.current;
+        if (currentForm && merged.quickSources) {
+          const normalize = (s: string) => s.normalize("NFKC").replace(/\s+/gu, "");
+          merged.quickIdentityMismatch = merged.candidates.some((candidate) => {
+            if (!["c3_001", "c3_004", "c3_005", "c3_012", "name", "roomNumber", "address"].includes(candidate.key)) return false;
+            const current = normalize(currentForm.value(candidate.key));
+            return current !== "" && current !== normalize(candidate.value);
+          });
+        }
         setPreview({ files, kind, context, state: merged });
         const propertyReview = kind === "property" && context !== "case" && Boolean(onApplyPropertyCandidate);
-        const safeCandidates = safeEntryPreviewCandidates(merged.candidates);
+        const safeCandidates = merged.quickIdentityMismatch || (currentForm && files.length > 1)
+          ? [] : safeEntryPreviewCandidates(merged.candidates);
         const autoAppliedIds: string[] = [];
         if (propertyReview) {
+          const ownerKeys = ["c3_038","c3_039"];
+          const skipOwner = currentForm && merged.quickSources && ownerKeys.some(key=>currentForm.locked(key) || currentForm.value(key).trim() || !safeCandidates.some(c=>c.key===key));
+          const linked = currentForm && merged.quickSources;
+          if (linked) {
+            for (const key of QUICK_PAIRED_KEYS) {
+              const pair = safeCandidates.filter(c => quickBaseKey(c.key) === key);
+              if (pair.length === 2 && currentForm.acceptGroup(pair)) autoAppliedIds.push(...pair.map(c => c.id));
+            }
+          }
           for (const candidate of safeCandidates) {
-            if (onApplyPropertyCandidate?.(candidate.key, candidate.value, candidate, true)) autoAppliedIds.push(candidate.id);
+            if (linked && (QUICK_PAIRED_KEYS.has(quickBaseKey(candidate.key)) || QUICK_LAND_NOTE_KEYS.has(candidate.key))) continue;
+            if (linked && candidate.key === "c3_073__detail" && currentForm.value("c3_073").trim().replace(/^\[\]$/, "")) continue;
+            if (skipOwner && ownerKeys.includes(candidate.key)) continue;
+            if (applyRef.current?.(candidate.key, candidate.value, candidate, true)) autoAppliedIds.push(candidate.id);
           }
           if (autoAppliedIds.length) {
             setPropertyApplied((current) => ({ files, candidateIds: [...new Set([...(current?.files === files ? current.candidateIds : []), ...autoAppliedIds])] }));
@@ -288,6 +325,7 @@ export function EntryPreview({ files, kind, context, locale, compact = false, on
       }).finally(() => {
         if (requestId === requestIdRef.current) {
           pendingRef.current = false;
+          setReadingFiles(undefined);
           onStagingPending?.(false);
         }
       });
@@ -308,21 +346,41 @@ export function EntryPreview({ files, kind, context, locale, compact = false, on
   const description = context === "case" ? text.descriptionCase : kind === "property" ? text.descriptionProperty : text.description;
   const ready = kind === "property" ? text.readyProperty : text.ready;
   const propertyReview = kind === "property" && context !== "case" && Boolean(onApplyPropertyCandidate);
+  const quickHint = locale === "zh" ? "选择一份可复制文字的区分所有建筑重説 PDF。核对草稿后保存，不调用外部 AI。" : locale === "ko" ? "텍스트 선택이 가능한 구분소유 건물 중요사항설명서 PDF 한 부를 선택하세요. 외부 AI 없이 읽고 확인 후 저장합니다." : "文字を選択できる区分所有建物の重要事項説明書（PDF）を1部選んでください。外部AIを使わずに読み取ります。";
   const appliedPropertyCandidateIds = propertyApplied?.files === files ? propertyApplied.candidateIds : [];
 
   return (
-    <section aria-labelledby="entry-preview-heading" aria-busy={pending} className={compact ? "space-y-2" : "space-y-3 rounded-xl border border-indigo-200 bg-indigo-50/50 p-4"}>
+    <section aria-labelledby="entry-preview-heading" aria-busy={pending || reading} className={quickForm ? "contents" : compact ? "space-y-2" : "space-y-3 rounded-xl border border-indigo-200 bg-indigo-50/50 p-4"}>
       <input type="hidden" name="entryReadProofs" value={JSON.stringify(activePreview?.readProofs ?? {})} />
       <input type="hidden" name="entryPreviewDecisions" value={JSON.stringify(activeDecisions)} />
+      <div className={quickForm ? "min-w-0 space-y-2" : "contents"}>
       <div className="flex items-center gap-2">
         <h2 id="entry-preview-heading" tabIndex={-1} className="text-sm font-black text-slate-950 outline-none">{propertyReview ? locale === "zh" ? "读取资料并确认填入" : locale === "ko" ? "자료를 읽고 확인하여 입력" : "資料を読み取り確認して入力" : text.title}</h2>
-        <HelpHint id="entry-preview-help" label={propertyReview ? locale === "zh" ? "读取资料并确认填入" : locale === "ko" ? "자료를 읽고 확인하여 입력" : "資料を読み取り確認して入力" : text.title} size="lg">{propertyReview ? locale === "zh" ? "识别后，清晰且无冲突的字段会自动填入；仅需核对有歧义的候选，再点击保存建立正式记录。" : locale === "ko" ? "인식 후 명확하고 충돌이 없는 항목은 자동으로 입력됩니다. 모호한 후보만 확인한 뒤 저장하여 정식 기록을 만듭니다." : "読み取り後、判読できて不一致のない項目は自動でフォームに反映されます。判定保留の候補だけ確認して、正式記録を保存します。" : description}</HelpHint>
+        <HelpHint id="entry-preview-help" label={propertyReview ? locale === "zh" ? "读取资料并确认填入" : locale === "ko" ? "자료를 읽고 확인하여 입력" : "資料を読み取り確認して入力" : text.title} size="lg">{quickForm ? quickHint : propertyReview ? locale === "zh" ? "识别后，清晰且无冲突的字段会自动填入；仅需核对有歧义的候选，再点击保存建立正式记录。" : locale === "ko" ? "인식 후 명확하고 충돌이 없는 항목은 자동으로 입력됩니다. 모호한 후보만 확인한 뒤 저장하여 정식 기록을 만듭니다." : "読み取り後、判読できて不一致のない項目は自動でフォームに反映されます。判定保留の候補だけ確認して、正式記録を保存します。" : description}</HelpHint>
       </div>
-      <button type="button" onClick={read} disabled={pending || allFilesRead} className="min-h-11 rounded-lg bg-indigo-700 px-4 py-2 text-sm font-bold text-white hover:bg-indigo-800 disabled:cursor-wait disabled:opacity-60">
-        {pending ? <span role="status" className="inline-flex items-center gap-2"><span aria-hidden="true" className="inline-block h-4 w-4 animate-spin rounded-full border-2 border-white/40 border-t-white" />{text.reading}</span> : allFilesRead ? text.readComplete : retryableReadFailure || (activePreview?.status === "error" && activePreview.readFileKeys.length > 0) ? text.retry : text.read}
+      <button data-local-quick-read={quickForm ? "true" : undefined} type="button" onClick={read} disabled={pending || reading || allFilesRead || Boolean(quickForm && !files.length)} className="min-h-11 rounded-lg bg-indigo-700 px-4 py-2 text-sm font-bold text-white hover:bg-indigo-800 disabled:cursor-wait disabled:opacity-60">
+        {pending || reading ? <span role="status" className="inline-flex items-center gap-2"><span aria-hidden="true" className="inline-block h-4 w-4 animate-spin rounded-full border-2 border-white/40 border-t-white" />{text.reading}</span> : allFilesRead ? text.readComplete : retryableReadFailure || (activePreview?.status === "error" && activePreview.readFileKeys.length > 0) ? text.retry : text.read}
       </button>
-      {activePreview && (readDiagnosticsMessage(locale, activePreview.readDiagnostics, text) ?? activePreview.message) ? <p role={activePreview.readDiagnostics?.status === "partial" || activePreview.readDiagnostics?.status === "failed" || activePreview.status === "error" ? "alert" : "status"} data-error-code={activePreview.status === "error" ? activePreview.errorCode : undefined} className={`text-xs font-bold ${activePreview.readDiagnostics?.status === "partial" || activePreview.readDiagnostics?.status === "failed" || activePreview.status === "error" ? "text-rose-700" : "text-amber-700"}`}>{readDiagnosticsMessage(locale, activePreview.readDiagnostics, text) ?? activePreview.message}</p> : null}
-      {propertyReview && activePreview && (activePreview.status === "ready" || activePreview.candidates.length > 0) ? (
+      {quickForm && <p className="text-xs leading-5 text-slate-600">{quickHint}</p>}
+      </div>
+      {activePreview && (!activePreview.quickSources || activePreview.status==="error") && (readDiagnosticsMessage(locale, activePreview.readDiagnostics, text) ?? activePreview.message) ? <p role={activePreview.readDiagnostics?.status === "partial" || activePreview.readDiagnostics?.status === "failed" || activePreview.status === "error" ? "alert" : "status"} data-error-code={activePreview.status === "error" ? activePreview.errorCode : undefined} className={`text-xs font-bold ${activePreview.readDiagnostics?.status === "partial" || activePreview.readDiagnostics?.status === "failed" || activePreview.status === "error" ? "text-rose-700" : "text-amber-700"}`}>{readDiagnosticsMessage(locale, activePreview.readDiagnostics, text) ?? activePreview.message}</p> : null}
+      {quickForm && activePreview?.quickSources ? <div className="min-w-0 md:col-span-2">
+        <PropertyQuickReview identityMismatch={activePreview.quickIdentityMismatch} files={files} preview={activePreview} form={quickForm} locale={locale} decisions={activeDecisions} onConfirm={(items, leaveBlank=false)=>{
+          if (items.length===0 || activePreview.quickIdentityMismatch || files.length!==1 || items.some(c=>c.reviewOnly || c.uncertainty==="conflict" || quickForm.locked(c.key) || !["","[]"].includes(quickForm.value(c.key).trim()))) return false;
+          const candidate=items[0];
+          // Exclude source annotations from identity fields. The source remains
+          // attached and the exclusions are retained by the normal audit trail.
+          if (leaveBlank) {
+            if (!items.every(c => QUICK_LAND_NOTE_KEYS.has(c.key) || c.key==="c3_019")) return false;
+          } else {
+            if (items.some(c=>QUICK_LAND_NOTE_KEYS.has(c.key))) return false;
+            if (items.length>1 ? !quickForm.acceptGroup(items) : !onApplyPropertyCandidate?.(candidate.key,candidate.value,candidate,false)) return false;
+          }
+          const decision=leaveBlank?"rejected":"confirmed";
+          setDecisions(current=>({files,kind,context,values:{...(current?.files===files ? current.values : {}),...Object.fromEntries(items.map(c=>[c.id,decision]))}}));
+          return true;
+        }}/>
+      </div> : propertyReview && activePreview && (activePreview.status === "ready" || activePreview.candidates.length > 0) ? (
         <PropertyEntryCandidateReview candidates={activePreview.candidates} appliedCandidateIds={appliedPropertyCandidateIds} locale={locale} onApply={(key, value, source) => {
           if (!onApplyPropertyCandidate?.(key, value, source, false)) return false;
           const handledIds = activePreview.candidates.filter((candidate) => candidate.key === key).map((candidate) => candidate.id);

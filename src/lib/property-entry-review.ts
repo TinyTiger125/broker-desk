@@ -15,7 +15,7 @@ const LEGACY_PROPERTY_REVIEW_FIELDS = [
 // writable form controls and must not create a second confirmation row.
 export const PROPERTY_REVIEW_FIELDS = new Set([
   ...LEGACY_PROPERTY_REVIEW_FIELDS,
-  ...PROPERTY_BUSINESS_FIELDS.filter((field) => !field.duplicateOf).map((field) => field.key),
+  ...PROPERTY_BUSINESS_FIELDS.filter((field) => !field.duplicateOf).flatMap((field) => getPropertyFieldSemantics(field.sourceRow).detailLabel ? [field.key, `${field.key}__detail`] : [field.key]),
 ]);
 
 const PROPERTY_BUSINESS_NUMBER_FIELDS = new Set(
@@ -47,6 +47,7 @@ export function isValidPropertyShareValue(value: string): boolean {
 export function groupPropertyReviewCandidates(candidates: readonly EntryPreviewCandidate[]) {
   const rows = new Map<string, EntryPreviewCandidate[]>();
   for (const candidate of candidates) {
+    if (candidate.reviewOnly) continue;
     if ((!PROPERTY_REVIEW_FIELDS.has(candidate.key) && !isPropertyRoadReviewKey(candidate.key)) || !candidate.value.trim() || candidate.uncertainty === "not_found") continue;
     const row = rows.get(candidate.key) ?? [];
     row.push(candidate);

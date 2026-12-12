@@ -28,6 +28,7 @@ export type EntryPreviewCandidate = {
 };
 
 export type EntryPreviewSourceEvidence = {
+  sourceId?: string;
   value: string;
   rawValue?: string;
   fileName: string;
@@ -37,7 +38,31 @@ export type EntryPreviewSourceEvidence = {
   uncertainty?: string;
 };
 
+/**
+ * Server-owned lifecycle evidence for one reader output.  This intentionally
+ * records keys and low-cardinality reasons, never an additional copy of the
+ * document or provider response.
+ */
+export type EntryPreviewCandidateAudit = {
+  id: string;
+  fileKey: string;
+  sourceKey?: string;
+  key?: string;
+  pageNumber?: number;
+  stage: "produced" | "filtered" | "not_produced" | "merged" | "conflict" | "pending" | "applied" | "persisted";
+  reason: string;
+  mergedInto?: string;
+};
+
 export type EntryPreviewState = {
+  quickIdentityMismatch?: boolean;
+  quickSources?: {
+    fileName: string;
+    fileKey: string;
+    template: "condo" | "unsupported" | "identity" | "noText";
+    noTextPages: number[];
+    evidence: Record<string, { pageNumber: number; sourceText: string }>;
+  }[];
   status: "ready" | "error";
   candidates: EntryPreviewCandidate[];
   readFileKeys: string[];
@@ -46,6 +71,8 @@ export type EntryPreviewState = {
   message?: string;
   /** Page-level reader outcome; values from readable pages remain reviewable. */
   readDiagnostics?: EntryPreviewReadDiagnostics;
+  /** Signed with the per-file proof; not a client-authored decision. */
+  candidateAudit?: EntryPreviewCandidateAudit[];
 };
 
 export type EntryDraftSuggestion = { key: string; value: string };

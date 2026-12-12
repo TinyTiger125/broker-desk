@@ -1,5 +1,6 @@
 "use client";
 
+import { quickDetailLabel, QUICK_RULE_KEYS } from "@/lib/property-quick-fields";
 import { Input as AntInput, Button as AntButton } from "antd";
 
 import {Button as NativeButton, Collapse, Select, Checkbox, Card, Flex, Space, Typography, Tag, theme} from "antd";
@@ -40,6 +41,7 @@ type PropertyResponsiveFormProps = {
   locale: Locale;
   initialValues: PropertyFormValues;
   initialBusinessFields?: Record<string, string>;
+  quickRead?: boolean;
   initialReviewState?: PropertyReviewState;
   returnTo: string;
   propertyId?: string;
@@ -115,6 +117,7 @@ const copy = {
     basicHint: "物件の識別情報です。所在地や部屋番号は分かる範囲で入力します。",
     moneyHint: "価格・費用は未確認なら空欄のまま保存できます。",
     detailHint: "補足事項を残します。",
+    read: "読み取る",
     saveAndRead: "保存して読み取る",
     cancel: "キャンセル",
     errorSummary: "入力内容を確認してください。",
@@ -179,6 +182,7 @@ const copy = {
     basicHint: "物件识别信息；所在地和房号只填写已确认的内容。",
     moneyHint: "价格、费用未确认时可以留空保存。",
     detailHint: "记录补充说明。",
+    read: "读取资料",
     saveAndRead: "保存后读取",
     cancel: "取消",
     errorSummary: "请检查以下输入内容。",
@@ -243,6 +247,7 @@ const copy = {
     basicHint: "매물 식별 정보입니다. 확인된 소재지와 호수만 입력합니다.",
     moneyHint: "가격·비용은 확인 전에는 비워 두고 저장할 수 있습니다.",
     detailHint: "추가 확인 사항을 기록합니다.",
+    read: "읽기",
     saveAndRead: "저장 후 읽기",
     cancel: "취소",
     errorSummary: "다음 입력 내용을 확인해 주세요.",
@@ -509,19 +514,17 @@ function PropertyBusinessSection({
   const native=useContext(NativePropertyPage);
   const {token}=theme.useToken();
   const FieldInput=native?NativeInput:AntInput;
-  const [expanded, setExpanded] = useState(initialExpanded);
-  const manualExpansionRef = useRef(false);
+  const [manualExpansion, setManualExpansion] = useState<boolean>();
+  const [startExpanded] = useState(initialExpanded);
+  const expanded = manualExpansion ?? (startExpanded || Boolean(autoExpandOnValue));
   const headingId = `property-business-${group.id}-heading`;
   const contentId = `property-business-${group.id}-content`;
   const yes = locale === "zh" ? "是" : locale === "ko" ? "예" : "有";
   const no = locale === "zh" ? "否" : locale === "ko" ? "아니오" : "無";
   const empty = locale === "zh" ? "未填写" : locale === "ko" ? "미입력" : "未入力";
   const locked = localSampleLocked === true;
-  useEffect(() => {
-    if (autoExpandOnValue && !manualExpansionRef.current) setExpanded(true);
-  }, [autoExpandOnValue]);
   const filledCount = fields.filter((field) => isFilledValue(propertyBusinessFieldValue(field, values, legacy)) || isFilledValue(propertyBusinessFieldDetailValue(field, values))).length;
-  const displayedFields = roadRows
+  const displayedFields = roadRows?.length
     ? fields.filter((field) => field.groupId !== "接道状況")
     : group.id === localSampleBusinessGroupId
       ? fields.filter((field) => !basicInlineBusinessKeys.has(field.key))
@@ -534,7 +537,9 @@ function PropertyBusinessSection({
       if (field.legacyKey) onLegacyChange(field.legacyKey, next);
       else onBusinessChange(field.key, next);
     };
-    const semantics = getPropertyFieldSemantics(field.sourceRow);
+    const original = getPropertyFieldSemantics(field.sourceRow);
+    const extra = Object.hasOwn(values,propertyBusinessFieldDetailKey(field)) ? quickDetailLabel(field.key) : undefined;
+    const semantics = extra ? {...original,detailLabel:extra} : original;
     const label = semantics.displayLabel ?? (semantics.context ? `${semantics.context}｜${field.label}` : field.label);
     const isMultiple = semantics.multiple === true;
     const hasOptions = Boolean(semantics.options?.length);
@@ -610,12 +615,12 @@ function PropertyBusinessSection({
         <div data-density-grid className="grid max-w-5xl gap-x-6 gap-y-6 md:grid-cols-2">{displayedFields.map((field) => renderField(field))}</div>
       </div>);
   if(native) return <section aria-labelledby={headingId} data-native-property-group data-locked={locked}>
-    <Collapse activeKey={expanded?["fields"]:[]} onChange={keys=>{manualExpansionRef.current=true;setExpanded(keys.includes("fields"))}} styles={locked?{header:{background:token.colorFillSecondary},body:{background:token.colorFillQuaternary}}:undefined} items={[{key:"fields",forceRender:true,label:<Space wrap><Typography.Text strong id={headingId}>{group.label}</Typography.Text><Typography.Text type="secondary">{localSampleSummary?copy[locale].localSampleSummary(localSampleSummary.filled,localSampleSummary.filledTotal,localSampleSummary.reviewed,localSampleSummary.reviewTotal,localSampleSummary.remaining):copy[locale].filledCount(filledCount,fields.length)}</Typography.Text></Space>,children:contents}]} />
+    <Collapse activeKey={expanded?["fields"]:[]} onChange={keys=>{setManualExpansion(keys.includes("fields"))}} styles={locked?{header:{background:token.colorFillSecondary},body:{background:token.colorFillQuaternary}}:undefined} items={[{key:"fields",forceRender:true,label:<Space wrap><Typography.Text strong id={headingId}>{group.label}</Typography.Text><Typography.Text type="secondary">{localSampleSummary?copy[locale].localSampleSummary(localSampleSummary.filled,localSampleSummary.filledTotal,localSampleSummary.reviewed,localSampleSummary.reviewTotal,localSampleSummary.remaining):copy[locale].filledCount(filledCount,fields.length)}</Typography.Text></Space>,children:contents}]} />
   </section>;
   return (
     <section aria-labelledby={headingId} className={`rounded-md ${locked ? (expanded ? "border border-slate-300 bg-slate-100 p-3" : "bg-slate-200 px-3 py-2") : (expanded ? "border border-slate-300 bg-white p-3" : "bg-slate-100 px-3 py-2")}`}>
       <div className="flex min-w-0 items-start justify-between gap-3">
-        <button type="button" aria-expanded={expanded} aria-controls={contentId} onClick={() => { manualExpansionRef.current = true; setExpanded((current) => !current); }} className="group inline-flex min-h-7 min-w-0 cursor-pointer items-center justify-start gap-2 rounded-md text-left text-sm font-bold text-slate-950 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#0046ad]">
+        <button type="button" aria-expanded={expanded} aria-controls={contentId} onClick={() => { setManualExpansion(!expanded); }} className="group inline-flex min-h-7 min-w-0 cursor-pointer items-center justify-start gap-2 rounded-md text-left text-sm font-bold text-slate-950 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#0046ad]">
           <span aria-hidden="true" className="material-symbols-outlined shrink-0 text-[20px] text-slate-500">{expanded ? "expand_more" : "chevron_right"}</span>
           <span id={headingId} role="heading" aria-level={2}>{group.label}<span className="ml-2 text-xs font-semibold text-slate-500">{localSampleSummary ? copy[locale].localSampleSummary(localSampleSummary.filled, localSampleSummary.filledTotal, localSampleSummary.reviewed, localSampleSummary.reviewTotal, localSampleSummary.remaining) : copy[locale].filledCount(filledCount, fields.length)}</span></span>
         </button>
@@ -642,11 +647,13 @@ const initialState: PropertyFormActionState = { status: "idle", fieldErrors: {},
   notes: "",
 } };
 
-export function PropertyResponsiveForm({ action, locale, initialValues, initialBusinessFields = {}, returnTo, propertyId, onCreated, onSaved, onCancel, formId, hideActions = false, onPendingChange, onSubmitStart, entryUpload = false, entryDraftKey, entryAppliedFields = [], localSample, initialReviewState, localRoadRows: seedRoadRows }: PropertyResponsiveFormProps) {
+const EMPTY_READER_ROAD_ROWS: readonly PropertyRoadRow[] = [];
+
+export function PropertyResponsiveForm({ action, quickRead = false, locale, initialValues, initialBusinessFields = {}, returnTo, propertyId, onCreated, onSaved, onCancel, formId, hideActions = false, onPendingChange, onSubmitStart, entryUpload = false, entryDraftKey, entryAppliedFields = [], localSample, initialReviewState, localRoadRows: seedRoadRows }: PropertyResponsiveFormProps) {
   const text = copy[locale];
   const { token } = theme.useToken();
   const savedReview = initialReviewState ?? (initialValues as PropertyFormValues & { reviewState?: PropertyReviewState }).reviewState;
-  const localRoadRows = savedReview?.roadRows ?? seedRoadRows;
+  const localRoadRows = savedReview?.roadRows ?? seedRoadRows ?? EMPTY_READER_ROAD_ROWS;
   const desktopBasicLayout = useDesktopBasicLayout();
   const nativePage = Boolean(formId?.startsWith("property-")) && desktopBasicLayout;
   const BasicInput=nativePage?NativeInput:AntInput;const LookupButton=nativePage?NativeButton:AntButton;
@@ -666,6 +673,7 @@ export function PropertyResponsiveForm({ action, locale, initialValues, initialB
   const [businessFields, setBusinessFields] = useState<Record<string, string>>({ ...embeddedBusinessFields, ...initialBusinessFields });
   const [roadRows, setRoadRows] = useState<PropertyRoadRow[]>(() => normalizePropertyRoadRows(localRoadRows ?? []));
   const [roadReviewState, setRoadReviewState] = useState<Record<string, boolean>>(savedReview?.roadReviewed ?? {});
+  const [reading, setReading] = useState(false);
   const [entryFiles, setEntryFiles] = useState<File[]>([]);
   const [entryIntentId] = useState(() => createEntryIntentId());
   const [entryReadFileKeys, setEntryReadFileKeys] = useState<string[]>([]);
@@ -773,14 +781,20 @@ export function PropertyResponsiveForm({ action, locale, initialValues, initialB
       if (!localRoadRows || businessGroupLocksRef.current["接道状況"] === true || !validatePropertyReviewValue(key, value)) return false;
       if (automatic && roadRows.some((row) => row.id === road.rowId && row.fields[road.fieldKey]?.value.trim())) return false;
       const definition = PROPERTY_ROAD_FIELD_DEFINITIONS.find((field) => field.key === road.fieldKey);
+      const measurements = quickRead && source?.sourceText
+        ? source.sourceText.normalize("NFKC").replace(/\s+/gu, "").match(/約?\d+(?:\.\d+)?m/gu)
+        : undefined;
+      const approximate = definition?.kind === "number" && (measurements?.length === 2
+        ? measurements[road.fieldKey === "c3_080" ? 0 : 1].startsWith("約")
+        : source?.sourceText?.includes("約"));
       setRoadRows((current) => {
         const existing = current.find((row) => row.id === road.rowId);
         if (existing) {
-          return current.map((row) => row.id === road.rowId ? { ...row, fields: { ...row.fields, [road.fieldKey]: { ...row.fields[road.fieldKey], value, ...(definition?.unit ? { unit: definition.unit } : {}), ...(source?.sourceText ? { sourceText: source.sourceText } : {}), ...(source?.pageNumber ? { pageNumber: source.pageNumber } : {}), ...(definition?.kind === "number" && source?.sourceText?.includes("約") ? { approximate: true } : {}) } } } : row);
+          return current.map((row) => row.id === road.rowId ? { ...row, fields: { ...row.fields, [road.fieldKey]: { ...row.fields[road.fieldKey], value, ...(definition?.unit ? { unit: definition.unit } : {}), ...(source?.sourceText ? { sourceText: source.sourceText } : {}), ...(source?.pageNumber ? { pageNumber: source.pageNumber } : {}), ...(approximate ? { approximate: true } : {}) } } } : row);
         }
         const ordinal = road.rowId.match(/road-row-(\d+)$/)?.[1];
-        const next = [...current, { id: road.rowId, label: ordinal ? `接道${ordinal}` : `接道${current.length + 1}`, fields: { [road.fieldKey]: { value, ...(definition?.unit ? { unit: definition.unit } : {}), ...(source?.sourceText ? { sourceText: source.sourceText } : {}), ...(source?.pageNumber ? { pageNumber: source.pageNumber } : {}), ...(definition?.kind === "number" && source?.sourceText?.includes("約") ? { approximate: true } : {}) } } }];
-        return next.sort((left, right) => left.id.localeCompare(right.id, undefined, { numeric: true }));
+        const next = [...current, { id: road.rowId, label: ordinal ? `接道${ordinal}` : `接道${current.length + 1}`, fields: { [road.fieldKey]: { value, ...(definition?.unit ? { unit: definition.unit } : {}), ...(source?.sourceText ? { sourceText: source.sourceText } : {}), ...(source?.pageNumber ? { pageNumber: source.pageNumber } : {}), ...(approximate ? { approximate: true } : {}) } } }];
+        return quickRead ? next : next.sort((left, right) => left.id.localeCompare(right.id, undefined, { numeric: true }));
       });
       return true;
     }
@@ -788,7 +802,7 @@ export function PropertyResponsiveForm({ action, locale, initialValues, initialB
     if (normalizedReviewKey.endsWith("__detail")) {
       const detailBaseKey = normalizedReviewKey.slice(0, -"__detail".length);
       const detailField = PROPERTY_BUSINESS_FIELDS.find((field) => field.key === detailBaseKey);
-      const detailLabel = detailField ? getPropertyFieldSemantics(detailField.sourceRow).detailLabel : undefined;
+      const detailLabel = detailField ? getPropertyFieldSemantics(detailField.sourceRow).detailLabel ?? (quickRead ? quickDetailLabel(detailBaseKey) : undefined) : undefined;
       if (!detailField || !detailLabel || !value.trim()) return false;
       if (businessGroupLocksRef.current[detailField.groupId] === true) return false;
       // A source detail must never overwrite text the user already entered;
@@ -821,7 +835,7 @@ export function PropertyResponsiveForm({ action, locale, initialValues, initialB
       setBusinessFields((current) => ({ ...current, [businessField.key]: value }));
     }
     return true;
-  }, [businessFields, localRoadRows, roadRows, setBusinessFields, setRoadRows, setValues, values]);
+  }, [businessFields, localRoadRows, quickRead, roadRows, setBusinessFields, setRoadRows, setValues, values]);
   const openSectionForField = useCallback((field: keyof PropertyFormValues) => {
     const mapped = PROPERTY_BUSINESS_FIELDS.find((candidate) => candidate.legacyKey === field);
     const groupId = mapped?.groupId ?? localSampleBusinessGroupId;
@@ -920,6 +934,7 @@ export function PropertyResponsiveForm({ action, locale, initialValues, initialB
   };
   const updateRoadRow = (rowId: string, fieldKey: PropertyRoadFieldKey, value: string) => {
     if (!localRoadRows || businessGroupLocksRef.current["接道状況"] === true) return;
+    setRoadReviewState(current => current[rowId+"."+fieldKey] ? {...current,[rowId+"."+fieldKey]:false} : current);
     setRoadRows((current) => current.map((row) => row.id === rowId ? { ...row, fields: { ...row.fields, [fieldKey]: { ...row.fields[fieldKey], value } } } : row));
   };
   const confirmRoadRowField = (rowId: string, fieldKey: PropertyRoadFieldKey) => {
@@ -1023,6 +1038,18 @@ export function PropertyResponsiveForm({ action, locale, initialValues, initialB
     "aria-describedby": fieldError(field) ? `${id}-error` : undefined,
   });
   const handleSubmit = (event: FormEvent<HTMLFormElement>) => {
+    if (reading) {
+      event.preventDefault();
+      return;
+    }
+    if (quickRead && entryFiles.length > entryReadFileKeys.length) {
+      // In this trial, never submit an unread upload to the normal background reader.
+      event.preventDefault();
+      const readButton = event.currentTarget.querySelector<HTMLButtonElement>("[data-local-quick-read]");
+      readButton?.scrollIntoView({ block: "center" });
+      readButton?.click();
+      return;
+    }
     if (localJourneyEnabled) {
       event.preventDefault();
       if (localJourneyState.status === "reading") return;
@@ -1138,6 +1165,68 @@ export function PropertyResponsiveForm({ action, locale, initialValues, initialB
     const review = reviewControlsByGroup[localSampleBusinessGroupId]?.[normalizePropertyReviewKey(fieldKey)];
     return review ? <LocalSampleReviewControl locale={locale} locked={basicGroupLocked} widthClassName="w-full" {...review}>{children}</LocalSampleReviewControl> : <div className="mt-2">{children}</div>;
   };
+  const quickForm = quickRead ? {
+    roads: roadRows,
+    acceptGroup(items: EntryPreviewCandidate[]) {
+      // Validate every field before the single state update. Reject split
+      // sources, conflicts, stale values and partly occupied pairs.
+      const origin=items[0];
+      const main=items.filter(c=>!c.key.endsWith("__detail"));
+      if (!origin?.pageNumber || !origin.fileKey || main.length===0 ||
+          items.length!==main.length*2 || new Set(items.map(c=>c.key)).size!==items.length ||
+          items.some(c=>c.fileKey!==origin.fileKey || c.pageNumber!==origin.pageNumber || c.reviewOnly ||
+            c.uncertainty==="conflict" || !c.value.trim() || isFilledValue(reviewValue(c.key)))) return false;
+      if (main.length>1 && (main.length!==QUICK_RULE_KEYS.size || !main.every(c=>QUICK_RULE_KEYS.has(c.key)))) return false;
+      for (const c of main) {
+        const field=findPropertyReviewField(c.key);
+        if (!field || field.legacyKey || businessGroupLocksRef.current[field.groupId]) return false;
+        if (!items.some(other=>other.key===c.key+"__detail" && other.sourceText===c.sourceText)) return false;
+        const meta=getPropertyFieldSemantics(field.sourceRow);
+        if (!(meta.detailLabel || quickDetailLabel(c.key))) return false;
+        if (meta.options) {
+          const values=meta.multiple ? parseMultiValue(c.value) : [c.value];
+          if (!values.length || values.some(v=>!meta.options?.includes(v))) return false;
+        }
+      }
+      markLocalJourneyDirty();
+      const batch=Object.fromEntries(items.map(c=>[c.key,c.value]));
+      setBusinessFields(current=>({...current,...batch}));
+      return true;
+    },
+    value(key: string) {
+      const road = parsePropertyRoadReviewKey(key);
+      return road ? roadRows.find(row=>row.id===road.rowId)?.fields[road.fieldKey]?.value ?? "" : reviewValue(key);
+    },
+    locked(key: string) {
+      return isGroupLocked(parsePropertyRoadReviewKey(key) ? "接道状況" : findPropertyReviewField(key)?.groupId ?? "");
+    },
+    edit(key: string, value: string) {
+      const road = parsePropertyRoadReviewKey(key);
+      if (road) {
+        updateRoadRow(road.rowId,road.fieldKey,value);
+        return;
+      }
+      const field = findPropertyReviewField(key);
+      if (!field || businessGroupLocksRef.current[field.groupId]) return;
+      if (field.legacyKey) updateLegacyValue(field.legacyKey,value);
+      else updateBusinessValue(key,value);
+    },
+    locate(key: string) {
+      const road = parsePropertyRoadReviewKey(key);
+      const field = findPropertyReviewField(road?.fieldKey ?? key);
+      if (!field) return;
+      const id = road ? "property-road-"+road.rowId+"-"+road.fieldKey
+        : field.legacyKey ? "property-"+field.legacyKey : "property-business-"+field.key+"-"+field.sourceRow;
+      setExpandRequests(current=>({...current,[field.groupId]:(current[field.groupId]??0)+1}));
+      requestAnimationFrame(()=>{
+        const control = document.getElementById(id);
+        const target = control?.closest<HTMLElement>("[data-density-field]") ?? control;
+        target?.scrollIntoView({block:"center"});
+        control?.focus({preventScroll:true});
+        target?.animate([{backgroundColor:"#dbeafe"},{backgroundColor:"transparent"}],{duration:1400});
+      });
+    },
+  } : undefined;
   const focusLocalJourneyReview = () => {
     const nextKey = reviewSourceKeys.find((key) => isFilledValue(reviewValue(key)) && businessReviewState[key] !== true);
     if (!nextKey) return;
@@ -1163,7 +1252,7 @@ export function PropertyResponsiveForm({ action, locale, initialValues, initialB
   }, [openSectionForField]);
 
   return (
-    <NativePropertyPage.Provider value={nativePage}><form ref={formRef} id={formId} data-property-form data-property-form-pending={pending ? "true" : "false"} action={formAction} onSubmit={handleSubmit} onInvalidCapture={handleInvalid} noValidate className="space-y-3">
+    <NativePropertyPage.Provider value={nativePage}><form ref={formRef} id={formId} data-property-form data-property-form-pending={pending || reading ? "true" : "false"} action={formAction} onSubmit={handleSubmit} onInvalidCapture={handleInvalid} noValidate className="space-y-3">
       <input type="hidden" name="returnTo" value={returnTo} />
       <input type="hidden" name="businessFields" value={JSON.stringify(businessFields)} />
       <input type="hidden" name="propertyReviewState" value={JSON.stringify({ version: 1, lockedByGroup: businessGroupLocks, reviewed: businessReviewState, roadReviewed: roadReviewState })} />
@@ -1172,9 +1261,9 @@ export function PropertyResponsiveForm({ action, locale, initialValues, initialB
       {propertyId ? <input type="hidden" name="propertyId" value={propertyId} /> : null}
       {entryUpload ? <>
         <input type="hidden" name="entryIntentId" value={entryIntentId} />
-        <div className="grid items-start gap-3 rounded-xl border border-blue-200 bg-blue-50/50 p-3 md:grid-cols-2">
-          <EntryFilePicker locale={locale} files={entryFiles} onFilesChange={updateEntryFiles} disabled={pending} compact />
-          <EntryPreview files={entryFiles} kind="property" locale={locale} onConfirm={() => {}} onApplyPropertyCandidate={applyPropertyReviewValue} onReadFileKeys={handleEntryReadFileKeys} compact />
+        <div className={quickRead ? "grid min-w-0 items-start gap-3 rounded-xl border border-slate-200 bg-slate-50 p-3 md:grid-cols-[minmax(16rem,0.8fr)_minmax(20rem,1fr)]" : "grid items-start gap-3 rounded-xl border border-blue-200 bg-blue-50/50 p-3 md:grid-cols-2"}>
+          <EntryFilePicker locale={locale} files={entryFiles} onFilesChange={updateEntryFiles} disabled={pending || reading} compact />
+          <EntryPreview quickForm={quickForm} onStagingPending={quickRead ? setReading : undefined} files={entryFiles} kind="property" locale={locale} onConfirm={() => {}} onApplyPropertyCandidate={applyPropertyReviewValue} onReadFileKeys={handleEntryReadFileKeys} compact />
         </div>
         <input type="hidden" name="entryReadFileKeys" value={JSON.stringify(entryReadFileKeys)} />
       </> : null}
@@ -1285,10 +1374,10 @@ export function PropertyResponsiveForm({ action, locale, initialValues, initialB
         </div>
       </details>}
 
-      {hideActions ? null : nativePage ? <Flex data-testid="property-bottom-actions" justify="end" gap="small" style={{paddingBlock:token.paddingLG}}><NativeButton href={returnTo}>{text.cancel}</NativeButton><NativeButton type="primary" htmlType="submit" loading={pending}>{pending?text.saving:entryUpload && entryFiles.length>entryReadFileKeys.length?text.saveAndRead:text.save}</NativeButton></Flex> : <div className="flex flex-wrap items-center justify-end gap-3 border-t border-slate-200 pt-5">
+      {hideActions ? null : nativePage ? <Flex data-testid="property-bottom-actions" justify="end" gap="small" style={{paddingBlock:token.paddingLG}}><NativeButton href={returnTo}>{text.cancel}</NativeButton><NativeButton type="primary" htmlType="submit" loading={pending}>{pending?text.saving:entryUpload && entryFiles.length>entryReadFileKeys.length?(quickRead?text.read:text.saveAndRead):text.save}</NativeButton></Flex> : <div className="flex flex-wrap items-center justify-end gap-3 border-t border-slate-200 pt-5">
         {onCancel ? <button type="button" onClick={onCancel} className="inline-flex min-h-11 items-center rounded-lg border border-slate-300 px-4 py-2.5 text-sm font-semibold text-slate-700 hover:bg-slate-50">{text.cancel}</button> : <Link href={returnTo} className="inline-flex min-h-11 items-center rounded-lg border border-slate-300 px-4 py-2.5 text-sm font-semibold text-slate-700 hover:bg-slate-50 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#0046ad]">{text.cancel}</Link>}
         <Button type="submit" loading={pending} className="min-h-11 rounded-lg bg-slate-950 px-5 py-2.5 text-sm font-bold text-white hover:bg-slate-800 disabled:cursor-wait disabled:opacity-60">
-          {pending ? text.saving : entryUpload && entryFiles.length > entryReadFileKeys.length ? text.saveAndRead : text.save}
+          {pending ? text.saving : entryUpload && entryFiles.length > entryReadFileKeys.length ? (quickRead ? text.read : text.saveAndRead) : text.save}
         </Button>
       </div>}
       <div className="sr-only" aria-live="polite">{pending ? text.saving : ""}</div>

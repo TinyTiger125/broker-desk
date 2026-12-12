@@ -1,9 +1,11 @@
+import { deflateRawSync, inflateRawSync } from "node:zlib";
 import { createHash, createHmac, randomBytes, timingSafeEqual } from "node:crypto";
-import { addAuditLog, cleanupEntryPreviewReviewArtifacts, createEntryPreviewReviewGraph, upsertObjectImportCandidate } from "@/lib/data";
-import { entryFileKey, safeEntryPreviewCandidates, selectableEntryPreviewCandidates, type EntryPreviewCandidate } from "@/lib/entry-preview";
+import { getPropertyById, addAuditLog, cleanupEntryPreviewReviewArtifacts, createEntryPreviewReviewGraph, upsertObjectImportCandidate } from "@/lib/data";
+import { entryFileKey, safeEntryPreviewCandidates, selectableEntryPreviewCandidates, type EntryPreviewCandidate, type EntryPreviewCandidateAudit } from "@/lib/entry-preview";
 import type { TenantSession } from "@/lib/tenant-session";
 import { createRequestContext } from "@/lib/visibility-resolver";
 import { resolveObjectImportTarget } from "@/lib/object-import-target-service";
+import { PROPERTY_BUSINESS_FIELDS } from "@/lib/property-business-field-catalog";
 
 type PreviewSession = Pick<TenantSession, "tenant" | "user">;
 export type EntryPreviewProofPayload = {
@@ -15,6 +17,7 @@ export type EntryPreviewProofPayload = {
   context: "entry" | "case";
   expiresAt: number;
   candidates: EntryPreviewCandidate[];
+  candidateAudit?: EntryPreviewCandidateAudit[];
 };
 
 /**
@@ -75,7 +78,10 @@ function entryPreviewSigningKey(): Buffer {
 const signature = (payload: string) => createHmac("sha256", entryPreviewSigningKey()).update(payload).digest();
 
 export function signEntryPreviewProof(input: Omit<EntryPreviewProofPayload, "expiresAt">, now = Date.now()): string {
-  const payload = Buffer.from(JSON.stringify({ ...input, expiresAt: now + 2 * 60 * 60 * 1000 })).toString("base64url");
+  const bytes = Buffer.from(JSON.stringify({ ...input, expiresAt: now + 2 * 60 * 60 * 1000 }));
+  if (bytes.length > 2_000_000) throw new Error("entry_preview_proof_oversize");
+  const payload = bytes.length > 64_000 ? "z1~" + deflateRawSync(bytes).toString("base64url") : bytes.toString("base64url");
+  if (payload.length + 44 > 200_000) throw new Error("entry_preview_proof_oversize");
   return `${payload}.${signature(payload).toString("base64url")}`;
 }
 
@@ -119,8 +125,8 @@ export async function verifyEntryPreviewProofs(input: { formData: FormData; file
     const actual = Buffer.from(supplied, "base64url");
     if (actual.length !== expected.length || !timingSafeEqual(expected, actual)) throw new Error("entry_preview_proof_invalid");
     let payload: EntryPreviewProofPayload;
-    try { payload = JSON.parse(Buffer.from(encoded, "base64url").toString("utf8")); } catch { throw new Error("entry_preview_proof_invalid"); }
-    if (payload.tenantId !== input.session.tenant.id || payload.userId !== input.session.user.id || payload.context !== input.context || (input.kind && payload.kind !== input.kind) || payload.fileKey !== fileKey || payload.expiresAt <= Date.now() || !Array.isArray(payload.candidates)) throw new Error("entry_preview_proof_invalid");
+    try { payload = JSON.parse((encoded.startsWith("z1~") ? inflateRawSync(Buffer.from(encoded.slice(3), "base64url"), { maxOutputLength: 2_000_000 }) : Buffer.from(encoded, "base64url")).toString("utf8")); } catch { throw new Error("entry_preview_proof_invalid"); }
+    if (payload.tenantId !== input.session.tenant.id || payload.userId !== input.session.user.id || payload.context !== input.context || (input.kind && payload.kind !== input.kind) || payload.fileKey !== fileKey || payload.expiresAt <= Date.now() || !Array.isArray(payload.candidates) || (payload.candidateAudit !== undefined && !Array.isArray(payload.candidateAudit))) throw new Error("entry_preview_proof_invalid");
     const matching = input.files.filter((file) => entryFileKey(file) === fileKey);
     if (matching.length !== 1 || createHash("sha256").update(Buffer.from(await matching[0].arrayBuffer())).digest("hex") !== payload.digest) throw new Error("entry_preview_proof_invalid");
     result.set(fileKey, payload);
@@ -134,6 +140,15 @@ export async function verifyEntryPreviewProofs(input: { formData: FormData; file
 
 export async function persistEntryPreviewAudit(input: { session: PreviewSession; targetType: "party" | "property" | "case"; targetId: string; attachmentId: string; proof: EntryPreviewProofPayload; formData: FormData; finalValues?: Record<string, unknown> }) {
   const decisions = readEntryPreviewDecisions(input.formData);
+  // Audit persisted property values, not the submitted form or a confirmation click.
+  const property = input.targetType === "property" ? await getPropertyById(input.targetId, input.session.tenant.id) : null;
+  const persistedValues: Record<string, unknown> = property ? { ...property, ...property.businessFields } : input.targetType === "property" ? {} : { ...input.finalValues };
+  for (const field of PROPERTY_BUSINESS_FIELDS) {
+    if (property && field.legacyKey && persistedValues[field.key] == null) persistedValues[field.key] = persistedValues[field.legacyKey];
+  }
+  for (const row of property?.reviewState?.roadRows ?? []) {
+    for (const [key, cell] of Object.entries(row.fields)) persistedValues[`roadRows.${row.id}.${key}`] = cell.value;
+  }
   await addAuditLog({
     tenantId: input.session.tenant.id, userId: input.session.user.id,
     action: "entry_preview_reviewed", targetType: input.targetType, targetId: input.targetId,
@@ -146,12 +161,28 @@ export async function persistEntryPreviewAudit(input: { session: PreviewSession;
       review: input.proof.candidates.map((candidate) => ({
         fieldKey: candidate.key, sourceKey: candidate.sourceKey,
         candidateValue: candidate.value, decision: decisions[candidate.id] ?? "undecided",
-        savedValue: input.finalValues?.[candidate.key],
+        savedValue: persistedValues[candidate.key],
         ...(candidate.rawValue ? { rawCandidateValue: candidate.rawValue } : {}),
         pageNumber: candidate.pageNumber, sourceText: candidate.sourceText?.slice(0, 1000),
         ...(candidate.sourceAlternatives?.length ? { sourceAlternatives: candidate.sourceAlternatives } : {}),
         uncertainty: candidate.uncertainty,
       })),
+      candidateAudit: [
+        ...(input.proof.candidateAudit ?? []),
+        ...input.proof.candidates.flatMap((candidate): EntryPreviewCandidateAudit[] => {
+          const decision = decisions[candidate.id];
+          if (decision === "rejected") return [{ id: candidate.id, fileKey: candidate.fileKey ?? input.proof.fileKey, sourceKey: candidate.sourceKey, key: candidate.key, ...(candidate.pageNumber !== undefined ? { pageNumber: candidate.pageNumber } : {}), stage: "pending", reason: "user_rejected" }];
+          if (decision !== "confirmed" && decision !== "auto_saved") return [{ id: candidate.id, fileKey: candidate.fileKey ?? input.proof.fileKey, key: candidate.key, stage: "pending", reason: "no_application_decision" }];
+          const saved = persistedValues[candidate.key];
+          if ((typeof saved !== "string" && typeof saved !== "number") || String(saved).trim() !== candidate.value.trim()) {
+            return [{ id: candidate.id, fileKey: candidate.fileKey ?? input.proof.fileKey, sourceKey: candidate.sourceKey, key: candidate.key, stage: "pending", reason: saved === undefined ? "saved_value_unavailable" : "saved_value_differs_from_candidate" }];
+          }
+          return [
+            { id: candidate.id, fileKey: candidate.fileKey ?? input.proof.fileKey, sourceKey: candidate.sourceKey, key: candidate.key, ...(candidate.pageNumber !== undefined ? { pageNumber: candidate.pageNumber } : {}), stage: "applied", reason: decision },
+            { id: candidate.id, fileKey: candidate.fileKey ?? input.proof.fileKey, sourceKey: candidate.sourceKey, key: candidate.key, ...(candidate.pageNumber !== undefined ? { pageNumber: candidate.pageNumber } : {}), stage: "persisted", reason: "entry_record_saved" },
+          ];
+        }),
+      ],
     },
   });
 }

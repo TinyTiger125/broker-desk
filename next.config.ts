@@ -19,7 +19,20 @@ const nextConfig: NextConfig = {
   // external in server bundles so its runtime-resolved vendor/WASM assets are
   // available in Serverless functions instead of being inlined with a build-
   // machine file URL.
-  serverExternalPackages: ["@pdfme/converter", "clawpdf"],
+  serverExternalPackages: ["@pdfme/converter", "clawpdf", "pdfjs-dist"],
+  // PDF.js loads its Node worker from a computed relative URL. Keep the
+  // worker beside the external parser in a file-traced server deployment.
+  outputFileTracingIncludes: {
+    "/properties/new": [
+      "./node_modules/@napi-rs/canvas/*.js",
+      "./node_modules/@napi-rs/canvas/package.json",
+      "./node_modules/@napi-rs/canvas-*/package.json",
+      "./node_modules/@napi-rs/canvas-*/*.node",
+      "./node_modules/pdfjs-dist/package.json",
+      "./node_modules/pdfjs-dist/legacy/build/pdf.mjs",
+      "./node_modules/pdfjs-dist/legacy/build/pdf.worker.mjs",
+    ],
+  },
   images: {
     remotePatterns: [
       {
