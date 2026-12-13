@@ -4,16 +4,19 @@
 
 Broker Desk `report1119.pdf` 15 页反馈的本地候选实现（客户资料、通用联系人/地址输入与录入阅读入口）。
 
-- 状态: 本地候选完成；root 本地复核及 Neo 试看通过，已获 GitHub 推送授权；正式站发布待 FAX 数据库迁移
+- 状态: In Review
+- 2026-11-20 记录的发布条件：本地候选完成；root 本地复核及 Neo 试看通过，已获 GitHub 推送授权；正式站发布待 FAX 数据库迁移
 - 当前工作单：`BD-1119-IMPLEMENT-20261120`
 - 基线：`8a0ea7f91e0279ff2404ad6de8405c6babdd9483`
 - 实施分支：`codex/report1119-client-input-20261120`
 - 实施工作树：`/private/tmp/broker-desk-bd-20261117-184`
 - 工作树边界：该目录是 canonical repository 的 Git linked worktree；`git rev-parse --git-common-dir` 指向 canonical `.git`。不触碰脏的 `broker-desk-web-dev` 工作树。
 
-## 用户结果与范围
+## 背景和用户结果
 
-实现已确认的 report1119 结果：
+依据 2026-11-19 的反馈，用户应能在读取前更换文件，明确看到哪些资料已填写，并在客户录入和编辑后返回来源页面。
+
+## 本次范围
 
 - 文件选择后不自动启动识别；只有点击“读取”才启动，并保留读取中状态；换错文件不产生识别调用或费用。
 - 客户编辑与相关录入页的返回动作只保留正确的直接上级语义。
@@ -27,7 +30,12 @@ Broker Desk `report1119.pdf` 15 页反馈的本地候选实现（客户资料、
 - 既有客户的旧用途 `self_use` / `investment` 在编辑选择框中以“旧值・买卖/租赁未分类”上下文保留可见；未触碰用途或提交遗漏时，编辑动作按租户权限读取的 authoritative purpose 原样保存。只有明确选择当前六项之一才替换旧值；浏览器伪造 legacy 或显式空值不得写入新记录或改写 authoritative purpose。
 - 客户“本人资料”在勤務先電話附近新增 `勤務先FAX`，保存/重开且不破坏旧记录；兼容内存与 PostgreSQL 读写代码，但本轮不执行数据库迁移。
 
-## 产品表面覆盖
+## 依赖关系
+
+- 本地验收覆盖内存数据路径。PostgreSQL 写入勤務先 FAX 依赖下文记录的字段迁移。
+- 当时的推送授权只覆盖实施分支。原始发布条件见文末 2026-11-20 记录。
+
+## 预计涉及的模块
 
 - 主客户新建/编辑：`client-form.tsx`、`actions.ts`、客户页返回链接。
 - 客户列表快速注册：`src/app/clients/page.tsx` 的可提交电话与预算上限输入，沿用同一服务端规范化/整数万円边界。
@@ -88,7 +96,9 @@ Broker Desk `report1119.pdf` 15 页反馈的本地候选实现（客户资料、
 
 `db/migrations/20261120_001_client_employer_fax.sql` 仅作为可审阅、未执行的生产迁移候选纳入本卡；实施角色不得运行它或任何其他 migration。若需修改列表外文件、修改认证/权限/租户边界、改变 OCR/识别计费或写入真实数据，必须停止并取得新卡；本卡不授权 push、deploy、migration 执行或生产操作。
 
-## 数据与兼容边界
+## 风险和注意事项
+
+### 数据与兼容边界
 
 - 仅移除客户表单 UI 控件，不从 `clients` 记录、PostgreSQL 列或内存对象删除 legacy 字段；更新动作必须保持未提交字段的既有值。
 - 旧金额的保留判定必须使用编辑动作按租户权限读取的现有客户记录；浏览器不能提交一个旧值基线来取得保留资格。新建动作和伪造客户端值不得触发旧值保留分支。
@@ -110,6 +120,23 @@ Broker Desk `report1119.pdf` 15 页反馈的本地候选实现（客户资料、
 - 不把格式校验误称为号码活性校验，不覆盖用户已输入的地址详情，不删除 legacy 字段值。
 - 不修改 PDF 生成/模板校准、OCR 提示词、识别计费、权限、租户隔离或认证流程。
 
+## 验证命令
+
+以下为当时的验证命令，执行结果见下一节。
+
+```sh
+node scripts/check-client-form-contract.mjs
+node scripts/check-report1119-contract.mjs
+node scripts/check-japan-postal-code-lookup.mjs
+node scripts/check-client-phone-contract.mjs
+node scripts/check-case-contact-validation-contract.mjs
+npm run prebuild
+npm run typecheck
+npm run lint
+npx next build --webpack
+git diff --check
+```
+
 ## 2026-11-20 本地验收记录
 
 - root 在本地演示数据服务 `http://localhost:3185` 独立检查客户新建/编辑、物件邮编带址、读取入口、返回层级、分组计数、窄桌面宽度，以及电话、FAX、金额、用途的保存重开路径。
@@ -123,3 +150,7 @@ Broker Desk `report1119.pdf` 15 页反馈的本地候选实现（客户资料、
 - Neo 试看本地版本后明确同意推送 GitHub。本次仅推送实施分支，不执行正式库迁移，也不更新 `main` 或正式站。
 - 推送前只读核对 Tokyo 正式库：`clients.employer_fax` 列尚不存在。正式运行的 `ensureSchema()` 只检查迁移，不自动新增列；直接发布这版会使客户新增或编辑失败。
 - 后续正式站发布须先按独立授权执行 `20261120_001_client_employer_fax.sql` 并核对列存在，再将同一已验收提交快进更新 `main`，随后复核正式站。
+
+## 当前状态
+
+截至 2026-12-13，实施提交 `2779976` 已包含在主分支的 `e29039e` 中。本卡保留 11 月 20 日的验收和授权记录，尚缺后续 FAX 迁移与正式读写的验收凭据，按待复核登记。仅凭本卡无法判断当前数据库状态。
