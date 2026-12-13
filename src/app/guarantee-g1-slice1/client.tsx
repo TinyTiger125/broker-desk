@@ -2,7 +2,7 @@
 import { Input, Button } from "antd";
 
 import type { Locale } from "@/lib/locale";
-import { useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import {
   canvasDeltaToPdfDelta,
   movePdfField,
@@ -271,19 +271,19 @@ export function GuaranteeSlice1Client({ locale, enabled, isAdmin, cases, publish
   const editorRef = useRef<HTMLDivElement>(null);
   const pageCanvasRef = useRef<HTMLCanvasElement>(null);
 
-  const invalidateTestResult = () => {
+  const invalidateTestResult = useCallback(() => {
     setTestConfirmed(false);
     setTestedLayoutDigest("");
     setTestPdfSrc("");
     setTestedPdfSha256("");
     setError("");
     setMessage((locale === "ja" ? "テスト条件が変更されました。テストPDFを再作成して確認してください。" : "测试条件已变化，请重新生成并确认测试 PDF。"));
-  };
+  }, [locale]);
 
-  const invalidateTestState = () => {
+  const invalidateTestState = useCallback(() => {
     setDraftDirty(true);
     invalidateTestResult();
-  };
+  }, [invalidateTestResult]);
 
   useEffect(() => {
     const canvas = pageCanvasRef.current;
@@ -337,7 +337,7 @@ export function GuaranteeSlice1Client({ locale, enabled, isAdmin, cases, publish
     window.addEventListener("pointermove", move);
     window.addEventListener("pointerup", end, { once: true });
     return () => { window.removeEventListener("pointermove", move); window.removeEventListener("pointerup", end); };
-  }, [interaction, pageHeight, pageWidth]);
+  }, [interaction, invalidateTestState, pageHeight, pageWidth]);
 
   const run = async (operation: () => Promise<void>, onError?: (caught: unknown) => void) => {
     setError(""); setMessage("");
