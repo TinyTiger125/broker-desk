@@ -10,7 +10,12 @@ import { PROPERTY_BUSINESS_FIELDS } from "@/lib/property-business-field-catalog"
 import { getPropertyFieldSemantics } from "@/lib/property-business-semantics";
 import {
   QUICK_RULE_KEYS,
+  QUICK_MAP_NAMES,
+  QUICK_FEE_NOTES,
+  QUICK_REGISTRY,
+  sameTextBatch,
   QUICK_LAND_NOTE_KEYS,
+  isLandNote,
   quickBaseKey as base,
   quickDetailLabel,
   QUICK_AUTO_KEYS,
@@ -233,7 +238,7 @@ export function PropertyQuickReview({ files, locale, preview, form, decisions, i
   const positions = [...groups]
     .filter(([k, parts]) => !occupied(k) && !parts.some((c) => occupied(c.key)))
     .sort(([, a], [, b]) => (a[0].pageNumber ?? 0) - (b[0].pageNumber ?? 0));
-  const [splitRules, setSplitRules] = useState(false);
+  const [split, setSplit] = useState<Set<string>>(new Set());
   const [excerpt, setExcerpt] = useState<{ key: string; text: string; fileKey?: string }>();
   const [errorFor, setErrorFor] = useState("");
   const checks = new Map(positions);
@@ -245,13 +250,17 @@ export function PropertyQuickReview({ files, locale, preview, form, decisions, i
     )
       return false;
     const combined = [...keys].flatMap((k) => checks.get(k) ?? []);
+    const textBatch = sameTextBatch(combined);
+    if ((keys === QUICK_MAP_NAMES || keys === QUICK_FEE_NOTES) && !textBatch) return false;
     if (
       !combined[0]?.pageNumber ||
       !combined[0]?.fileKey ||
       new Set(combined.map((c) => c.key)).size !== combined.length ||
       combined.some(
         (c) =>
-          c.uncertainty === "conflict" || c.fileKey !== combined[0].fileKey || c.pageNumber !== combined[0].pageNumber,
+          c.uncertainty === "conflict" ||
+          c.fileKey !== combined[0].fileKey ||
+          (!textBatch && c.pageNumber !== combined[0].pageNumber),
       )
     )
       return false;
@@ -260,7 +269,12 @@ export function PropertyQuickReview({ files, locale, preview, form, decisions, i
     return true;
   }
   combine(QUICK_LAND_NOTE_KEYS, "c3_046", 1);
-  const bundled = !splitRules && combine(QUICK_RULE_KEYS, "c3_181", 2);
+  const bundles = [
+    { keys: QUICK_RULE_KEYS, primary: "c3_181", count: 2, title: u.rules },
+    { keys: QUICK_MAP_NAMES, primary: "c3_114", count: 1, title: u.maps },
+    { keys: QUICK_FEE_NOTES, primary: "c3_197", count: 1, title: u.fees },
+  ];
+  const grouped = bundles.filter((g) => !split.has(g.primary) && combine(g.keys, g.primary, g.count));
   const [mode, setMode] = useState(checks.size ? "check" : "manual");
   const [selected, setSelected] = useState("");
   const [cursor, setCursor] = useState("");
@@ -275,9 +289,15 @@ export function PropertyQuickReview({ files, locale, preview, form, decisions, i
   const active = order.find(([k]) => k === cursor) ?? order[0];
   const [checkKey, parts] = active ?? ["", []];
   const current = parts[0] as EntryPreviewCandidate | undefined;
-  const land = QUICK_LAND_NOTE_KEYS.has(checkKey);
-  const pairedLand = land && parts.length === 2;
-  const groupedRules = bundled && checkKey === "c3_181";
+  const land = QUICK_LAND_NOTE_KEYS.has(checkKey) && parts.some((c) => isLandNote(c.value));
+  const pairedLand = QUICK_LAND_NOTE_KEYS.has(checkKey) && parts.length === 2;
+  const bundle = grouped.find((g) => g.primary === checkKey);
+  const splitGroup = bundles.find(
+    (g) => g.keys.has(checkKey) && split.has(g.primary) && [...g.keys].every((k) => checks.has(k)),
+  );
+  const toggleGroup = bundle ?? splitGroup;
+  const isMap = QUICK_MAP_NAMES.has(checkKey);
+  const mapAttachment = sources[0]?.evidence.mapAttachment;
   const unitConflict = checkKey === "c3_019" && /m3/u.test(current?.sourceText?.normalize("NFKC") ?? "");
   const conflicts =
     parts.some((c) => c.uncertainty === "conflict") || new Set(parts.map((c) => c.key)).size !== parts.length;
@@ -292,7 +312,9 @@ export function PropertyQuickReview({ files, locale, preview, form, decisions, i
     return [row?.label, dir, definition(k)?.label].filter(Boolean).join(" · ");
   };
   const caption = (k: string) =>
-    k === "c3_046" && checks.get(k)?.length === 2 ? u.land : k === "c3_181" && bundled ? u.rules : fieldTitle(k);
+    k === "c3_046" && checks.get(k)?.length === 2
+      ? u.land
+      : (grouped.find((g) => g.primary === k)?.title ?? fieldTitle(k));
   const anchor = (k: string) => parsePropertyRoadReviewKey(k)?.fieldKey ?? k;
   const pageFor = (k: string) => sources.find((s) => s.evidence[anchor(k)])?.evidence[anchor(k)]?.pageNumber;
   const catalog = manualFields.flatMap((key) => {
@@ -319,7 +341,12 @@ export function PropertyQuickReview({ files, locale, preview, form, decisions, i
   const detailLabel = meta?.detailLabel ?? quickDetailLabel(currentKey);
   const value = form.value(currentKey);
   const locked = form.locked(currentKey);
-  const remaining = blanks.filter((k) => k !== currentKey);
+  const registryPair =
+    QUICK_REGISTRY.has(currentKey) &&
+    files.length === 1 &&
+    !identityMismatch &&
+    [...QUICK_REGISTRY].every((k) => pageFor(k) && !groups.has(k) && !form.locked(k));
+  const remaining = blanks.filter((k) => k !== currentKey && !(registryPair && QUICK_REGISTRY.has(k)));
   const later = remaining.filter((k) => withPage.indexOf(k) > withPage.indexOf(currentKey));
   const queue = [...later, ...remaining.filter((k) => !later.includes(k))];
   const focusInput = () =>
@@ -341,7 +368,8 @@ export function PropertyQuickReview({ files, locale, preview, form, decisions, i
     focusInput();
   };
   const next = () => {
-    if (available(currentKey) && withPage.includes(currentKey) && !skipped.includes(currentKey))
+    if (registryPair) setSkipped((prev) => [...new Set([...prev, ...blanks.filter((k) => QUICK_REGISTRY.has(k))])]);
+    else if (available(currentKey) && withPage.includes(currentKey) && !skipped.includes(currentKey))
       setSkipped((prev) => [...prev, currentKey]);
     if (queue.length) move(queue[0]);
     else if (checks.size) {
@@ -372,6 +400,20 @@ export function PropertyQuickReview({ files, locale, preview, form, decisions, i
       (useDetail || (field?.kind === "textarea" && !meta?.options?.length)) &&
       files.length === 1 &&
       !identityMismatch;
+    // Only offer whole excerpts for the individual, short usage-rights
+    // passages. Legal summaries still require selecting the relevant text.
+    const asbestosQuote = currentKey === "c3_131" && quote?.startsWith("【左】") && quote.endsWith("実態は不明です。");
+    const readyQuote =
+      asbestosQuote && allowExcerpt && !value.trim()
+        ? quote.slice(3).trim()
+        : allowExcerpt &&
+            !value.trim() &&
+            quote?.startsWith("【右】") &&
+            ["c3_187", "c3_188", "c3_190"].includes(currentKey) &&
+            quote.length < 600 &&
+            !quote.includes("専用使用権について")
+          ? quote.slice(3).trim()
+          : "";
     const pick = (e: React.SyntheticEvent<HTMLElement>) => {
       if (!allowExcerpt) return;
       const sel = window.getSelection();
@@ -410,18 +452,19 @@ export function PropertyQuickReview({ files, locale, preview, form, decisions, i
             <Button
               size="small"
               data-append-quote=""
-              disabled={!added}
+              disabled={!added && !readyQuote}
               onMouseDown={(e) => e.preventDefault()}
               onClick={() => {
-                if (!added || form.locked(currentKey)) return;
+                const selectedText = added || readyQuote;
+                if (!selectedText || form.locked(currentKey) || (!added && form.value(currentKey).trim())) return;
                 const prev = useDetail ? form.value(currentKey + "__detail") : value;
-                write([prev, added].filter(Boolean).join("\n"), useDetail);
+                write([prev, selectedText].filter(Boolean).join("\n"), useDetail);
                 setExcerpt(undefined);
                 window.getSelection()?.removeAllRanges();
                 requestAnimationFrame(() => inputArea.current?.querySelector("textarea")?.focus());
               }}
             >
-              {u.quoteAdd}
+              {!added && readyQuote ? u.fullQuote : u.quoteAdd}
             </Button>
             <span className="min-w-0 flex-1 truncate" title={added}>
               {added || u.quoteHelp}
@@ -463,7 +506,10 @@ export function PropertyQuickReview({ files, locale, preview, form, decisions, i
     if (v === "manual") focusInput();
   };
   const manualHints = preview.candidates.filter((c) => base(c.key) === currentKey);
-  const note = quickNote(mode === "check" ? checkKey : currentKey, locale);
+  const note =
+    mode === "manual" && currentKey === "c3_131" && sources[0]?.evidence.c3_131?.sourceText.startsWith("【左】")
+      ? u.asbestos
+      : quickNote(mode === "check" ? checkKey : currentKey, locale);
   const filtered = auto.filter((c) =>
     [fieldTitle(c.key), c.key, c.label, c.value].join(" ").toLowerCase().includes(filter.toLowerCase()),
   );
@@ -522,12 +568,18 @@ export function PropertyQuickReview({ files, locale, preview, form, decisions, i
           <p>{t[template]}</p>
           {template === "identity" && (
             <div className="flex flex-wrap gap-2">
-              {Object.entries(sources[0].evidence).filter(([k]) => k.startsWith("unit_")).map(([key, ref]) => (
-                <button key={key} type="button" onClick={() => openSource(files[0], ref.pageNumber)}
-                  className="rounded-md border border-amber-200 bg-amber-50 px-2 py-1 text-left text-xs hover:underline">
-                  P.{ref.pageNumber} · {ref.sourceText} ↗
-                </button>
-              ))}
+              {Object.entries(sources[0].evidence)
+                .filter(([k]) => k.startsWith("unit_"))
+                .map(([key, ref]) => (
+                  <button
+                    key={key}
+                    type="button"
+                    onClick={() => openSource(files[0], ref.pageNumber)}
+                    className="rounded-md border border-amber-200 bg-amber-50 px-2 py-1 text-left text-xs hover:underline"
+                  >
+                    P.{ref.pageNumber} · {ref.sourceText} ↗
+                  </button>
+                ))}
             </div>
           )}
         </div>
@@ -585,19 +637,23 @@ export function PropertyQuickReview({ files, locale, preview, form, decisions, i
               >
                 {blocked || land || unitConflict ? t.open : isEditing ? u.reset : u.edit}
               </Button>
-              {QUICK_RULE_KEYS.has(checkKey) &&
-                (groupedRules || (splitRules && [...QUICK_RULE_KEYS].every((k) => checks.has(k)))) && (
-                  <Button
-                    onClick={() => {
-                      setSplitRules(!splitRules);
-                      setCursor("c3_181");
-                      setEditing("");
-                      focusCheck();
-                    }}
-                  >
-                    {groupedRules ? u.split : u.merge}
-                  </Button>
-                )}
+              {toggleGroup && (
+                <Button
+                  onClick={() => {
+                    setSplit((prev) => {
+                      const update = new Set(prev);
+                      if (bundle) update.add(toggleGroup.primary);
+                      else update.delete(toggleGroup.primary);
+                      return update;
+                    });
+                    setCursor(toggleGroup.primary);
+                    setEditing("");
+                    focusCheck();
+                  }}
+                >
+                  {bundle ? u.split : u.merge}
+                </Button>
+              )}
               <Button
                 autoFocus
                 ref={okButton}
@@ -606,7 +662,17 @@ export function PropertyQuickReview({ files, locale, preview, form, decisions, i
                 disabled={blocked || edited.some((c) => !c.value.trim())}
                 onClick={() => step(true)}
               >
-                {unitConflict ? u.keep : land ? (pairedLand ? u.landOk : u.keep) : groupedRules ? u.rulesOk : u.apply}
+                {unitConflict
+                  ? u.keep
+                  : land
+                    ? pairedLand
+                      ? u.landOk
+                      : u.keep
+                    : bundle?.keys === QUICK_FEE_NOTES
+                      ? u.feesOk
+                      : bundle
+                        ? u.rulesOk
+                        : u.apply}
               </Button>
             </div>
             {errorFor === checkKey && (
@@ -614,9 +680,23 @@ export function PropertyQuickReview({ files, locale, preview, form, decisions, i
                 {u.failed}
               </div>
             )}
-            {groupedRules ? (
-              <div className="grid min-w-0 gap-2 lg:grid-cols-3" aria-live="polite">
-                {[...QUICK_RULE_KEYS].map((k) => {
+            {isMap && mapAttachment && (
+              <div className="space-y-1 text-xs">
+                {bundle && <p>{u.mapHelp}</p>}
+                <div className="flex flex-wrap items-center gap-2">
+                  <strong>{u.listing}</strong>
+                  {sourceBlock(current.fileKey, mapAttachment.pageNumber, mapAttachment.sourceText)}
+                </div>
+              </div>
+            )}
+            {bundle ? (
+              <div
+                className={
+                  "grid min-w-0 gap-2 " + (bundle.keys === QUICK_FEE_NOTES ? "lg:grid-cols-2" : "lg:grid-cols-3")
+                }
+                aria-live="polite"
+              >
+                {[...bundle.keys].map((k) => {
                   const item = edited.filter((c) => base(c.key) === k);
                   const first = item[0];
                   return (
@@ -638,7 +718,7 @@ export function PropertyQuickReview({ files, locale, preview, form, decisions, i
                             key={c.id}
                             className={
                               c.key === k
-                                ? "font-semibold text-teal-800"
+                                ? "whitespace-pre-line break-words font-semibold text-teal-800"
                                 : "mt-1 whitespace-pre-line break-words text-[13px] leading-5"
                             }
                           >
@@ -683,6 +763,7 @@ export function PropertyQuickReview({ files, locale, preview, form, decisions, i
                         />
                       ) : (
                         <div key={c.id} className="max-h-40 overflow-auto whitespace-pre-wrap break-words leading-6">
+                          {pairedLand && <span className="mr-2 text-xs text-slate-500">{fieldTitle(c.key)}</span>}
                           {c.key.endsWith("__detail") ? <span>{c.value}</span> : <strong>{display(c)}</strong>}
                         </div>
                       ),
@@ -783,131 +864,170 @@ export function PropertyQuickReview({ files, locale, preview, form, decisions, i
               ref={manualNext}
               data-manual-next=""
               onClick={next}
-              disabled={!queue.length && !checks.size && !blanks.includes(currentKey)}
+              disabled={!queue.length && !checks.size && !blanks.includes(currentKey) && !registryPair}
             >
-              {value || occupied(currentKey + "__detail") ? t.next : u.no}
+              {registryPair ? u.registryNext : value || occupied(currentKey + "__detail") ? t.next : u.no}
             </Button>
           </div>
-          <div className="grid min-w-0 items-start gap-2 md:grid-cols-2">
-            <div ref={inputArea} key={currentKey} data-quick-edit={currentKey} className="min-w-0 space-y-2">
-              <div className="text-sm font-semibold">{fieldTitle(currentKey)}</div>
-              {note && <div className="text-xs leading-5 text-amber-800">{note}</div>}
-              {meta?.options &&
-              !meta.multiple &&
-              meta.options.length > 0 &&
-              meta.options.length <= 4 &&
-              !parsePropertyRoadReviewKey(currentKey) ? (
-                <>
-                  <div className="flex flex-wrap gap-2" role="group" aria-label={fieldTitle(currentKey)}>
-                    {meta.options.map((v) => (
-                      <Button
-                        key={v}
-                        data-quick-choice={v}
-                        aria-pressed={value === v}
-                        disabled={locked}
-                        type={value === v ? "primary" : "default"}
-                        onClick={() => {
-                          write(v);
-                          if (detailLabel && (v === "該当" || occupied(currentKey + "__detail"))) {
-                            requestAnimationFrame(() => inputArea.current?.querySelector("textarea")?.focus());
-                          } else if (queue.length) move(queue[0]);
-                        }}
-                      >
-                        {v}
-                      </Button>
-                    ))}
-                    {value && (
-                      <Button type="text" disabled={locked} onClick={() => write("")}>
-                        {u.clear}
-                      </Button>
-                    )}
-                  </div>
-                  {queue.length > 0 && !detailLabel && <span className="text-xs text-slate-500">{u.choose}</span>}
-                </>
-              ) : meta?.multiple ? (
-                <Select
-                  mode="multiple"
-                  aria-label={t.manual}
-                  className="w-full"
-                  allowClear
-                  showSearch={{ optionFilterProp: "label" }}
-                  disabled={locked}
-                  value={selection(value)}
-                  placeholder={t.empty}
-                  onChange={(vs) => write(vs.length ? JSON.stringify(vs) : "")}
-                  options={meta.options?.map((v) => ({ value: v, label: v }))}
-                />
-              ) : meta?.options?.length && !parsePropertyRoadReviewKey(currentKey) ? (
-                <Select
-                  aria-label={t.manual}
-                  className="w-full"
-                  allowClear
-                  disabled={locked}
-                  value={value || undefined}
-                  placeholder={t.empty}
-                  onChange={(v) => write(v ?? "")}
-                  options={meta.options.map((v) => ({ value: v, label: v }))}
-                />
-              ) : field?.kind === "textarea" ? (
-                <Input.TextArea
-                  aria-label={t.manual}
-                  autoSize={{ minRows: 2, maxRows: 6 }}
-                  value={value}
-                  disabled={locked}
-                  onChange={(e) => write(e.target.value)}
-                  placeholder={t.empty}
-                  onKeyDown={follow}
-                />
-              ) : (
-                <Input
-                  aria-label={t.manual}
-                  placeholder={t.empty}
-                  value={value}
-                  disabled={locked}
-                  type={field?.kind === "number" && !["c3_029", "c3_105"].includes(currentKey) ? "number" : "text"}
-                  step="any"
-                  suffix={meta?.unit}
-                  onChange={(e) => write(e.target.value)}
-                  onKeyDown={follow}
-                />
-              )}
-              {detailLabel && (
-                <Input.TextArea
-                  autoSize={{ minRows: 1, maxRows: 6 }}
-                  aria-label={detailLabel}
-                  placeholder={detailLabel}
-                  disabled={locked}
-                  value={form.value(currentKey + "__detail")}
-                  onChange={(e) => write(e.target.value, true)}
-                  onKeyDown={follow}
-                />
-              )}
-              {!meta?.options?.length && !locked && <div className="text-xs text-slate-500">{t.keyboard}</div>}
-            </div>
-            <div className="min-w-0 space-y-1">
-              {manualHints.length
-                ? manualHints
-                    .filter(
-                      (c, i, all) =>
-                        all.findIndex((v) => v.fileKey === c.fileKey && v.sourceText === c.sourceText) === i,
-                    )
-                    .map((c) => <div key={c.id}>{sourceBlock(c.fileKey, c.pageNumber, c.sourceText)}</div>)
-                : sources.map((s) => {
-                    const h = s.evidence[anchor(currentKey)];
-                    return h ? <div key={s.fileKey}>{sourceBlock(s.fileKey, h.pageNumber, h.sourceText)}</div> : null;
-                  })}
-              {currentKey === "c3_147" &&
-                sources.map((s) => {
-                  const h = s.evidence.c3_153;
-                  return h && h.pageNumber !== s.evidence.c3_147?.pageNumber ? (
-                    <div key={s.fileKey} className="text-xs">
-                      <strong>{u.seismic}</strong>
-                      {sourceBlock(s.fileKey, h.pageNumber, h.sourceText)}
+          {registryPair ? (
+            <div ref={inputArea} data-quick-edit={currentKey} data-registry-pair="">
+              <strong className="text-sm">{u.registry}</strong>
+              <div className="mt-2 grid gap-3 md:grid-cols-2">
+                {[...QUICK_REGISTRY].map((k) => {
+                  const h = sources[0].evidence[k];
+                  const f = definition(k)!;
+                  const picked = form.value(k);
+                  const choices = getPropertyFieldSemantics(f.sourceRow).options ?? [];
+                  return (
+                    <div className="min-w-0 space-y-2" key={k}>
+                      <div className="text-sm font-medium">{fieldTitle(k)}</div>
+                      <div className="text-xs text-amber-800">{k === "c3_023" ? u.registryHelp : u.certHelp}</div>
+                      <div role="group" aria-label={fieldTitle(k)} className="flex gap-2">
+                        {choices.map((v) => (
+                          <Button
+                            key={v}
+                            data-quick-choice={v}
+                            aria-pressed={picked === v}
+                            type={picked === v ? "primary" : "default"}
+                            onClick={() => {
+                              if (form.locked(k)) return;
+                              setSelected(currentKey);
+                              setSkipped((prev) => prev.filter((n) => n !== k));
+                              form.edit(k, picked === v ? "" : v);
+                            }}
+                          >
+                            {v}
+                          </Button>
+                        ))}
+                      </div>
+                      {sourceBlock(sources[0].fileKey, h.pageNumber, h.sourceText)}
                     </div>
-                  ) : null;
+                  );
                 })}
+              </div>
             </div>
-          </div>
+          ) : (
+            <div className="grid min-w-0 items-start gap-2 md:grid-cols-2">
+              <div ref={inputArea} key={currentKey} data-quick-edit={currentKey} className="min-w-0 space-y-2">
+                <div className="text-sm font-semibold">{fieldTitle(currentKey)}</div>
+                {note && <div className="text-xs leading-5 text-amber-800">{note}</div>}
+                {meta?.options &&
+                !meta.multiple &&
+                meta.options.length > 0 &&
+                meta.options.length <= 4 &&
+                !parsePropertyRoadReviewKey(currentKey) ? (
+                  <>
+                    <div className="flex flex-wrap gap-2" role="group" aria-label={fieldTitle(currentKey)}>
+                      {meta.options.map((v) => (
+                        <Button
+                          key={v}
+                          data-quick-choice={v}
+                          aria-pressed={value === v}
+                          disabled={locked}
+                          type={value === v ? "primary" : "default"}
+                          onClick={() => {
+                            write(v);
+                            if (detailLabel && (v === "該当" || occupied(currentKey + "__detail"))) {
+                              requestAnimationFrame(() => inputArea.current?.querySelector("textarea")?.focus());
+                            } else if (queue.length) move(queue[0]);
+                          }}
+                        >
+                          {v}
+                        </Button>
+                      ))}
+                      {value && (
+                        <Button type="text" disabled={locked} onClick={() => write("")}>
+                          {u.clear}
+                        </Button>
+                      )}
+                    </div>
+                    {queue.length > 0 && !detailLabel && <span className="text-xs text-slate-500">{u.choose}</span>}
+                  </>
+                ) : meta?.multiple ? (
+                  <Select
+                    mode="multiple"
+                    aria-label={t.manual}
+                    className="w-full"
+                    allowClear
+                    showSearch={{ optionFilterProp: "label" }}
+                    disabled={locked}
+                    value={selection(value)}
+                    placeholder={t.empty}
+                    onChange={(vs) => write(vs.length ? JSON.stringify(vs) : "")}
+                    options={meta.options?.map((v) => ({ value: v, label: v }))}
+                  />
+                ) : meta?.options?.length && !parsePropertyRoadReviewKey(currentKey) ? (
+                  <Select
+                    aria-label={t.manual}
+                    className="w-full"
+                    allowClear
+                    disabled={locked}
+                    value={value || undefined}
+                    placeholder={t.empty}
+                    onChange={(v) => write(v ?? "")}
+                    options={meta.options.map((v) => ({ value: v, label: v }))}
+                  />
+                ) : field?.kind === "textarea" ? (
+                  <Input.TextArea
+                    aria-label={t.manual}
+                    autoSize={{ minRows: 2, maxRows: 6 }}
+                    value={value}
+                    disabled={locked}
+                    onChange={(e) => write(e.target.value)}
+                    placeholder={t.empty}
+                    onKeyDown={follow}
+                  />
+                ) : (
+                  <Input
+                    aria-label={t.manual}
+                    placeholder={t.empty}
+                    value={value}
+                    disabled={locked}
+                    type={field?.kind === "number" && !["c3_029", "c3_105"].includes(currentKey) ? "number" : "text"}
+                    step="any"
+                    suffix={meta?.unit}
+                    onChange={(e) => write(e.target.value)}
+                    onKeyDown={follow}
+                  />
+                )}
+                {detailLabel && (
+                  <Input.TextArea
+                    autoSize={{ minRows: 1, maxRows: 6 }}
+                    aria-label={detailLabel}
+                    placeholder={detailLabel}
+                    disabled={locked}
+                    value={form.value(currentKey + "__detail")}
+                    onChange={(e) => write(e.target.value, true)}
+                    onKeyDown={follow}
+                  />
+                )}
+                {!meta?.options?.length && !locked && <div className="text-xs text-slate-500">{t.keyboard}</div>}
+              </div>
+              <div className="min-w-0 space-y-1">
+                {manualHints.length
+                  ? manualHints
+                      .filter(
+                        (c, i, all) =>
+                          all.findIndex((v) => v.fileKey === c.fileKey && v.sourceText === c.sourceText) === i,
+                      )
+                      .map((c) => <div key={c.id}>{sourceBlock(c.fileKey, c.pageNumber, c.sourceText)}</div>)
+                  : sources.map((s) => {
+                      const h = s.evidence[anchor(currentKey)];
+                      return h ? <div key={s.fileKey}>{sourceBlock(s.fileKey, h.pageNumber, h.sourceText)}</div> : null;
+                    })}
+                {currentKey === "c3_147" &&
+                  sources.map((s) => {
+                    const h = s.evidence.c3_153;
+                    return h && h.pageNumber !== s.evidence.c3_147?.pageNumber ? (
+                      <div key={s.fileKey} className="text-xs">
+                        <strong>{u.seismic}</strong>
+                        {sourceBlock(s.fileKey, h.pageNumber, h.sourceText)}
+                      </div>
+                    ) : null;
+                  })}
+              </div>
+            </div>
+          )}
           <div className="flex flex-wrap items-center gap-2 border-t border-slate-100 pt-2">
             {queue.slice(0, 3).map((k) => (
               <Button key={k} size="small" className="!max-w-full" onClick={() => move(k)}>

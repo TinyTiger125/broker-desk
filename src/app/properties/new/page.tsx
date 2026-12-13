@@ -130,6 +130,17 @@ export default async function NewPropertyPage({ searchParams }: NewPropertyPageP
   const returnTo = normalizeReturnTo(params.returnTo ?? legacyReturnTo);
   const text = copy[locale];
   const quickRead = standardPropertyReaderEnabled();
+  if (quickRead && !localSampleEnabled) {
+    // Warm only the server modules while the user picks a document. No file
+    // is requested, parsed or cached here. The read action handles failures.
+    void Promise.all([
+      import("@/lib/property-quick-reader"),
+      import("pdfjs-dist/legacy/build/pdf.mjs").then(({ PDFWorker }) => {
+        const worker = new PDFWorker({ verbosity: 0 });
+        return worker.promise.finally(() => worker.destroy());
+      }),
+    ]).catch(() => undefined);
+  }
   const quickHelp = locale === "zh" ? "选择一份可复制文字的区分所有建筑重説 PDF。核对草稿后保存，不调用外部 AI。" : locale === "ko" ? "텍스트 선택이 가능한 구분소유 건물 중요사항설명서 PDF 한 부를 선택하세요. 외부 AI 없이 읽고 확인 후 저장합니다." : "文字を選択できる区分所有建物の重要事項説明書（PDF）を1部選んでください。外部AIを使わずに読み取ります。";
   const localJourneyValues: Partial<PropertyFormValues> = {
     name: "合成サンプル青葉レジデンス",

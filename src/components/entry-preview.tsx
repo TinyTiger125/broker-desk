@@ -2,11 +2,12 @@
 
 import { useEffect, useRef, useState, useTransition } from "react";
 import { previewEntryDocumentsAction } from "@/app/entry-preview-actions";
+import feedback from "./property-reading.module.css";
 import { HelpHint } from "@/components/help-hint";
 import { entryFileKey, safeEntryPreviewCandidates, selectableEntryPreviewCandidates, type EntryPreviewState } from "@/lib/entry-preview";
 import type { Locale } from "@/lib/locale";
 import { stageEntryUploadFiles } from "@/lib/entry-upload-staging-client";
-import { QUICK_PAIRED_KEYS, QUICK_LAND_NOTE_KEYS, quickBaseKey } from "@/lib/property-quick-fields";
+import { QUICK_PAIRED_KEYS, QUICK_LAND_NOTE_KEYS, isLandNote, quickBaseKey } from "@/lib/property-quick-fields";
 import { PropertyQuickReview, type QuickFormTools } from "@/components/property-quick-review";
 import { PropertyEntryCandidateReview } from "@/components/property-entry-candidate-review";
 import type { EntryUploadStagedFileRef } from "@/lib/entry-upload-staging";
@@ -332,6 +333,7 @@ export function EntryPreview({ files, quickForm, kind, context, locale, compact 
     });
   };
 
+  const quickBusy = Boolean(quickForm && (reading || pending));
   const activePreview = preview?.files === files && preview.kind === kind && preview.context === context ? preview.state : undefined;
   const activeDecisions = decisions?.files === files && decisions.kind === kind && decisions.context === context ? decisions.values : {};
   const unreadFiles = getUnreadEntryFiles(files, activePreview?.readFileKeys ?? []);
@@ -358,8 +360,16 @@ export function EntryPreview({ files, quickForm, kind, context, locale, compact 
         <h2 id="entry-preview-heading" tabIndex={-1} className="text-sm font-black text-slate-950 outline-none">{propertyReview ? locale === "zh" ? "读取资料并确认填入" : locale === "ko" ? "자료를 읽고 확인하여 입력" : "資料を読み取り確認して入力" : text.title}</h2>
         <HelpHint id="entry-preview-help" label={propertyReview ? locale === "zh" ? "读取资料并确认填入" : locale === "ko" ? "자료를 읽고 확인하여 입력" : "資料を読み取り確認して入力" : text.title} size="lg">{quickForm ? quickHint : propertyReview ? locale === "zh" ? "识别后，清晰且无冲突的字段会自动填入；仅需核对有歧义的候选，再点击保存建立正式记录。" : locale === "ko" ? "인식 후 명확하고 충돌이 없는 항목은 자동으로 입력됩니다. 모호한 후보만 확인한 뒤 저장하여 정식 기록을 만듭니다." : "読み取り後、判読できて不一致のない項目は自動でフォームに反映されます。判定保留の候補だけ確認して、正式記録を保存します。" : description}</HelpHint>
       </div>
-      <button data-local-quick-read={quickForm ? "true" : undefined} type="button" onClick={read} disabled={pending || reading || allFilesRead || Boolean(quickForm && !files.length)} className="min-h-11 rounded-lg bg-indigo-700 px-4 py-2 text-sm font-bold text-white hover:bg-indigo-800 disabled:cursor-wait disabled:opacity-60">
-        {pending || reading ? <span role="status" className="inline-flex items-center gap-2"><span aria-hidden="true" className="inline-block h-4 w-4 animate-spin rounded-full border-2 border-white/40 border-t-white" />{text.reading}</span> : allFilesRead ? text.readComplete : retryableReadFailure || (activePreview?.status === "error" && activePreview.readFileKeys.length > 0) ? text.retry : text.read}
+      <button data-local-quick-read={quickForm ? "true" : undefined} type="button" onClick={read} disabled={pending || reading || allFilesRead || Boolean(quickForm && !files.length)} className={quickBusy ? feedback.reading : "min-h-11 rounded-lg bg-indigo-700 px-4 py-2 text-sm font-bold text-white hover:bg-indigo-800 disabled:cursor-wait disabled:opacity-60"}>
+        {quickBusy ? (
+          <span role="status" data-reading-feedback="" className={feedback.status}>
+            <svg width="24" height="24" viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" strokeLinejoin="round">
+              <path d="M5 3h10l4 4v14H5zM14 3v5h5M9 12h6M9 16h4" />
+              <path className={feedback.scan} d="M2 5h20" />
+            </svg>
+            {locale === "zh" ? "正在读取资料并核对字段…" : locale === "ko" ? "자료를 읽고 항목을 확인하고 있습니다…" : "資料を読み取り、項目を照合しています…"}
+          </span>
+        ) : pending || reading ? <span role="status" className="inline-flex items-center gap-2"><span aria-hidden="true" className="inline-block h-4 w-4 animate-spin rounded-full border-2 border-white/40 border-t-white" />{text.reading}</span> : allFilesRead ? text.readComplete : retryableReadFailure || (activePreview?.status === "error" && activePreview.readFileKeys.length > 0) ? text.retry : text.read}
       </button>
       {quickForm && <p className="text-xs leading-5 text-slate-600">{quickHint}</p>}
       </div>
@@ -373,7 +383,8 @@ export function EntryPreview({ files, quickForm, kind, context, locale, compact 
           if (leaveBlank) {
             if (!items.every(c => QUICK_LAND_NOTE_KEYS.has(c.key) || c.key==="c3_019")) return false;
           } else {
-            if (items.some(c=>QUICK_LAND_NOTE_KEYS.has(c.key))) return false;
+            if (items.some(c=>QUICK_LAND_NOTE_KEYS.has(c.key) && (isLandNote(c.value) ||
+              isLandNote(activePreview.candidates.find(original=>original.id===c.id)?.value ?? "")))) return false;
             if (items.length>1 ? !quickForm.acceptGroup(items) : !onApplyPropertyCandidate?.(candidate.key,candidate.value,candidate,false)) return false;
           }
           const decision=leaveBlank?"rejected":"confirmed";

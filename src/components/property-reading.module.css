@@ -1,0 +1,55 @@
+button.reading[data-local-quick-read]:disabled {
+  filter: none;
+  transition: none;
+  position: relative;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 100%;
+  min-height: 44px;
+  height: auto;
+  white-space: normal;
+  padding: 8px 12px;
+  overflow: hidden;
+  border-radius: 8px;
+  color: #fff;
+  background: linear-gradient(105deg, #173f9d, #145dc0);
+  cursor: progress;
+  font-size: 14px;
+  font-weight: 700;
+  line-height: 20px;
+}
+.status {
+  color: white;
+  -webkit-text-fill-color: white;
+  display: inline-flex;
+  align-items: center;
+  gap: 9px;
+}
+.status svg { flex: none; }
+.scan {
+  stroke: #72fff2;
+  stroke-width: 2.5;
+  animation: sweep 760ms ease-in-out infinite alternate;
+}
+.reading::after {
+  content: "";
+  position: absolute;
+  bottom: 0;
+  left: 0;
+  width: 46%;
+  height: 4px;
+  background: linear-gradient(90deg, transparent, #73fff4 42% 58%, transparent);
+  animation: glide 1.15s ease-in-out infinite;
+}
+@keyframes sweep {
+  to { transform: translateY(14px); }
+}
+@keyframes glide {
+  from { transform: translateX(-60%); }
+  to { transform: translateX(178%); }
+}
+@media (prefers-reduced-motion: reduce) {
+  .reading::after, .scan { animation: none; }
+  .reading::after { width: 100%; }
+}

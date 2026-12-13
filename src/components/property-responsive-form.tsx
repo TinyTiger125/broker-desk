@@ -1,6 +1,6 @@
 "use client";
 
-import { quickDetailLabel, QUICK_RULE_KEYS } from "@/lib/property-quick-fields";
+import { sameTextBatch, quickDetailLabel, QUICK_RULE_KEYS, QUICK_LAND_NOTE_KEYS, isLandNote } from "@/lib/property-quick-fields";
 import { Input as AntInput, Button as AntButton } from "antd";
 
 import {Button as NativeButton, Collapse, Select, Checkbox, Card, Flex, Space, Typography, Tag, theme} from "antd";
@@ -649,6 +649,31 @@ const initialState: PropertyFormActionState = { status: "idle", fieldErrors: {},
 
 const EMPTY_READER_ROAD_ROWS: readonly PropertyRoadRow[] = [];
 
+// Keep the current controls mounted while a read starts. Only the picker and
+// review area need a busy state until there are actual values to apply.
+function PropertyFormFrame({
+  saving, intake, children, onSubmit, ...form
+}: React.ComponentPropsWithRef<"form"> & {
+  saving: boolean;
+  intake: (busy: boolean, setBusy: (active: boolean) => void) => ReactNode;
+}) {
+  const [reading, setReading] = useState(false);
+  return (
+    <form
+      {...form}
+      data-property-form
+      data-property-form-pending={saving || reading ? "true" : "false"}
+      onSubmit={(event) => {
+        if (reading) event.preventDefault();
+        else onSubmit?.(event);
+      }}
+    >
+      {intake(reading, setReading)}
+      {children}
+    </form>
+  );
+}
+
 export function PropertyResponsiveForm({ action, quickRead = false, locale, initialValues, initialBusinessFields = {}, returnTo, propertyId, onCreated, onSaved, onCancel, formId, hideActions = false, onPendingChange, onSubmitStart, entryUpload = false, entryDraftKey, entryAppliedFields = [], localSample, initialReviewState, localRoadRows: seedRoadRows }: PropertyResponsiveFormProps) {
   const text = copy[locale];
   const { token } = theme.useToken();
@@ -673,7 +698,6 @@ export function PropertyResponsiveForm({ action, quickRead = false, locale, init
   const [businessFields, setBusinessFields] = useState<Record<string, string>>({ ...embeddedBusinessFields, ...initialBusinessFields });
   const [roadRows, setRoadRows] = useState<PropertyRoadRow[]>(() => normalizePropertyRoadRows(localRoadRows ?? []));
   const [roadReviewState, setRoadReviewState] = useState<Record<string, boolean>>(savedReview?.roadReviewed ?? {});
-  const [reading, setReading] = useState(false);
   const [entryFiles, setEntryFiles] = useState<File[]>([]);
   const [entryIntentId] = useState(() => createEntryIntentId());
   const [entryReadFileKeys, setEntryReadFileKeys] = useState<string[]>([]);
@@ -1038,10 +1062,7 @@ export function PropertyResponsiveForm({ action, quickRead = false, locale, init
     "aria-describedby": fieldError(field) ? `${id}-error` : undefined,
   });
   const handleSubmit = (event: FormEvent<HTMLFormElement>) => {
-    if (reading) {
-      event.preventDefault();
-      return;
-    }
+
     if (quickRead && entryFiles.length > entryReadFileKeys.length) {
       // In this trial, never submit an unread upload to the normal background reader.
       event.preventDefault();
@@ -1172,14 +1193,19 @@ export function PropertyResponsiveForm({ action, quickRead = false, locale, init
       // sources, conflicts, stale values and partly occupied pairs.
       const origin=items[0];
       const main=items.filter(c=>!c.key.endsWith("__detail"));
+      const textBatch=sameTextBatch(items);
+      const landOwner=items.length===2 && items.every(c=>QUICK_LAND_NOTE_KEYS.has(c.key) &&
+        !isLandNote(c.value) && c.sourceText===origin.sourceText);
       if (!origin?.pageNumber || !origin.fileKey || main.length===0 ||
-          items.length!==main.length*2 || new Set(items.map(c=>c.key)).size!==items.length ||
-          items.some(c=>c.fileKey!==origin.fileKey || c.pageNumber!==origin.pageNumber || c.reviewOnly ||
+          (!landOwner && !textBatch && items.length!==main.length*2) || new Set(items.map(c=>c.key)).size!==items.length ||
+          items.some(c=>c.fileKey!==origin.fileKey || (!textBatch && c.pageNumber!==origin.pageNumber) || c.reviewOnly ||
             c.uncertainty==="conflict" || !c.value.trim() || isFilledValue(reviewValue(c.key)))) return false;
-      if (main.length>1 && (main.length!==QUICK_RULE_KEYS.size || !main.every(c=>QUICK_RULE_KEYS.has(c.key)))) return false;
+      if (!landOwner && !textBatch && main.length>1 && (main.length!==QUICK_RULE_KEYS.size || !main.every(c=>QUICK_RULE_KEYS.has(c.key)))) return false;
       for (const c of main) {
         const field=findPropertyReviewField(c.key);
         if (!field || field.legacyKey || businessGroupLocksRef.current[field.groupId]) return false;
+        if (textBatch && field.kind!=="textarea") return false;
+        if (landOwner || textBatch) continue;
         if (!items.some(other=>other.key===c.key+"__detail" && other.sourceText===c.sourceText)) return false;
         const meta=getPropertyFieldSemantics(field.sourceRow);
         if (!(meta.detailLabel || quickDetailLabel(c.key))) return false;
@@ -1252,14 +1278,9 @@ export function PropertyResponsiveForm({ action, quickRead = false, locale, init
   }, [openSectionForField]);
 
   return (
-    <NativePropertyPage.Provider value={nativePage}><form ref={formRef} id={formId} data-property-form data-property-form-pending={pending || reading ? "true" : "false"} action={formAction} onSubmit={handleSubmit} onInvalidCapture={handleInvalid} noValidate className="space-y-3">
-      <input type="hidden" name="returnTo" value={returnTo} />
-      <input type="hidden" name="businessFields" value={JSON.stringify(businessFields)} />
-      <input type="hidden" name="propertyReviewState" value={JSON.stringify({ version: 1, lockedByGroup: businessGroupLocks, reviewed: businessReviewState, roadReviewed: roadReviewState })} />
-      {localRoadRows ? <input type="hidden" name="roadRows" value={serializePropertyRoadRows(roadRows)} /> : null}
-      {onCreated ? <input type="hidden" name="caseDraftReturn" value="1" /> : null}
-      {propertyId ? <input type="hidden" name="propertyId" value={propertyId} /> : null}
-      {entryUpload ? <>
+    <NativePropertyPage.Provider value={nativePage}>
+    <PropertyFormFrame ref={formRef} id={formId} saving={pending} action={formAction} onSubmit={handleSubmit} onInvalidCapture={handleInvalid} noValidate className="space-y-3"
+      intake={(reading, setReading) => entryUpload ? <>
         <input type="hidden" name="entryIntentId" value={entryIntentId} />
         <div className={quickRead ? "grid min-w-0 items-start gap-3 rounded-xl border border-slate-200 bg-slate-50 p-3 md:grid-cols-[minmax(16rem,0.8fr)_minmax(20rem,1fr)]" : "grid items-start gap-3 rounded-xl border border-blue-200 bg-blue-50/50 p-3 md:grid-cols-2"}>
           <EntryFilePicker locale={locale} files={entryFiles} onFilesChange={updateEntryFiles} disabled={pending || reading} compact />
@@ -1267,6 +1288,14 @@ export function PropertyResponsiveForm({ action, quickRead = false, locale, init
         </div>
         <input type="hidden" name="entryReadFileKeys" value={JSON.stringify(entryReadFileKeys)} />
       </> : null}
+    >
+      <input type="hidden" name="returnTo" value={returnTo} />
+      <input type="hidden" name="businessFields" value={JSON.stringify(businessFields)} />
+      <input type="hidden" name="propertyReviewState" value={JSON.stringify({ version: 1, lockedByGroup: businessGroupLocks, reviewed: businessReviewState, roadReviewed: roadReviewState })} />
+      {localRoadRows ? <input type="hidden" name="roadRows" value={serializePropertyRoadRows(roadRows)} /> : null}
+      {onCreated ? <input type="hidden" name="caseDraftReturn" value="1" /> : null}
+      {propertyId ? <input type="hidden" name="propertyId" value={propertyId} /> : null}
+
 
       {localJourneyEnabled && localSample?.journey ? (
         <LocalPropertyJourneyPanel
@@ -1381,6 +1410,7 @@ export function PropertyResponsiveForm({ action, quickRead = false, locale, init
         </Button>
       </div>}
       <div className="sr-only" aria-live="polite">{pending ? text.saving : ""}</div>
-    </form></NativePropertyPage.Provider>
+    </PropertyFormFrame>
+    </NativePropertyPage.Provider>
   );
 }

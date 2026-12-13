@@ -1,3 +1,4 @@
+import { isSpread, readSpread, vectorBoxes, type Sheet } from "@/lib/property-quick-spread";
 import { collectExtendedFacts } from "@/lib/property-quick-extended";
 import {
   collectLabelFacts,
@@ -380,10 +381,12 @@ const sourceHints: [number, RegExp][] = [
 ];
 
 export async function readQuickPropertyPdf(buffer: Buffer) {
-  const { getDocument } = await import("pdfjs-dist/legacy/build/pdf.mjs");
+  const { getDocument, OPS } = await import("pdfjs-dist/legacy/build/pdf.mjs");
   const task = getDocument({ data: new Uint8Array(buffer), verbosity: 0, useSystemFonts: false });
   const pages: string[][] = [];
   const geometry: QuickCell[][][] = [];
+  const spreads: Sheet[] = [];
+  const boxes: Sheet["cells"][] = [];
   try {
     const doc = await task.promise;
     if (doc.numPages > OBJECT_READER_MAX_PAGES) throw new Error("property_page_limit");
@@ -397,6 +400,20 @@ export async function readQuickPropertyPdf(buffer: Buffer) {
           ? [{ text: item.str.trim(), x: item.transform[4], width: item.width, y: item.transform[5] }]
           : [],
       );
+      const sheet = {
+        width: page.view[2] - page.view[0],
+        height: page.view[3] - page.view[1],
+        cells: chunks,
+        pageNumber: index,
+      };
+      // Keep the single-page path free of drawing-list work.
+      const spread = isSpread(sheet);
+      if (spread || spreads.length) {
+        spreads.push(sheet);
+        boxes.push(spread ? vectorBoxes(await page.getOperatorList(), OPS, sheet.height) : []);
+        page.cleanup();
+        continue;
+      }
       const lines: (typeof chunks)[] = [];
       for (const chunk of chunks.sort((a, b) => b.y - a.y)) {
         const previous = lines.at(-1);
@@ -413,6 +430,10 @@ export async function readQuickPropertyPdf(buffer: Buffer) {
       );
       geometry.push(lines);
       page.cleanup();
+    }
+    if (spreads.length) {
+      if (spreads.length !== doc.numPages) return { template: "unsupported" as const, facts: [], evidence: {}, noTextPages: [] };
+      return readSpread(spreads, boxes);
     }
     const noTextPages = pages.flatMap((rows, i) => (rows.length ? [] : [i + 1]));
     const result = collectQuickFacts(pages, geometry);

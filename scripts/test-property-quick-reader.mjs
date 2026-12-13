@@ -24,11 +24,13 @@ const extended = load("property-quick-extended", {
   "@/lib/property-quick-fields": policy,
   "@/lib/property-quick-suggestions": suggestions,
 });
+const spread = load("property-quick-spread", {"@/lib/property-quick-tables":tables});
 const { collectQuickFacts, classifyPropertyTemplate } = load("property-quick-reader", {
   "@/lib/object-reader-contract": { OBJECT_READER_MAX_PAGES: 64 },
   "@/lib/property-quick-fields": policy,
   "@/lib/property-quick-tables": tables,
   "@/lib/property-quick-extended": extended,
+  "@/lib/property-quick-spread": spread,
 });
 assert.equal(policy.QUICK_CHECK_KEYS.size, 10);
 assert.equal(policy.QUICK_MANUAL_KEYS.size, 11);
@@ -356,3 +358,164 @@ try {
   await task.destroy();
 }
 console.log("PASS PDF.js runtime: generated text PDF and worker.");
+// No customer data. Paired sheets have overlapping baselines, opposing
+// directions and different data from the original regression sample.
+const sheetPages = [
+  [
+    "A 不動産の表示",
+    "架空テスト棟",
+    "建物の名称",
+    "棟4階402号室",
+    ["住居表示", "架空県試験町一丁目"],
+    "家屋番号見本町6番の402建物の名称402",
+    "床面積(登記簿)4階部分25.3㎡(壁芯)28.4㎡",
+  ],
+  ["1.登記記録に記録された事項"],
+  ["2.都市計画法、建築基準法等の法令に基づく制限の概要", "建築面積の敷地面積に対する割合の限度(建ぺい率)指定60%"],
+  [
+    "⑤敷地等と道路との関係",
+    "公道・私道の別 接道方向 幅員 接道の長さ",
+    "1□公道・☑私道 西側 5.6m 8.3m",
+    "2☑公道・□私道 南側 4.7m 18.8m",
+    "道路位置指定",
+  ],
+  ["3.私道に関する負担等に関する事項"],
+  ["4.飲用水・電気・ガスの供給施設および排水施設の整備状況"],
+  ["6.一棟の建物またはその敷地に関する権利"],
+  ["(4)専用使用権に関する規約等の定め"],
+  ["(7)通常の管理費用の額", "月額金12,345円(2026年6月1日現在)", "通常の管理費", "滞納額 金55,000円"],
+  ["8.建物の建築および維持保全の状況に関する書類"],
+  ["11.石綿使用調査の内容", "石綿使用調査結果の記録の有無(☑有・□無)"],
+  ["取引条件"],
+];
+function spreadExample(changes = []) {
+  const pages = structuredClone(sheetPages);
+  for (const [p, r, value] of changes) pages[p][r] = value;
+  const sheets = Array.from({ length: 6 }, (_, i) => ({
+    width: 1200,
+    height: 850,
+    pageNumber: i + 1,
+    cells: [0, 1].flatMap((side) =>
+      ["一般仲介用・区分所有建物（敷地権） <重.No.3>", ...pages[2 * i + side]].flatMap((row, j) =>
+        [row].flat().map((text, k) => ({ text, x: 600 * side + 35 + k * 90, y: 800 - 15 * j, width: 70 })),
+      ),
+    ),
+  }));
+  return spread.readSpread(
+    sheets,
+    sheets.map(() => []),
+  );
+}
+const newer = spreadExample();
+assert.equal(newer.template, "condo");
+const newFields = Object.fromEntries(newer.facts.map((f) => [f.fieldKey, f.value]));
+assert.equal(newFields.c3_016, "28.4");
+assert.equal(newFields.c3_017, "25.3");
+assert.equal(newFields.c3_061, "60");
+assert.equal(newFields.c3_198, "12345");
+assert.equal(newFields.c3_124, "有");
+for (const [i, expected] of [
+  ["row-3", ["西側", "私道", "5.6", "8.3"]],
+  ["row-4", ["南側", "公道", "4.7", "18.8"]],
+]) {
+  const line = newer.facts.filter((f) => f.sourceRow?.id === i);
+  assert.deepEqual(
+    line.map((f) => f.value),
+    expected,
+  );
+  assert(line.every((f) => f.pageNumber === 2 && f.sourceText.startsWith("【右】")));
+}
+assert.equal(spreadExample([[0, 3, "棟4階499号室"]]).facts.length, 0);
+assert.equal(spreadExample([[4, 0, "別様式"]]).facts.length, 0);
+assert.equal(spreadExample([[11, 0, "A 不動産の表示"]]).facts.length, 0);
+for (const row of ["1□公道・□私道 西側 5.6m 8.3m", "1☑公道・☑私道 西側 5.6m 8.3m", "1□公道・☑私道 西側 8.3m"]) {
+  const picked = spreadExample([[3, 2, row]]).facts.filter((f) => f.sourceRow);
+  assert.equal(picked.length, 4);
+  assert.equal(picked[0].value, "南側");
+}
+assert(!spreadExample([[10, 1, "石綿使用調査結果の記録の有無(☑有・☑無)"]]).facts.some((f) => f.fieldKey === "c3_124"));
+const { OPS } = await import("pdfjs-dist/legacy/build/pdf.mjs");
+const graphic = {
+  fnArray: [OPS.transform, OPS.constructPath, OPS.constructPath, OPS.constructPath],
+  argsArray: [
+    [1, 0, 0, -1, 0, 842],
+    [OPS.closeStroke, [[0, 10, 20, 1, 19, 20, 1, 19, 29, 1, 10, 29, 4, 4]]],
+    [OPS.stroke, [[0, 11, 24, 1, 13, 27]]],
+    [OPS.stroke, [[0, 13, 27, 1, 18, 21]]],
+  ],
+};
+assert.equal(spread.vectorBoxes(graphic, OPS, 842)[0].text, "☑");
+graphic.fnArray.pop();
+assert.equal(spread.vectorBoxes(graphic, OPS, 842)[0].text, "?");
+graphic.fnArray.pop();
+assert.equal(spread.vectorBoxes(graphic, OPS, 842)[0].text, "□");
+assert(policy.isLandNote("敷地権につき 建物と一体"));
+assert(!policy.isLandNote("試験 太郎"));
+console.log("PASS spread: column isolation, property identity, marks, road binding, fees and abstention");
+// Additional spread fields use printed evidence, never cached property values.
+const supplements = [
+  [0, 7, "符号所在および地番地目地積(登記簿)敷地権の種類敷地権の割合"],
+  [0, 8, ["1.", "架空町", "宅地", "333.4", "㎡", "所有権", "1000分の8"]],
+  [1, 1, "(2)土地(記録)"],
+  [1, 2, "所有権にかかる権利に関する事項(□有・☑無)"],
+  [1, 3, "甲区"],
+  [1, 4, "建物と一体"],
+  [1, 5, "所有権以外の権利に関する事項(□有・☑無)"],
+  [5, 1, "☑一括受電方式である"],
+  [5, 2, "②電 気"],
+  [5, 3, "□一括受電方式でない"],
+  [7, 1, "計画修繕積立金制度☑有・□無"],
+  [7, 2, "月額金7,000円(2025年3月1日現在)"],
+  [7, 3, "修繕積立金"],
+  [7, 4, "当該専有部分に係る滞納の有無(☑有・□無:滞納額金500円(2025年4月1日現在))"],
+  [7, 5, "金7,700,000円(2025年3月31日現在)"],
+  [7, 6, "すでに積立てられている額"],
+  [7, 7, "一棟の建物(団地)に係る滞納に関する情報の開示(☑有・□無)"],
+  [7, 8, "滞納額金11,500円(2025年4月2日現在)"],
+  [8, 3, "通常の管理費当該専有部分に係る滞納の有無(□有・☑無:滞納額金0円(2025年5月1日現在))"],
+  [8, 4, "一棟の建物(団地)に係る滞納に関する情報の開示(☑有・□無)"],
+  [8, 5, "滞納額金19,500円(2025年5月2日現在)"],
+  [10, 1, "石綿使用調査結果の記録の有無(□有・☑無)"],
+  [10, 2, "水害ハザードマップの有無洪水(☑有・□無)雨水出水(内水)(☑有・□無)高潮(☑有・□無)"],
+  [10, 3, "水害ハザードマップにおける宅地建物の所在地"],
+  [10, 4, "別添「試験市水害ハザードマップ」のとおり。"],
+  [11, 0, "Ⅳ付属書類"],
+  [11, 1, "☑2.区分建物登記事項証明書1部"],
+  [11, 2, "□3.土地登記事項証明書ーー部"],
+  [11, 3, "☑15.試験市ハザードマップ"],
+  [11, 4, "【石綿について】"],
+  [11, 5, "本物件には石綿がある可能性がありますが実態は不明です。"],
+];
+const plusDoc = (...changes) => spreadExample([...supplements, ...changes]);
+const plusValues = (...changes) => Object.fromEntries(plusDoc(...changes).facts.map((f) => [f.fieldKey, f.value]));
+const plus = plusValues();
+assert.equal(plus.c3_050, "建物と一体");
+assert.equal(plus.c3_171, "一括受電方式である");
+assert(!plus.c3_163 && !plus.c3_165 && !plus.c3_023 && !plus.c3_037 && !plus.c3_131);
+const plusEvidence = plusDoc().evidence;
+assert(plusEvidence.c3_023 && plusEvidence.c3_037 && plusEvidence.c3_131 && plusEvidence.mapAttachment);
+assert.match(
+  plus.c3_197,
+  /500円（2025年4月1日現在）\n一棟の建物の滞納額：11,500円（2025年4月2日現在）\n積立済額：7,700,000円/u,
+);
+assert.match(plus.c3_200, /0円（2025年5月1日現在）\n一棟の建物の滞納額：19,500円/u);
+assert(!plusValues([8, 4, "一棟の建物(団地)に係る滞納に関する情報の開示(□有・☑無)"]).c3_200);
+assert(!plusValues([7, 4, "当該専有部分に係る滞納の有無(□有・☑無:滞納額金500円(2025年4月1日現在))"]).c3_197);
+assert(!plusValues([7, 5, "金1,000円(2025年2月30日現在)"]).c3_197);
+assert(!plusValues([1, 4, "別紙参照"]).c3_050);
+assert(!plusValues([5, 3, "☑一括受電方式でない"]).c3_171);
+assert(!plusDoc([10, 1, "石綿使用調査結果の記録の有無(☑有・□無)"]).evidence.c3_131);
+const dry = plusValues([10, 2, "水害ハザードマップの有無洪水(□有・☑無)雨水出水(内水)(☑有・□無)高潮(□有・□無)"]);
+assert(!dry.c3_114 && dry.c3_117 && !dry.c3_120);
+const batch = (keys) =>
+  plusDoc()
+    .facts.filter((f) => keys.has(f.fieldKey))
+    .map((f) => ({ ...f, key: f.fieldKey, fileKey: "one" }));
+for (const keys of [policy.QUICK_MAP_NAMES, policy.QUICK_FEE_NOTES]) {
+  const items = batch(keys);
+  assert(policy.sameTextBatch(items));
+  assert(!policy.sameTextBatch(items.slice(1)));
+  assert(!policy.sameTextBatch([{ ...items[0], fileKey: "other" }, ...items.slice(1)]));
+  assert(!policy.sameTextBatch([{ ...items[0], uncertainty: "conflict" }, ...items.slice(1)]));
+}
+console.log("PASS spread supplement: registry, power, maps, dates, apartment vs building, manual-only evidence");

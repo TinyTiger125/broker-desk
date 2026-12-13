@@ -36,3 +36,37 @@ export function standardPropertyReaderEnabled() {
   const mode = process.env.BROKER_DESK_PROPERTY_QUICK_READ;
   return mode === "standard" || (mode === "1" && process.env.NODE_ENV === "development");
 }
+
+// A land registry annotation is not an owner's name or address. Only the
+// printed owner fields of the spread form can be confirmed as actual data.
+export function isLandNote(value: string) {
+  return value.normalize("NFKC").replace(/\s+/gu, "").includes("建物と一体");
+}
+
+export const QUICK_MAP_NAMES = fieldKeys([114, 117, 120]);
+export const QUICK_FEE_NOTES = fieldKeys([197, 200]);
+export const QUICK_REGISTRY = fieldKeys([23, 37]);
+
+// Only these two sets of plain-text fields can be accepted as a batch.
+// Fees have independent citations on successive pages of one document.
+export function sameTextBatch(
+  items: readonly { key: string; pageNumber?: number; sourceText?: string; fileKey?: string; uncertainty?: string }[],
+) {
+  const first = items[0];
+  if (
+    !first?.fileKey ||
+    !first.pageNumber ||
+    !first.sourceText ||
+    new Set(items.map((c) => c.key)).size !== items.length ||
+    items.some((c) => c.fileKey !== first.fileKey || !c.pageNumber || !c.sourceText || c.uncertainty !== "unclear")
+  )
+    return false;
+  if (items.length === QUICK_MAP_NAMES.size && items.every((c) => QUICK_MAP_NAMES.has(c.key)))
+    return items.every((c) => c.sourceText === first.sourceText && c.pageNumber === first.pageNumber);
+  return (
+    items.length === 2 &&
+    items[0].key === "c3_197" &&
+    items[1].key === "c3_200" &&
+    items[1].pageNumber === first.pageNumber + 1
+  );
+}
