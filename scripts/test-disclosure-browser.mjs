@@ -1,6 +1,8 @@
 // Completely disposable, local-only identities. No login or database URLs accepted from outside.
 import { execFileSync, spawn } from "node:child_process";
-import { existsSync, mkdtempSync, readFileSync, rmSync, symlinkSync } from "node:fs";
+import { existsSync, mkdtempSync, readFileSync, symlinkSync } from "node:fs";
+import { rm } from "node:fs/promises";
+import { setTimeout as delay } from "node:timers/promises";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { createHash } from "node:crypto";
@@ -85,11 +87,27 @@ try {
   }
   if(process.argv.includes("--serve")) {
     console.log("QA_READY",base);
-    await once(server,"exit");
+    await once(server,"close");
   }
 } finally {
-  if(server && server.exitCode===null && server.signalCode===null) { server.kill("SIGTERM"); await once(server,"exit"); }
+  if(server && server.exitCode===null && server.signalCode===null) {
+    const closed = once(server,"close");
+    server.kill("SIGTERM");
+    await closed;
+  }
   await db.end().catch(()=>{});
   if(started) command("pg_ctl",["-D",dir,"-m","fast","-w","stop"]);
-  rmSync(tmp,{recursive:true,force:true,maxRetries:8,retryDelay:200});
+  // Next may finish writing preferences under the disposable HOME after its CLI exits.
+  for (let attempt = 1; attempt <= 8; attempt++) {
+    await delay(250 * attempt);
+    try {
+      await rm(tmp, {recursive:true, force:true, maxRetries:3, retryDelay:150});
+      await delay(300);
+      if (!existsSync(tmp)) break;
+      if (attempt === 8) throw Error("Temporary test home reappeared after cleanup");
+    } catch (error) {
+      if (attempt === 8 || !["ENOTEMPTY","EBUSY","EEXIST"].includes(error.code)) throw error;
+    }
+  }
+  console.log("Verified temporary test home cleanup");
 }
