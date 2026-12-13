@@ -72,7 +72,15 @@ for (const page of pages) {
   assert.match(page, /<ObjectAttachmentSection/, "object pages must render the shared attachment section");
   assert.match(page, /listObjectArchiveAttachments/, "object pages must read legacy import source files into the archive");
   assert.doesNotMatch(page, /PartyAttachmentDisclosure/, "customer archive must not be hidden beside the name");
-  assert.ok(page.indexOf("<ObjectAttachmentSection") > page.indexOf("<ClientForm"), "customer archive must render after the profile form");
+  if (page.includes("<SharedCustomer")) {
+    const first = page.indexOf("<ObjectAttachmentSection");
+    assert(first > page.indexOf("<SharedCustomer") && page.slice(first, page.indexOf("/>", first)).includes("canWrite={false}"),
+      "shared summary must precede the read-only archive");
+    assert(!page.slice(page.indexOf("<SharedCustomer"),first).includes("<ClientForm"), "no full customer form for shared data");
+  }
+  if (page.includes("<ClientForm")) {
+    assert(page.lastIndexOf("<ObjectAttachmentSection") > page.lastIndexOf("<ClientForm"), "owner archive must follow the profile form");
+  }
 }
 
 console.log("object attachments contract: PASS");

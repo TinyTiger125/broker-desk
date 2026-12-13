@@ -409,7 +409,7 @@ export default async function ClientsPage({ searchParams }: ClientsPageProps) {
                           {client.name}
                         </Link>
                         <div className={`${styles.clientSubline} ${styles.clientSecondary}`}>
-                          <span className={!client.phone ? "font-bold text-amber-800" : undefined}>{text.contact}: {client.phone || text.phonePending}</span>
+                          <span className={!client.phone ? "font-bold text-amber-800" : undefined}>{text.contact}: {!resolution.canWrite ? text.readOnly : client.phone || text.phonePending}</span>
                           <span className={styles.clientSecondaryWide}>{text.area}: {client.preferredArea ?? text.dash}</span>
                         </div></Fragment>, <Fragment key="cell-1"><span className={styles.mobileCellLabel}>{text.colStatus}</span>
                         <div className={styles.statusStack}>
@@ -427,7 +427,7 @@ export default async function ClientsPage({ searchParams }: ClientsPageProps) {
                           </span>
                         </div></Fragment>, <Fragment key="cell-2"><p className={styles.detailLine}><span>{text.budget}</span> {formatBudget(client.budgetMin, client.budgetMax, locale, text.dash)}</p>
                         <p className={styles.detailLine}><span>{text.budgetType}</span> {budgetTypeLabel[client.budgetType]}</p>
-                        <p className={styles.detailLine}><span>{text.loan}</span> {loanPreApprovalLabel[client.loanPreApprovalStatus]}</p></Fragment>, <Fragment key="cell-3"><span className={styles.mobileCellLabel}>{text.nextFollowUp}</span>
+                        <p className={styles.detailLine}><span>{text.loan}</span> {!resolution.canWrite ? "—" : loanPreApprovalLabel[client.loanPreApprovalStatus]}</p></Fragment>, <Fragment key="cell-3"><span className={styles.mobileCellLabel}>{text.nextFollowUp}</span>
                         <p className={styles.followDate}>{formatDate(client.nextFollowUpAt, locale)}</p>
                         <p className={styles.followRelative}>{formatRelativeDays(client.nextFollowUpAt, locale)}</p>
                         <p className={`${styles.lastContact} ${styles.tabletOptional}`}>

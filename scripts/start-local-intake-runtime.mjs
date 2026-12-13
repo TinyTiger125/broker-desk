@@ -142,6 +142,9 @@ async function configureRuntimeRoles(client, { runtimePassword, adminPassword })
     await client.query("GRANT SELECT, DELETE ON TABLE public.entry_upload_staging_chunks TO brokerdesk_admin");
   }
   await client.query("REVOKE REFERENCES ON TABLE public.users, public.tenants, public.attachments, public.brokerage_cases, public.import_jobs, public.object_import_targets FROM brokerdesk_runtime");
+  if ((await client.query("SELECT to_regclass('public.disclosure_grants') AS grants_table")).rows[0].grants_table) {
+    await client.query("GRANT SELECT, INSERT, DELETE, UPDATE(level) ON public.disclosure_grants TO brokerdesk_runtime");
+  }
   await client.query("GRANT SELECT, INSERT, UPDATE ON TABLE public.object_import_targets, public.object_import_fields TO brokerdesk_runtime");
   await client.query("GRANT USAGE, SELECT ON ALL SEQUENCES IN SCHEMA public TO brokerdesk_runtime");
 

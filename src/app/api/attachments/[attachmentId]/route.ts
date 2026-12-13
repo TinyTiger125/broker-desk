@@ -1,3 +1,4 @@
+import { auditDisclosure } from "@/lib/disclosure-audit";
 import { NextResponse } from "next/server";
 import { readPrivateAttachmentContentForTenant } from "@/lib/data";
 import {
@@ -31,11 +32,15 @@ export async function GET(request: Request, context: { params: Promise<{ attachm
 
   const { attachmentId } = await context.params;
   const requestContext = createRequestContext(session);
+  const requestedInline = new URL(request.url).searchParams.get("disposition") === "inline";
+  const denied = () => auditDisclosure(requestContext, "attachment", attachmentId, requestedInline ? "preview" : "download", false);
   const attachment = await getW93AttachmentForContext(requestContext, attachmentId);
   if (!attachment) {
+    await denied();
     return NextResponse.json({ ok: false, error: "attachment_not_found" }, { status: 404 });
   }
   if (attachment.targetType === "guarantee_blank_form" || attachment.targetType === "guarantee_generated_output") {
+    await denied();
     return NextResponse.json({ ok: false, error: "guarantee_file_requires_specific_access" }, { status: 403 });
   }
 
@@ -51,14 +56,16 @@ export async function GET(request: Request, context: { params: Promise<{ attachm
         })
       : null;
   if (!content) {
+    await denied();
     return NextResponse.json({ ok: false, error: "attachment_not_found" }, { status: 404 });
   }
 
   const responseBody = content.buffer.slice(content.byteOffset, content.byteOffset + content.byteLength) as ArrayBuffer;
-  const requestedInline = new URL(request.url).searchParams.get("disposition") === "inline";
+
   const normalizedFileType = (attachment.fileType ?? "").split(";", 1)[0].trim().toLowerCase();
   const inline = requestedInline && INLINE_PREVIEW_TYPES.has(normalizedFileType);
 
+  await auditDisclosure(requestContext,"attachment",attachment.id, inline ? "preview" : "download",true);
   return new NextResponse(responseBody, {
     headers: {
       "content-type": normalizedFileType || "application/octet-stream",

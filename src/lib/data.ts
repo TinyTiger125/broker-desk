@@ -664,3 +664,7 @@ export const cleanupEntryPreviewReviewArtifacts: typeof memory.cleanupEntryPrevi
 
 export const reviewObjectImportCandidate: typeof memory.reviewObjectImportCandidate = (...args) => repo.reviewObjectImportCandidate(...args);
 export const autoSaveObjectImportCandidates: typeof memory.autoSaveObjectImportCandidates = (...args) => repo.autoSaveObjectImportCandidates(...args);
+
+export const listDisclosureGrants: typeof memory.listDisclosureGrants = (...args) => repo.listDisclosureGrants(...args);
+export const changeDisclosureGrant: typeof memory.changeDisclosureGrant = (...args) => repo.changeDisclosureGrant(...args);
+export const listDisclosureRecipients: typeof memory.listDisclosureRecipients = (...args) => repo.listDisclosureRecipients(...args);

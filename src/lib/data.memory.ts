@@ -74,7 +74,8 @@ import {
 } from "@/lib/invitation-delivery-state";
 export type { TenantInvitationDeliveryState } from "@/lib/invitation-delivery-state";
 import {
-  resolveRecordVisibility,
+  resolveRecordVisibility, clientSummary, sharedCaseSummary, validGrantChange, isRequestContext,
+  type DisclosureGrant, type DisclosureTarget, type GrantChange,
   type RequestContext,
   type VisibilityRecord,
   type VisibilityResolution,
@@ -864,6 +865,7 @@ export function __failNextClosedBetaDemoSeedForTest(message = "closed_beta_demo_
 }
 
 type DB = {
+  disclosureGrants?: DisclosureGrant[];
   users: User[];
   tenants: Tenant[];
   tenantMemberships: TenantMembership[];
@@ -1254,6 +1256,7 @@ export async function setRecordVisibilityScope(input: {
   if (input.objectType === "person") {
     const record = db.clients.find((item) => item.id === input.recordId && item.tenantId === tenantId);
     if (!record || !requireActiveOwner(tenantId, input.actorUserId, record.currentOwnerUserId, record.ownerResolutionStatus)) return null;
+    if (scope === "private") db.disclosureGrants = db.disclosureGrants?.filter(g => g.tenantId !== tenantId || g.kind !== "client" || g.id !== record.id);
     record.visibilityScope = scope;
     record.updatedAt = new Date();
     db.auditLogs.unshift({ id: makeId("audit"), tenantId, userId: input.actorUserId, actorId: input.actorUserId, action: "visibility_scope_changed", targetType: "client", targetId: record.id, message: "资料可见范围已更新", context: { visibilityScope: scope }, createdAt: new Date() });
@@ -1494,6 +1497,7 @@ function cloneDb(input: DB): DB {
   return {
     users: cloneCollection(input.users),
     tenants: cloneCollection(input.tenants),
+    disclosureGrants: cloneCollection(input.disclosureGrants ?? []),
     tenantMemberships: cloneCollection(input.tenantMemberships),
     tenantCreationRequests: cloneCollection(input.tenantCreationRequests),
     memberVisibilityDefaults: cloneCollection(input.memberVisibilityDefaults),
@@ -1534,6 +1538,7 @@ function cloneDb(input: DB): DB {
 function qaBusinessDataCounts(): QaBusinessDataCounts {
   return {
     tenants: db.tenants.length,
+    disclosureGrants: db.disclosureGrants?.length ?? 0,
     tenantMemberships: db.tenantMemberships.length,
     tenantCreationRequests: db.tenantCreationRequests.length,
     memberVisibilityDefaults: db.memberVisibilityDefaults.length,
@@ -4056,6 +4061,7 @@ export async function updateTenantMemberStatus(input: {
       && input.status !== "active") {
     throw new Error("last active company owner cannot be suspended or removed");
   }
+  if (input.status !== "active") db.disclosureGrants = db.disclosureGrants?.filter(g => g.membershipId !== membership.id);
   membership.status = input.status;
   membership.updatedAt = nowDate;
   const result: TenantMemberListItem = {
@@ -4750,7 +4756,7 @@ export async function listBrokerageCasesForContext(input: {
     .filter((item) => !input.updatedSince || item.updatedAt >= input.updatedSince)
     .sort((a, b) => b.updatedAt.getTime() - a.updatedAt.getTime())
     .map((item) => ({
-      brokerageCase: cloneBrokerageCase(item),
+      brokerageCase: item.currentOwnerUserId === input.context.userId ? cloneBrokerageCase(item) : sharedCaseSummary(item),
       resolution: resolveRecordVisibility(input.context, item),
     }))
     .filter((item) => item.resolution.canRead);
@@ -4765,7 +4771,7 @@ export async function getBrokerageCaseByIdForContext(input: {
   const resolution = resolveRecordVisibility(input.context, item);
   return {
     resolution,
-    brokerageCase: resolution.canRead && item ? cloneBrokerageCase(item) : null,
+    brokerageCase: resolution.canRead && item ? (resolution.canWrite ? cloneBrokerageCase(item) : sharedCaseSummary(item)) : null,
   };
 }
 
@@ -6183,8 +6189,8 @@ export async function searchVisibleRecordsForContext(input: {
     .filter((item) => lifecycleStatus === "all" || (item.lifecycleStatus ?? "active") === lifecycleStatus)
     .flatMap((item) => {
       const resolution = resolveRecordVisibility(input.context, item);
-      if (!resolution.canRead || (!matchesClientNameSearch(item, normalized) && !includes(item.phone, item.email, item.preferredArea))) return [];
-      return [{ entity: "party" as const, id: item.id, title: item.name, subtitle: item.phone, resolution, sortAt: item.lastContactedAt ?? item.createdAt }];
+      if (!resolution.canRead || (!matchesClientNameSearch(item, normalized) && !includes(item.preferredArea) && !(resolution.canWrite && includes(item.phone, item.email)))) return [];
+      return [{ entity: "party" as const, id: item.id, title: item.name, subtitle: resolution.canWrite ? item.phone : "", resolution, sortAt: item.lastContactedAt ?? item.createdAt }];
     })
     .sort((a, b) => b.sortAt.getTime() - a.sortAt.getTime())
     .slice(0, limit)
@@ -6254,6 +6260,7 @@ export async function listClientsForContext(input: {
     .filter((item) => item.tenantId === scopeTenantId)
     .filter((item) => isVisibilityRecordResolved(item))
     .filter((item) => resolveRecordVisibility(input.context, item).canRead)
+    .map((item) => item.currentOwnerUserId === input.context.userId ? item : clientSummary(item))
     .filter((item) => filter.lifecycleStatus === "all" || (item.lifecycleStatus ?? "active") === (filter.lifecycleStatus ?? "active"))
     .filter((item) => !filter.updatedSince || item.updatedAt >= filter.updatedSince)
     .filter((item) => (filter.stage && filter.stage !== "all" ? item.stage === filter.stage : true))
@@ -6473,6 +6480,17 @@ export async function getClientDetailForContext(input: {
   if (!resolved.record || !resolved.resolution.canRead) return { detail: null, resolution: resolved.resolution };
   const detail = await getClientDetail(input.clientId, input.context.tenantId);
   if (!detail) return { detail: null, resolution: resolved.resolution };
+  const current = resolveRecordVisibility(input.context, detail);
+  if (!current.canRead) return { detail: null, resolution: current };
+  if (!current.canWrite) {
+    const grant = (await listDisclosureGrants(input.context, { kind: "client", id: detail.id }))
+      .find(g => g.membershipId === input.context.membershipId && g.ownerId === detail.currentOwnerUserId);
+    const projected = clientSummary(detail, grant?.level);
+    return { resolution: current, detail: {
+      ...projected, quotations: [], tasks: [], followUps: [],
+      ownerUser: { id: detail.ownerUser.id, name: detail.ownerUser.name, email: "", passwordHash: "", createdAt: detail.ownerUser.createdAt },
+    } };
+  }
   const quotationResults = await Promise.all(detail.quotations.map(async (quote) => {
     if (!quote.propertyId) return quote;
     const property = await resolvePropertyVisibilityForContext({ context: input.context, propertyId: quote.propertyId });
@@ -6824,7 +6842,7 @@ export async function listQuotationsForContext(input: { context: RequestContext;
       if (!client) return [];
       return [{
         ...quote,
-        client: { ...client },
+        client: client.currentOwnerUserId === input.context.userId ? { ...client } : clientSummary(client),
         property: quote.propertyId ? db.properties.find((item) => item.id === quote.propertyId && item.tenantId === input.context.tenantId) : undefined,
       }];
     });
@@ -7574,7 +7592,7 @@ export async function resolveClientVisibilityForContext(input: {
 }): Promise<VisibilityRecordResult<Client>> {
   const record = db.clients.find((item) => item.id === input.clientId) ?? null;
   const resolution = resolveRecordVisibility(input.context, record);
-  return { resolution, record: resolution.canRead && record ? { ...record } : null };
+  return { resolution, record: resolution.canRead && record ? (resolution.canWrite ? { ...record } : clientSummary(record)) : null };
 }
 
 export async function resolvePropertyVisibilityForContext(input: {
@@ -7952,4 +7970,46 @@ export async function saveCaseWorkbenchWithObjectReview(
     db.auditLogs = auditBefore;
     throw error;
   }
+}
+
+function grantOwner(tenantId: string, target: DisclosureTarget) {
+  if (target.kind === "attachment") return db.attachments.find(a => a.id === target.id && a.tenantId === tenantId)?.userId;
+  return db.clients.find(c => c.id === target.id && c.tenantId === tenantId && c.visibilityScope === "company_read"
+    && c.ownerResolutionStatus === "resolved")?.currentOwnerUserId;
+}
+
+export async function listDisclosureGrants(context: RequestContext, target: DisclosureTarget): Promise<DisclosureGrant[]> {
+  if (!isRequestContext(context) || !db.tenantMemberships.some(m => m.tenantId === context.tenantId && m.id === context.membershipId
+    && m.userId === context.userId && m.status === "active")) return [];
+  const owner = grantOwner(context.tenantId, target);
+  return (db.disclosureGrants ?? []).filter(g => g.tenantId === context.tenantId && g.kind === target.kind && g.id === target.id
+    && g.ownerId === owner && (g.membershipId === context.membershipId || g.ownerId === context.userId)
+    && db.tenantMemberships.some(m => m.tenantId === g.tenantId && m.id === g.membershipId && m.status === "active"))
+    .map(g => ({ ...g }));
+}
+
+export async function changeDisclosureGrant(change: GrantChange): Promise<boolean> {
+  if (!validGrantChange(change)) return false;
+  const { context, kind, id, membershipId, level } = change;
+  const { tenantId, userId: ownerId } = context;
+  if (grantOwner(tenantId, change) !== ownerId || membershipId === context.membershipId
+    || !db.tenantMemberships.some(m => m.tenantId === tenantId && m.id === membershipId && m.status === "active" && m.userId !== ownerId)
+    || !db.tenantMemberships.some(m => m.tenantId === tenantId && m.id === context.membershipId && m.status === "active" && m.userId === ownerId)) return false;
+  const next = (db.disclosureGrants ?? []).filter(g => !(g.tenantId === tenantId && g.kind === kind && g.id === id && g.membershipId === membershipId));
+  if (level !== "revoke") next.push({ tenantId, ownerId, membershipId, kind, id, level });
+  db.disclosureGrants = next;
+  await addAuditLog({ tenantId, actorId: ownerId, action: "disclosure_" + level, targetType: kind === "client" ? "client" : "source_file",
+    targetId: id, message: "disclosure_changed", context: { membershipId, level } });
+  return true;
+}
+
+// Small recipient directory. Member lifecycle and login fields stay in administration.
+export async function listDisclosureRecipients(context: RequestContext) {
+  if (!isRequestContext(context) || !db.tenantMemberships.some(m=>m.tenantId===context.tenantId
+    && m.id===context.membershipId && m.status==="active" && m.userId===context.userId)) return [];
+  return db.tenantMemberships.filter(m=>m.tenantId===context.tenantId && m.userId!==context.userId && m.status==="active")
+    .flatMap(m=>{
+      const u=db.users.find(user=>user.id===m.userId);
+      return u ? [{id:m.id, name:u.name}] : [];
+    });
 }

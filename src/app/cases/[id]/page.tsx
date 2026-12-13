@@ -1,3 +1,4 @@
+import { DisclosureControls } from "@/components/disclosure-controls";
 import Link from "next/link";
 import { notFound } from "next/navigation";
 import { createClientFormAction, createPropertyQuickAction, readExistingCasePersonInfoAction, refreshObjectImportReviewAction, rollbackCaseMergeAction, saveCaseAssociationsAction, saveCaseWorkbenchAction, updateClientProfileInlineAction, updatePropertyProfileInlineAction } from "@/app/actions";
@@ -740,7 +741,7 @@ export default async function CasePage({ params, searchParams }: CasePageProps) 
   const objectImportJobId = String(query?.objectImportJob ?? "").trim();
   const objectImportReadiness = await getObjectImportFeatureReadiness();
   const importRuntimeDiagnostics = getImportRuntimeDiagnostics();
-  const objectAttachments = await listLinkedObjectAttachments({ tenantId, targetType: "case", targetId: brokerageCase.id });
+  const objectAttachments = await listLinkedObjectAttachments({ requestContext, userId: session.user.id, tenantId, targetType: "case", targetId: brokerageCase.id });
   const objectImportTargets = objectImportReadiness.ready
     ? await listObjectImportTargets({ tenantId, userId: user.id, caseId: brokerageCase.id })
     : [];
@@ -1466,6 +1467,7 @@ export default async function CasePage({ params, searchParams }: CasePageProps) 
 
   return (
     <CaseDensityWorkspace className="flex min-w-0 flex-col gap-6">
+      <DisclosureControls locale={locale} files={objectAttachments} />
       <ObjectPageShell
         data-import-processing-mode={importRuntimeDiagnostics.processingMode}
         data-import-required-capability={importRuntimeDiagnostics.requiredCapability}

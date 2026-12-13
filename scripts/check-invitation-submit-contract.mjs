@@ -6,7 +6,9 @@ const root = process.cwd();
 const read = (file) => fs.readFileSync(path.join(root, file), "utf8");
 const button = read("src/components/invitation-submit-button.tsx");
 const foundation = read("src/components/ui-foundation/index.tsx");
-const accounts = read("src/app/platform/accounts/page.tsx");
+const accountsPage = read("src/app/platform/accounts/page.tsx");
+assert(accountsPage.includes("<PlatformAccountManagement") && accountsPage.includes("sendInvitationAction={sendPlatformTenantMemberInvitationAction}"), "wire invitation action to account management");
+const accounts = accountsPage + read("src/components/platform-account-management.tsx");
 const members = read("src/app/settings/members/page.tsx");
 
 function assertLoadingContract(buttonSource, foundationSource) {

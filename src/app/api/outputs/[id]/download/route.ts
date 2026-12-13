@@ -1,3 +1,4 @@
+import { auditDisclosure } from "@/lib/disclosure-audit";
 import { createHash } from "node:crypto";
 import { NextResponse } from "next/server";
 import { getBrokerageCaseByIdForContext, markGeneratedOutputFileUnavailable, readPrivateAttachmentContentForTenant } from "@/lib/data";
@@ -35,9 +36,11 @@ export async function GET(request: Request, context: RouteContext) {
 
   const output = await getW93GeneratedOutputForContext(requestContext, id);
   if (!output) {
+    await auditDisclosure(requestContext,"output",id,"download",false);
     return NextResponse.json({ error: "output_not_found" }, { status: 404 });
   }
   if (!isOutputDocType(output.outputType)) {
+    await auditDisclosure(requestContext,"output",id,"download",false);
     return NextResponse.json({ error: "output_file_unavailable" }, { status: 404 });
   }
   const expectedMime = output.outputFormat === "docx"
@@ -47,6 +50,7 @@ export async function GET(request: Request, context: RouteContext) {
       : null;
   if (!expectedMime || output.fileStatus !== "ready" || !output.fileAttachmentId || !output.fileSha256 || output.fileSizeBytes === undefined || output.fileMimeType !== expectedMime) {
     if (output.caseId) await markGeneratedOutputFileUnavailable({ tenantId: requestContext.tenantId, caseId: output.caseId, id: output.id });
+    await auditDisclosure(requestContext,"output",id,"download",false);
     return NextResponse.json({ error: "output_file_unavailable" }, { status: 404 });
   }
 
@@ -56,11 +60,13 @@ export async function GET(request: Request, context: RouteContext) {
   });
   if (!content) {
     if (output.caseId) await markGeneratedOutputFileUnavailable({ tenantId: requestContext.tenantId, caseId: output.caseId, id: output.id });
+    await auditDisclosure(requestContext,"output",id,"download",false);
     return NextResponse.json({ error: "output_file_unavailable" }, { status: 404 });
   }
   const actualSha256 = createHash("sha256").update(content).digest("hex");
   if (actualSha256 !== output.fileSha256 || content.length !== output.fileSizeBytes) {
     if (output.caseId) await markGeneratedOutputFileUnavailable({ tenantId: requestContext.tenantId, caseId: output.caseId, id: output.id });
+    await auditDisclosure(requestContext,"output",id,"download",false);
     return NextResponse.json({ error: "output_file_unavailable" }, { status: 404 });
   }
 
@@ -72,6 +78,7 @@ export async function GET(request: Request, context: RouteContext) {
   const fileExt = output.outputFormat === "docx" ? "docx" : "pdf";
   const safeName = title.replace(/[^\p{L}\p{N}_-]+/gu, "_").slice(0, 64) || "output";
 
+  await auditDisclosure(requestContext,"output",id,"download",true);
   return new NextResponse(new Uint8Array(content), {
     status: 200,
     headers: {

@@ -85,6 +85,9 @@ try {
     await client.query("GRANT SELECT, DELETE ON TABLE public.entry_upload_staging_chunks TO brokerdesk_admin");
   }
   await client.query("GRANT SELECT (tenant_id, user_id, import_job_id, case_id) ON public.object_import_targets TO brokerdesk_runtime");
+  if ((await client.query("SELECT to_regclass('public.disclosure_grants') AS grants_table")).rows[0].grants_table) {
+    await client.query("GRANT SELECT, INSERT, DELETE, UPDATE(level) ON public.disclosure_grants TO brokerdesk_runtime");
+  }
   await client.query("GRANT USAGE ON SCHEMA public TO brokerdesk_runtime");
   // The lifecycle SECURITY DEFINER owner needs schema visibility plus only
   // the explicit relations touched by its current identity, import-claim,

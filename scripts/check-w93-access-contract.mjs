@@ -43,7 +43,7 @@ assert(fs.existsSync(path.join(root, "db/migrations/20260825_001_legacy_output_p
 assert(attachmentRoute.includes("createRequestContext(session)") && attachmentRoute.includes("getW93AttachmentForContext"), "attachment route checks parent visibility");
 assert(!attachmentRoute.includes("getAttachmentById({"), "attachment route has no id-only legacy lookup");
 assert(outputRoute.includes("getW93GeneratedOutputForContext") && outputRoute.includes("fileStatus !== \"ready\"") && outputRoute.includes("readPrivateAttachmentContentForTenant"), "ordinary output download uses immutable stored bytes and parent visibility");
-assert(hub.includes("getW93AttachmentForContext") && hub.includes("getQuotationByIdForContext"), "attachment list filters parent-bound metadata with context");
+assert(hub.includes("getW93AttachmentForContext") && access.includes("listDisclosureGrants"), "attachment list filters parent-bound metadata with context");
 assert(outputRoute.includes("isOutputDocType") && outputRoute.includes("fileAttachmentId") && outputRoute.includes("createHash"), "ordinary output download fails closed on unknown or invalid files");
 assert(!outputRoute.includes("getQuotationById") && !outputRoute.includes("listQuoteFormData"), "ordinary output download does not recompose tenant-wide data");
 assert(outputCenter.includes("listPropertiesForContext") && outputCenter.includes("listHubParties") && outputCenter.includes("requestContext"), "output center uses context-bound projections");
