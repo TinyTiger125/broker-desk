@@ -14,7 +14,6 @@ import {
   listObjectImportCandidateStatuses,
   listQuoteFormData,
   listQuotations,
-  getQuotationByIdForContext,
   type AttachmentTargetType,
   type Client,
   type GeneratedOutput,
@@ -604,18 +603,9 @@ export async function listHubAttachments(
   if (!resolved || !context.requestContext) return [];
   const list = await listAttachments({ userId: resolved.userId, tenantId: resolved.tenantId, limit: Math.max(limit * 4, limit) });
   const attachmentTargetLabel = getAttachmentTargetLabel(locale);
-  const visible = await Promise.all(list.map(async (item) => {
-    if (item.targetType === "import_job") {
-      return await getW93AttachmentForContext(context.requestContext!, item.id) ? item : null;
-    }
-    if (item.targetType === "case" || item.targetType === "party" || item.targetType === "property" || item.targetType === "contract") {
-      return await getW93AttachmentForContext(context.requestContext!, item.id) ? item : null;
-    }
-    if (item.targetType === "quote") {
-      return await getQuotationByIdForContext({ context: context.requestContext!, quoteId: item.targetId }) ? item : null;
-    }
-    return null;
-  }));
+  const visible = await Promise.all(list.map(async (item) =>
+    context?.requestContext && await getW93AttachmentForContext(context.requestContext, item.id) ? item : null,
+  ));
   return visible.flatMap((item) => item ? [{
     id: item.id,
     fileName: item.fileName,

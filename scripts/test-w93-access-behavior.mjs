@@ -133,7 +133,9 @@ await memory.setRecordVisibilityScope({ tenantId: tenant.id, objectType: "person
 await memory.setRecordVisibilityScope({ tenantId: tenant.id, objectType: "property", recordId: colleaguePrivateProperty.id, actorUserId: colleague.id, visibilityScope: "company_read" });
 assert((await memory.listQuotationsForContext({ context: ownerContext })).some((quote) => quote.id === inaccessibleQuote.id), "company_read quote is visible to another active member");
 assert((await memory.getQuotationByIdForContext({ context: ownerContext, quoteId: inaccessibleQuote.id }))?.id === inaccessibleQuote.id, "company_read quote detail is visible to another active member");
-assert(await access.getW93AttachmentForContext(ownerContext, quoteAttachment.id), "company_read quote attachment remains downloadable");
+assert.equal(await access.getW93AttachmentForContext(ownerContext, quoteAttachment.id), null, "parent visibility alone never grants original access");
+assert.equal(await memory.changeDisclosureGrant({context:colleagueContext,membershipId:ownerContext.membershipId,kind:"attachment",id:quoteAttachment.id,level:"original"}), true);
+assert(await access.getW93AttachmentForContext(ownerContext, quoteAttachment.id), "explicitly authorized quote attachment is downloadable");
 await memory.setRecordVisibilityScope({ tenantId: tenant.id, objectType: "person", recordId: colleaguePrivateParty.id, actorUserId: colleague.id, visibilityScope: "private" });
 await memory.setRecordVisibilityScope({ tenantId: tenant.id, objectType: "property", recordId: colleaguePrivateProperty.id, actorUserId: colleague.id, visibilityScope: "private" });
 assert.equal(await access.getW93AttachmentForContext(ownerContext, quoteAttachment.id), null, "revoked quote attachment download is denied");
@@ -249,6 +251,8 @@ assert.equal(await access.getW93AttachmentForContext(colleagueContext, contractA
 await memory.setRecordVisibilityScope({ tenantId: tenant.id, objectType: "person", recordId: privateParty.id, actorUserId: owner.id, visibilityScope: "company_read" });
 assert.equal(await access.getW93AttachmentForContext(colleagueContext, contractAttachment.id), null, "company-read person cannot expose contract when property is private");
 await memory.setRecordVisibilityScope({ tenantId: tenant.id, objectType: "property", recordId: privateProperty.id, actorUserId: owner.id, visibilityScope: "company_read" });
+assert.equal(await access.getW93AttachmentForContext(colleagueContext, contractAttachment.id), null, "parent visibility alone never grants original access");
+assert.equal(await memory.changeDisclosureGrant({context:ownerContext,membershipId:colleagueContext.membershipId,kind:"attachment",id:contractAttachment.id,level:"original"}), true);
 assert(await access.getW93AttachmentForContext(colleagueContext, contractAttachment.id), "contract follows readable person and property intersection");
 await memory.setRecordVisibilityScope({ tenantId: tenant.id, objectType: "person", recordId: privateParty.id, actorUserId: owner.id, visibilityScope: "private" });
 assert.equal(await access.getW93AttachmentForContext(colleagueContext, contractAttachment.id), null, "private person revokes contract despite shared property");
@@ -296,8 +300,22 @@ const firstLink = await memory.linkAttachmentToObject({ tenantId: tenant.id, att
 const duplicateLink = await memory.linkAttachmentToObject({ tenantId: tenant.id, attachmentId: importedAttachment.id, targetType: "property", targetId: sharedProperty.id, category: "identity", sourceImportJobId: "w93-import-job", createdByUserId: owner.id });
 assert.equal(duplicateLink.id, firstLink.id, "repeated object links are idempotent");
 assert.equal((await memory.listAttachmentLinks({ tenantId: tenant.id, attachmentId: importedAttachment.id })).length, 1, "idempotent linking creates one association");
+assert.equal(await access.getW93AttachmentForContext(colleagueContext, importedAttachment.id), null, "parent visibility alone never grants original access");
+assert.equal(await memory.changeDisclosureGrant({context:ownerContext,membershipId:colleagueContext.membershipId,kind:"attachment",id:importedAttachment.id,level:"original"}), true);
 assert(await access.getW93AttachmentForContext(colleagueContext, importedAttachment.id), "a linked source follows its readable object parent");
 assert((await hub.listHubAttachments("ja", 30, { userId: owner.id, tenantId: tenant.id, requestContext: colleagueContext })).some((item) => item.id === importedAttachment.id), "attachment list follows a readable linked object parent");
 assert.equal((await access.listW93GeneratedOutputsForContext(colleagueContext)).length, 0, "history outputs without visible cases are excluded");
 
+
+const originalGrant = { kind:"attachment", id: importedAttachment.id, level:"original" };
+assert.equal(await memory.changeDisclosureGrant({ ...originalGrant, context:colleagueContext, membershipId:ownerContext.membershipId }),false,"non-uploader cannot grant original");
+assert.equal(await memory.changeDisclosureGrant({ ...originalGrant, context:ownerContext, membershipId:"unrelated-membership" }),false,"recipient must belong to company");
+assert.equal(await memory.changeDisclosureGrant({ ...originalGrant, context:ownerContext, membershipId:colleagueContext.membershipId, level:"revoke" }),true);
+assert.equal(await access.getW93AttachmentForContext(colleagueContext,importedAttachment.id),null,"old original link denied after revocation");
+const contactGrant={kind:"client", id:sharedParty.id, level:"contact", context:ownerContext, membershipId:colleagueContext.membershipId};
+assert.equal((await memory.getClientDetailForContext({context:colleagueContext,clientId:sharedParty.id})).detail.phone,"");
+assert.equal(await memory.changeDisclosureGrant(contactGrant),true);
+assert.equal((await memory.getClientDetailForContext({context:colleagueContext,clientId:sharedParty.id})).detail.phone,sharedParty.phone);
+for(const visibilityScope of ["private","company_read"]) await memory.setRecordVisibilityScope({tenantId:tenant.id,objectType:"person",recordId:sharedParty.id, actorUserId:owner.id,visibilityScope});
+assert.equal((await memory.getClientDetailForContext({context:colleagueContext,clientId:sharedParty.id})).detail.phone,"","visibility reset must not resurrect access");
 console.log("w93 access behavior: PASS");

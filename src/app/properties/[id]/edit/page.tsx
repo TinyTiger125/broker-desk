@@ -1,3 +1,4 @@
+import { DisclosureControls } from "@/components/disclosure-controls";
 import { FormDensityWorkspace, FormDensitySwitch } from "@/components/case-density";
 import densityStyles from "@/components/object-edit-density.module.css";
 import { Button as AntButton } from "antd";
@@ -191,7 +192,7 @@ export default async function EditPropertyPage({ params, searchParams }: EditPro
   const entryDraftKey = buildEntryDraftKey({ tenantId: session.tenant.id, userId: session.user.id, objectType: "property", objectId: property.id });
   const text = copy[locale];
   const [attachments, objectImportReadiness] = await Promise.all([
-    listObjectArchiveAttachments({ tenantId: session.tenant.id, userId: session.user.id, targetType: "property", targetId: property.id }),
+    listObjectArchiveAttachments({ requestContext: context, tenantId: session.tenant.id, userId: session.user.id, targetType: "property", targetId: property.id }),
     getObjectImportFeatureReadiness(),
   ]);
   let objectImportViews: Array<{ target: ObjectImportTargetRecord; fields: ObjectImportCandidateRecord[] }> = [];
@@ -315,6 +316,7 @@ export default async function EditPropertyPage({ params, searchParams }: EditPro
           roadRows: property.reviewState?.roadRows,
         }} />
       )}
+      <DisclosureControls locale={locale} files={attachments} />
       <ObjectAttachmentSection locale={locale} targetType="property" targetId={property.id} items={attachments} canWrite={canEdit} />
       </div></PropertyEditDesk>
     </FormDensityWorkspace>

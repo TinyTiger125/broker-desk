@@ -67,6 +67,8 @@ export async function linkImportJobAttachmentsToObject(input: {
 }
 
 export async function listLinkedObjectAttachments(input: {
+  userId: string;
+  requestContext?: import("@/lib/visibility-resolver").RequestContext;
   tenantId: string;
   targetType: ObjectAttachmentTargetType;
   targetId: string;
@@ -78,7 +80,9 @@ export async function listLinkedObjectAttachments(input: {
     limit: 100,
   });
   const attachments = await Promise.all(links.map((link) =>
-    getAttachmentByIdForTenant({ tenantId: input.tenantId, id: link.attachmentId }),
+    input.requestContext
+      ? import("@/lib/w93-access").then(({ getW93AttachmentForContext }) => getW93AttachmentForContext(input.requestContext!, link.attachmentId))
+      : getAttachmentByIdForTenant({ tenantId: input.tenantId, id: link.attachmentId }).then(a => a?.userId === input.userId ? a : null),
   ));
   return links.flatMap((link, index) => attachments[index] ? [{ link, attachment: attachments[index]! }] : []);
 }
@@ -89,6 +93,7 @@ export async function listLinkedObjectAttachments(input: {
  * their review was completed before source linking was added.
  */
 export async function listObjectArchiveAttachments(input: {
+  requestContext?: import("@/lib/visibility-resolver").RequestContext;
   tenantId: string;
   userId: string;
   targetType: "party" | "property";

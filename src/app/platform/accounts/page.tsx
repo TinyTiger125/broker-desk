@@ -5,11 +5,12 @@ import {
 } from "@/app/actions";
 import { AntFormSelect } from "@/components/native-form-select";
 import { EntryInput, SubmitControl } from "@/components/entry-controls";
-import { Alert, Button, Card, Tag } from "antd";
-import { InvitationSubmitButton } from "@/components/invitation-submit-button";
-import { listPlatformTenantAccounts, type TenantAccountSummary, type TenantInvitationStatus, type TenantStatus } from "@/lib/data";
+import { Alert, Card } from "antd";
+import { PlatformAccountManagement } from "@/components/platform-account-management";
+import { PlatformAccountNavigation } from "@/components/platform-account-navigation";
+import type { PlatformAccountRecord } from "@/components/platform-account-query";
+import { listPlatformTenantAccounts, type TenantStatus } from "@/lib/data";
 import { getLocale, type Locale } from "@/lib/locale";
-import { INVITATION_DELIVERY_STATE_LABELS } from "@/lib/member-management-copy";
 import { PlatformSessionError, requirePlatformOwnerSession } from "@/lib/platform-session";
 import { deriveTenantServiceState, getTenantServiceStatusLabel, type TenantServiceStatus } from "@/lib/tenant-service";
 
@@ -22,6 +23,7 @@ type PlatformAccountsPageProps = {
 };
 
 const tenantStatuses: TenantStatus[] = ["trial", "active", "pending_activation", "suspended", "cancelled"];
+const tenantServiceStatuses: TenantServiceStatus[] = ["pending", "active", "expiring", "expired", "suspended", "cancelled"];
 
 const statusLabels: Record<TenantStatus, Record<Locale, string>> = {
   trial: { ja: "試用中", zh: "试用", ko: "체험" },
@@ -29,15 +31,6 @@ const statusLabels: Record<TenantStatus, Record<Locale, string>> = {
   pending_activation: { ja: "利用開始待ち", zh: "待激活", ko: "활성화 대기" },
   suspended: { ja: "利用停止中", zh: "冻结", ko: "중지" },
   cancelled: { ja: "解約済み", zh: "取消", ko: "취소" },
-};
-
-const invitationLabels: Record<TenantInvitationStatus, Record<Locale, string>> = {
-  not_sent: { ja: "未送信", zh: "未发送", ko: "미발송" },
-  pending: { ja: "招待中", zh: "邀请中", ko: "초대 중" },
-  accepted: { ja: "ログイン済み", zh: "已登录", ko: "로그인 완료" },
-  revoked: { ja: "取消済み", zh: "已撤销", ko: "취소됨" },
-  expired: { ja: "期限切れ", zh: "已过期", ko: "만료됨" },
-  failed: { ja: "送信失敗", zh: "发送失败", ko: "전송 실패" },
 };
 
 const PLATFORM_ACCOUNT_FLASH_COPY = {
@@ -91,18 +84,6 @@ const PLATFORM_ACCOUNT_FLASH_TONE_CLASSES = {
   error: "border-rose-200 bg-rose-50 text-rose-900",
 } as const;
 
-const INVITATION_DELIVERY_RECOVERY_COPY = {
-  ja: "外部認証サービスの状態を確認し、必要なら外部認証サービスの招待を手動で取り消してからローカル記録を停止してください。",
-  zh: "请先核对远端身份服务；必要时手动撤销远端邀请，再停止本地记录。",
-  ko: "먼저 원격 인증 서비스 상태를 확인하고 필요하면 원격 초대를 수동 취소한 뒤 로컬 기록을 중지하세요.",
-} as const;
-
-const INVITATION_DELIVERY_IN_PROGRESS_COPY = {
-  ja: "完了を待ってください。長時間変わらない場合は外部認証サービスを確認し、ローカル記録を停止してください（外部認証サービスの招待は自動取消されません）。",
-  zh: "请先等待完成；若长时间不变，请核对远端身份服务后停止本地记录（不会自动撤销远端邀请）。",
-  ko: "완료될 때까지 기다리세요. 오래 변하지 않으면 원격 인증 서비스를 확인한 뒤 로컬 기록을 중지하세요(원격 초대는 자동 취소되지 않음).",
-} as const;
-
 type PlatformAccountFlashToken = keyof typeof PLATFORM_ACCOUNT_FLASH_COPY;
 
 function resolvePlatformAccountFlash(token: string | undefined, locale: Locale) {
@@ -119,7 +100,7 @@ function resolvePlatformAccountFlash(token: string | undefined, locale: Locale) 
 
 function copy(locale: Locale) {
   return {
-    title: locale === "zh" ? "平台账户生命周期" : locale === "ko" ? "플랫폼 계정 라이프사이클" : "プラットフォームアカウント管理",
+    title: locale === "zh" ? "机构与账号" : locale === "ko" ? "기관 및 계정" : "プラットフォームアカウント管理",
     closedBeta: locale === "zh" ? "公测账号" : locale === "ko" ? "클로즈드 베타 계정" : "クローズドベータアカウント",
     subtitle:
       locale === "zh"
@@ -130,7 +111,7 @@ function copy(locale: Locale) {
     forbidden: locale === "zh" ? "需要平台管理员权限。" : locale === "ko" ? "플랫폼 관리자 권한이 필요합니다." : "プラットフォーム管理者権限が必要です。",
     create: locale === "zh" ? "开通新账户" : locale === "ko" ? "새 계정 개설" : "アカウントの新規作成",
     tenantName: locale === "zh" ? "账户/组织名" : locale === "ko" ? "계정/조직명" : "アカウント/組織名",
-    slug: locale === "zh" ? "登录标识 slug，可空" : locale === "ko" ? "로그인 식별자 slug, 선택" : "識別 slug、任意",
+    slug: locale === "zh" ? "登录标识（选填）" : locale === "ko" ? "로그인 식별자 slug, 선택" : "識別 slug、任意",
     accountType: locale === "zh" ? "账户类型" : locale === "ko" ? "계정 유형" : "アカウント種別",
     individual: locale === "zh" ? "个人经纪人" : locale === "ko" ? "개인 중개인" : "個人仲介担当者",
     company: locale === "zh" ? "公司/组织" : locale === "ko" ? "회사/조직" : "会社/組織",
@@ -157,37 +138,15 @@ function copy(locale: Locale) {
   };
 }
 
-function statusTone(status: TenantServiceStatus) {
-  if (status === "active") return "green";
-  if (status === "expiring" || status === "pending" || status === "suspended") return "gold";
-  if (status === "expired" || status === "cancelled") return "red";
-  return "default";
-}
-
-function seatTone(account: TenantAccountSummary) {
-  if (account.availableSeatCount < 0) return "text-rose-700";
-  if (account.availableSeatCount === 0) return "text-amber-700";
-  return "text-emerald-700";
-}
-
-function invitationTone(status: TenantInvitationStatus) {
-  if (status === "accepted") return "green";
-  if (status === "pending") return "blue";
-  if (status === "failed" || status === "expired") return "red";
-  if (status === "revoked") return "default";
-  return "gold";
-}
-
 export default async function PlatformAccountsPage({ searchParams }: PlatformAccountsPageProps) {
   const locale = await getLocale();
   const params = searchParams ? await searchParams : undefined;
   const ui = copy(locale);
   const flashMessage = resolvePlatformAccountFlash(params?.flash, locale);
 
-  let platformUserName = "";
+
   try {
-    const session = await requirePlatformOwnerSession();
-    platformUserName = session.user.name;
+    await requirePlatformOwnerSession();
   } catch (error) {
     if (error instanceof PlatformSessionError) {
       return (
@@ -200,16 +159,47 @@ export default async function PlatformAccountsPage({ searchParams }: PlatformAcc
   }
 
   const accounts = await listPlatformTenantAccounts();
+  const serviceLabels = tenantServiceStatuses.reduce<Record<TenantServiceStatus, string>>((labels, status) => {
+    labels[status] = getTenantServiceStatusLabel(status, locale);
+    return labels;
+  }, {} as Record<TenantServiceStatus, string>);
+  const platformAccounts: PlatformAccountRecord[] = accounts.map((account) => {
+    const serviceState = deriveTenantServiceState(account);
+    return {
+      id: account.id,
+      name: account.name,
+      slug: account.slug,
+      accountType: account.accountType,
+      status: account.status,
+      purchasedSeatCount: account.purchasedSeatCount,
+      activeSeatCount: account.activeSeatCount,
+      invitedSeatCount: account.invitedSeatCount,
+      suspendedSeatCount: account.suspendedSeatCount,
+      usedSeatCount: account.usedSeatCount,
+      availableSeatCount: account.availableSeatCount,
+      serviceStartAt: account.serviceStartAt,
+      serviceEndAt: account.serviceEndAt,
+      updatedAt: account.updatedAt.toISOString(),
+      serviceStatus: serviceState.status,
+      serviceStatusLabel: getTenantServiceStatusLabel(serviceState.status, locale),
+      remainingDays: serviceState.remainingDays,
+      ownerMembers: account.ownerMembers.map((owner) => ({
+        id: owner.id,
+        name: owner.user.name,
+        email: owner.user.email,
+        status: owner.status,
+        invitationStatus: owner.invitationStatus,
+        invitationDeliveryState: owner.invitationDeliveryState ?? "ready",
+        isBoundToExternalAuth: owner.isBoundToExternalAuth,
+      })),
+    };
+  });
 
   return (
-    <div className="space-y-6">
-      <header className="flex flex-wrap items-end justify-between gap-3">
-        <div>
-          <p className="text-xs font-black uppercase tracking-[0.18em] text-slate-500">PlatformOwner / {platformUserName}</p>
-          <h1 className="mt-1 text-3xl font-bold tracking-tight text-slate-900">{ui.title}</h1>
-          <p className="mt-1 max-w-4xl text-sm text-slate-600">{ui.subtitle}</p>
-        </div>
-        <Button href="/platform/closed-beta">{ui.closedBeta}</Button>
+    <div className="space-y-3">
+      <header className="flex flex-wrap items-center justify-between gap-3">
+        <h1 className="text-2xl font-bold tracking-tight text-slate-950">{ui.title}</h1>
+        <PlatformAccountNavigation locale={locale} active="accounts" />
       </header>
 
       {flashMessage ? (
@@ -222,8 +212,10 @@ export default async function PlatformAccountsPage({ searchParams }: PlatformAcc
         />
       ) : null}
 
-      <Card title={ui.create}>
-        <form action={createTenantAccountAction} className="grid gap-3 lg:grid-cols-6">
+      <details className="group rounded-lg open:bg-white open:border open:border-slate-200">
+        <summary className="inline-flex w-fit cursor-pointer list-none items-center gap-2 rounded-md bg-blue-700 px-4 py-2 text-sm font-semibold text-white hover:bg-blue-800 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-[-2px] focus-visible:outline-[#0046ad]"><span aria-hidden="true" className="group-open:rotate-45">＋</span>{ui.create}</summary>
+        <div className="border-t border-slate-200 px-4 py-4">
+          <form action={createTenantAccountAction} className="grid gap-3 lg:grid-cols-6">
           <EntryInput name="name" required placeholder={ui.tenantName} aria-label={ui.tenantName} />
           <EntryInput name="slug" placeholder={ui.slug} aria-label={ui.slug} />
           <AntFormSelect name="accountType" defaultValue="company" aria-label={ui.accountType} options={[{ value: "individual", label: ui.individual }, { value: "company", label: ui.company }]} />
@@ -241,96 +233,17 @@ export default async function PlatformAccountsPage({ searchParams }: PlatformAcc
           <EntryInput name="ownerName" placeholder={ui.ownerName} aria-label={ui.ownerName} />
           <EntryInput name="ownerEmail" required type="email" placeholder={ui.ownerEmail} aria-label={ui.ownerEmail} />
           <SubmitControl type="submit" className="lg:col-span-2">{ui.submitCreate}</SubmitControl>
-        </form>
-      </Card>
+          </form>
+        </div>
+      </details>
 
-      <section className="rounded-lg border border-slate-200 bg-white">
-        <div className="hidden grid-cols-[1.5fr_0.8fr_1fr_1fr_1.5fr] gap-3 border-b border-slate-200 bg-slate-50 px-4 py-3 text-xs font-black uppercase tracking-wider text-slate-500 lg:grid">
-          <span>{ui.accounts}</span>
-          <span>{ui.accountType}</span>
-          <span>{ui.status}</span>
-          <span>{ui.seats}</span>
-          <span>{ui.update}</span>
-        </div>
-        <div className="divide-y divide-slate-100">
-          {accounts.map((account) => (
-            <div key={account.id} className="grid gap-3 px-4 py-4 lg:grid-cols-[1.5fr_0.8fr_1fr_1fr_1.5fr] lg:items-center">
-              <div className="min-w-0">
-                <p className="truncate text-sm font-bold text-slate-900">{account.name}</p>
-                <p className="truncate text-xs text-slate-500">{account.slug} / {account.id}</p>
-                <div className="mt-2 space-y-1">
-                  {account.ownerMembers.map((owner) => (
-                    <div key={owner.id} className="min-w-0 rounded-md bg-slate-50 px-2 py-1">
-                      <p className="truncate text-xs font-bold text-slate-700">{ui.owner}: {owner.user.email}</p>
-                      <div className="mt-1 flex flex-wrap items-center gap-1">
-                        <Tag color={invitationTone(owner.invitationStatus)}>
-                          {invitationLabels[owner.invitationStatus][locale]}
-                        </Tag>
-                        <Tag color={owner.isBoundToExternalAuth ? "green" : "default"}>
-                          {owner.isBoundToExternalAuth ? ui.bound : ui.unbound}
-                        </Tag>
-                      </div>
-                    </div>
-                  ))}
-                </div>
-              </div>
-              <div className="lg:hidden text-xs font-semibold text-slate-500">{ui.accountType}</div>
-              <span className="text-sm font-semibold text-slate-700">
-                {account.accountType === "company" ? ui.company : ui.individual}
-              </span>
-              <div className="lg:hidden text-xs font-semibold text-slate-500">{ui.status}</div>
-              <div className="space-y-2">
-                <Tag color={statusTone(deriveTenantServiceState(account).status)}>
-                  {getTenantServiceStatusLabel(deriveTenantServiceState(account).status, locale)}
-                </Tag>
-                <p className="text-xs leading-5 text-slate-500">{ui.serviceStart}: {account.serviceStartAt ?? "-"}<br />{ui.serviceEnd}: {account.serviceEndAt ?? "-"}<br />{ui.remaining}: {deriveTenantServiceState(account).remainingDays == null ? "-" : Math.max(0, deriveTenantServiceState(account).remainingDays!)}</p>
-              </div>
-              <div className="lg:hidden text-xs font-semibold text-slate-500">{ui.seats}</div>
-              <div className="text-xs font-semibold text-slate-600">
-                <p>{ui.used} {account.usedSeatCount} / {account.purchasedSeatCount}</p>
-                <p>{ui.invited} {account.invitedSeatCount}</p>
-                <p>{ui.suspendedSeats} {account.suspendedSeatCount}</p>
-                <p className={seatTone(account)}>{ui.available} {account.availableSeatCount}</p>
-              </div>
-              <div className="space-y-2">
-                <div className="lg:hidden text-xs font-semibold text-slate-500">{ui.update}</div>
-                <form action={updateTenantAccountLifecycleAction} className="grid gap-2 sm:grid-cols-2">
-                  <input type="hidden" name="tenantId" value={account.id} />
-                  <AntFormSelect name="status" defaultValue={account.status} aria-label={ui.status} options={tenantStatuses.map((status) => ({ value: status, label: statusLabels[status][locale] }))} />
-                  <EntryInput
-                    name="purchasedSeatCount"
-                    type="number"
-                    min={1}
-                    step={1}
-                    defaultValue={account.purchasedSeatCount}
-                    aria-label={ui.purchasedSeats}
-                  />
-                  <EntryInput name="serviceStartAt" type="date" defaultValue={account.serviceStartAt} aria-label={ui.serviceStart} />
-                  <EntryInput name="serviceEndAt" type="date" defaultValue={account.serviceEndAt} aria-label={ui.serviceEnd} />
-                  <SubmitControl type="submit">{ui.update}</SubmitControl>
-                </form>
-                {account.ownerMembers.map((owner) => (
-                  <div key={owner.id} className="flex flex-col items-end gap-1">
-                    <div className="flex items-center justify-end gap-2">
-                      <Tag color={owner.invitationDeliveryState === "unknown" ? "gold" : owner.invitationDeliveryState === "sending" ? "blue" : "default"}>
-                        {INVITATION_DELIVERY_STATE_LABELS[owner.invitationDeliveryState ?? "ready"][locale]}
-                      </Tag>
-                      {owner.invitationDeliveryState === "sending" || owner.invitationDeliveryState === "unknown" ? null : (
-                        <form action={sendPlatformTenantMemberInvitationAction}>
-                          <input type="hidden" name="tenantId" value={account.id} />
-                          <input type="hidden" name="membershipId" value={owner.id} />
-                          <InvitationSubmitButton label={ui.sendInvite} pendingLabel={ui.sendingInvite} className="rounded-lg px-3 py-2 text-xs font-bold disabled:cursor-wait disabled:opacity-60" />
-                        </form>
-                      )}
-                    </div>
-                    {owner.invitationDeliveryState === "unknown" ? <span className="max-w-xs text-right text-[11px] font-semibold text-amber-800">{INVITATION_DELIVERY_RECOVERY_COPY[locale]}</span> : owner.invitationDeliveryState === "sending" ? <span className="max-w-xs text-right text-[11px] font-semibold text-blue-800">{INVITATION_DELIVERY_IN_PROGRESS_COPY[locale]}</span> : null}
-                  </div>
-                ))}
-              </div>
-            </div>
-          ))}
-        </div>
-      </section>
+      <PlatformAccountManagement
+        accounts={platformAccounts}
+        locale={locale}
+        serviceStatusLabels={serviceLabels}
+        updateAction={updateTenantAccountLifecycleAction}
+        sendInvitationAction={sendPlatformTenantMemberInvitationAction}
+      />
     </div>
   );
 }

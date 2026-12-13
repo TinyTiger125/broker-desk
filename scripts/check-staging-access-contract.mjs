@@ -8,9 +8,9 @@ const policySource = fs.readFileSync(path.resolve(root, "src/lib/staging-access-
 const sessionLookupStart = dataSource.indexOf("const resolveTenantSessionLookupsByExternalAuthSubject = cache");
 const sessionLookupEnd = dataSource.indexOf("\n\nconst resolveDefaultUser", sessionLookupStart);
 const resolveStart = dataSource.indexOf("const resolveDefaultUser = cache");
-const clerkStart = dataSource.indexOf('if (isClerkAuthEnabled()) {', resolveStart);
-const resolveEnd = dataSource.indexOf("\n  if (isTrustedHeaderAuthEnabled())", clerkStart);
-const clerkBranch = dataSource.slice(clerkStart, resolveEnd);
+const externalStart = dataSource.indexOf('if (isExternalAuthEnabled()) {', resolveStart);
+const resolveEnd = dataSource.indexOf("\n  if (isTrustedHeaderAuthEnabled())", externalStart);
+const externalBranch = dataSource.slice(externalStart, resolveEnd);
 
 function assert(condition, message) {
   if (!condition) throw new Error(message);
@@ -18,8 +18,11 @@ function assert(condition, message) {
 
 assert(sessionLookupStart >= 0 && sessionLookupEnd > sessionLookupStart, "tenant session lookup boundary is missing");
 const sessionLookup = dataSource.slice(sessionLookupStart, sessionLookupEnd);
-assert(sessionLookup.includes("getClerkAuthIdentity()"), "tenant session lookup must verify the current Clerk identity");
+assert(sessionLookup.includes("getAuthIdentity()"), "tenant session lookup must verify the current external identity");
 const sessionAllowlistPosition = sessionLookup.indexOf("isStagingAllowlistEnforced()");
+assert(sessionLookup.includes("identity.subject !== normalized") &&
+  sessionLookup.includes("!isEmailOnStagingAllowlist(identity.email)") &&
+  sessionAllowlistPosition > sessionLookup.indexOf("getAuthIdentity()"), "session identity and allowlist must be bound before repository reads");
 for (const laterRead of [
   "repo.listTenantSessionLookupsByExternalAuthSubject(normalized)",
   "repo.getUserByExternalAuthSubject(normalized)",
@@ -27,17 +30,19 @@ for (const laterRead of [
   assert(sessionLookup.indexOf(laterRead) > sessionAllowlistPosition, `allowlist guard must precede ${laterRead}`);
 }
 
-assert(resolveStart >= 0 && clerkStart > resolveStart && resolveEnd > clerkStart, "Clerk resolver boundary is missing");
-assert(clerkBranch.includes("getClerkAuthIdentity()"), "Clerk resolver must obtain the current identity before local access");
-assert(clerkBranch.includes("isStagingAllowlistEnforced()"), "Clerk resolver must enforce the staging allowlist");
-assert(clerkBranch.includes("isEmailOnStagingAllowlist(identity.email)"), "allowlist must use the authenticated identity email");
-const guardPosition = clerkBranch.indexOf("isStagingAllowlistEnforced()");
+assert(resolveStart >= 0 && externalStart > resolveStart && resolveEnd > externalStart, "External identity resolver boundary is missing");
+assert(externalBranch.includes("getAuthIdentity()"), "External identity resolver must obtain the current identity before local access");
+assert(externalBranch.includes("isStagingAllowlistEnforced()"), "External identity resolver must enforce the staging allowlist");
+assert(externalBranch.includes("isEmailOnStagingAllowlist(identity.email)"), "allowlist must use the authenticated identity email");
+const guardPosition = externalBranch.indexOf("isStagingAllowlistEnforced()");
+assert(guardPosition > externalBranch.indexOf("getAuthIdentity()"), "allowlist must inspect a resolved identity");
 for (const laterCall of [
   "repo.getUserByExternalAuthSubject(subject)",
   "bindCurrentClerkIdentityToPendingInvitation",
+  "bindCurrentSupabaseIdentityToPendingInvitation",
   "repo.ensureUserForExternalAuth(identity)",
 ]) {
-  assert(clerkBranch.indexOf(laterCall) > guardPosition, `allowlist guard must precede ${laterCall}`);
+  assert(externalBranch.indexOf(laterCall) > guardPosition, `allowlist guard must precede ${laterCall}`);
 }
 assert(policySource.includes('new Set(["preview", "staging"])'), "only preview/staging deployments may enforce the gate");
 assert(policySource.includes("entries.length === 0"), "missing allowlist must fail closed");

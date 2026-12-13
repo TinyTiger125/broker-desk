@@ -141,7 +141,8 @@ import { assertNoForbiddenRecordInput } from "@/lib/record-input-guard";
 import { parsePropertyReviewState, type PropertyReviewState } from "@/lib/property-review-state";
 import { normalizePropertyBusinessFields } from "@/lib/property-business-field-catalog";
 import {
-  resolveRecordVisibility,
+  resolveRecordVisibility, clientSummary, sharedCaseSummary, validGrantChange, isRequestContext,
+  type DisclosureGrant, type DisclosureTarget, type GrantChange,
   type RequestContext,
   type VisibilityRecord,
   type VisibilityRecordResult,
@@ -4291,7 +4292,7 @@ export async function listBrokerageCasesForContext(input: {
         visibilityScope: row.visibility_scope,
         ownerResolutionStatus: row.owner_resolution_status,
       });
-      return resolution.canRead ? [{ brokerageCase, resolution }] : [];
+      return resolution.canRead ? [{ brokerageCase: resolution.canWrite ? brokerageCase : sharedCaseSummary(brokerageCase), resolution }] : [];
     });
   });
 }
@@ -4395,7 +4396,7 @@ export async function searchVisibleRecordsForContext(input: {
          LIMIT $4
        ), party_hits AS (
          SELECT 3 AS entity_order, 'party'::text AS entity, id,
-                name AS title, phone AS subtitle, tenant_id,
+                name AS title, CASE WHEN current_owner_user_id = $2 THEN phone ELSE '' END AS subtitle, tenant_id,
                 current_owner_user_id, visibility_scope, owner_resolution_status,
                 COALESCE(last_contacted_at, created_at) AS sort_at
          FROM clients
@@ -4409,8 +4410,7 @@ export async function searchVisibleRecordsForContext(input: {
              OR COALESCE(name_latin, '') ILIKE $5 ESCAPE '!'
              OR COALESCE(name_kanji, '') ILIKE $5 ESCAPE '!'
              OR COALESCE(name_katakana, '') ILIKE $5 ESCAPE '!'
-             OR phone ILIKE $5 ESCAPE '!'
-             OR COALESCE(email, '') ILIKE $5 ESCAPE '!'
+             OR (current_owner_user_id = $2 AND (phone ILIKE $5 ESCAPE '!' OR COALESCE(email, '') ILIKE $5 ESCAPE '!'))
              OR COALESCE(preferred_area, '') ILIKE $5 ESCAPE '!'
            )
          ORDER BY COALESCE(last_contacted_at, created_at) DESC
@@ -4477,7 +4477,7 @@ export async function getBrokerageCaseByIdForContext(input: {
     } : null);
     return {
       resolution,
-      brokerageCase: resolution.canRead ? brokerageCase : null,
+      brokerageCase: resolution.canRead && brokerageCase ? (resolution.canWrite ? brokerageCase : sharedCaseSummary(brokerageCase)) : null,
     };
   });
 }
@@ -6288,7 +6288,7 @@ export async function listClientsForContext(input: {
         visibilityScope: row.visibility_scope,
         ownerResolutionStatus: row.owner_resolution_status,
       });
-      return resolution.canRead ? [item] : [];
+      return resolution.canRead ? [resolution.canWrite ? item : clientSummary(item)] : [];
     });
     if (filter.stage && filter.stage !== "all") clients = clients.filter((item) => item.stage === filter.stage);
     if (filter.purpose && filter.purpose !== "all") clients = clients.filter((item) => item.purpose === filter.purpose);
@@ -6610,6 +6610,17 @@ export async function getClientDetailForContext(input: {
   if (!resolved.record || !resolved.resolution.canRead) return { detail: null, resolution: resolved.resolution };
   const detail = await getClientDetail(input.clientId, input.context.tenantId);
   if (!detail) return { detail: null, resolution: resolved.resolution };
+  const current = resolveRecordVisibility(input.context, detail);
+  if (!current.canRead) return { detail: null, resolution: current };
+  if (!current.canWrite) {
+    const grant = (await listDisclosureGrants(input.context, { kind: "client", id: detail.id }))
+      .find(g => g.membershipId === input.context.membershipId && g.ownerId === detail.currentOwnerUserId);
+    const projected = clientSummary(detail, grant?.level);
+    return { resolution: current, detail: {
+      ...projected, quotations: [], tasks: [], followUps: [],
+      ownerUser: { id: detail.ownerUser.id, name: detail.ownerUser.name, email: "", passwordHash: "", createdAt: detail.ownerUser.createdAt },
+    } };
+  }
   const quotationResults = await Promise.all(detail.quotations.map(async (quote) => {
     if (!quote.propertyId) return quote;
     const property = await resolvePropertyVisibilityForContext({ context: input.context, propertyId: quote.propertyId });
@@ -7048,13 +7059,12 @@ export async function listQuotationsForContext(input: { context: RequestContext;
   );
   const quotes = quoteRes.rows.map(mapQuotation);
   if (quotes.length === 0) return [];
-  const [clientRes, propertyRes] = await Promise.all([
-    getPool().query("SELECT * FROM clients WHERE id = ANY($1) AND tenant_id = $2", [visibleClientIds, input.context.tenantId]),
+  const [propertyRes] = await Promise.all([
     visiblePropertyIds.length > 0
       ? getPool().query("SELECT * FROM properties WHERE id = ANY($1) AND tenant_id = $2", [visiblePropertyIds, input.context.tenantId])
       : Promise.resolve({ rows: [] as Array<Record<string, unknown>> }),
   ]);
-  const clients = new Map(clientRes.rows.map((row) => [String(row.id), mapClient(row)] as const));
+  const clients = new Map(visibleClients.map(({ client }) => [client.id, client] as const));
   const properties = new Map(propertyRes.rows.map((row) => [String(row.id), mapProperty(row)] as const));
   return quotes.flatMap((quote) => {
     const client = clients.get(quote.clientId);
@@ -8212,12 +8222,13 @@ export async function resolveClientVisibilityForContext(input: {
   context: RequestContext;
   clientId: string;
 }): Promise<VisibilityRecordResult<Client>> {
-  return resolvePostgresVisibilityForContext({
+  const found = await resolvePostgresVisibilityForContext({
     context: input.context,
     sql: "SELECT * FROM clients WHERE id = $1 AND tenant_id = $2 LIMIT 1",
     values: [input.clientId, input.context.tenantId],
     map: mapClient,
   });
+  return found.record && !found.resolution.canWrite ? { ...found, record: clientSummary(found.record) } : found;
 }
 
 export async function resolvePropertyVisibilityForContext(input: {
@@ -8766,5 +8777,52 @@ export async function autoSaveObjectImportCandidates(input: { tenantId: string; 
       await client.query("INSERT INTO audit_logs (id,tenant_id,user_id,actor_id,action,target_type,target_id,message,context_json,created_at) VALUES ($1,$2,$3,$3,'object_import_auto_save_recovered',$4,$5,$6,$7::jsonb,NOW())", [genId("audit"), input.tenantId, input.userId, target.caseId ? "case" : target.targetType === "party" ? "client" : "property", target.caseId ?? target.targetId, "Object import autosave recovered a prior save-status error", JSON.stringify({ importTargetId: target.id, previousErrorCode: previousErrorCode ?? null, previousErrorSummary: previousErrorSummary ?? null, savedFields: saved, reconciledFields: reconciled })]);
     }
     return saved;
+  });
+}
+
+export async function listDisclosureGrants(context: RequestContext, target: DisclosureTarget): Promise<DisclosureGrant[]> {
+  if (!isRequestContext(context)) return [];
+  return withPostgresAuthContext(context.externalAuthSubject, async () => {
+    const result = await getPool().query(
+      `SELECT tenant_id AS "tenantId", owner_id AS "ownerId", membership_id AS "membershipId", kind, target_id AS id, level
+         FROM disclosure_grants
+        WHERE tenant_id=$1 AND kind=$2 AND target_id=$3
+          AND (owner_id=$4 OR membership_id=$5)`,
+      [context.tenantId, target.kind, target.id, context.userId, context.membershipId]);
+    return result.rows;
+  });
+}
+
+export async function changeDisclosureGrant(change: GrantChange): Promise<boolean> {
+  if (!validGrantChange(change)) return false;
+  const { context, kind, id, membershipId, level } = change;
+  const { tenantId, userId } = context;
+  if (membershipId === context.membershipId) return false;
+  return withPostgresAuthContext(context.externalAuthSubject, () => withTransaction(async (client) => {
+    const params = [tenantId, kind, id, membershipId, userId];
+    const changed = level === "revoke"
+      ? await client.query("DELETE FROM disclosure_grants WHERE tenant_id=$1 AND kind=$2 AND target_id=$3 AND membership_id=$4 AND owner_id=$5", params)
+      : await client.query(
+        `INSERT INTO disclosure_grants(tenant_id,kind,target_id,membership_id,owner_id,level)
+         VALUES ($1,$2,$3,$4,$5,$6)
+         ON CONFLICT (tenant_id,kind,target_id,membership_id) DO UPDATE SET level=EXCLUDED.level`, [...params,level]);
+    if (!changed.rowCount) return false;
+    await client.query(
+      `INSERT INTO audit_logs(id,tenant_id,user_id,actor_id,action,target_type,target_id,message,context_json)
+       VALUES ($1,$2,$3,$3,$4,$5,$6,'disclosure_changed',$7::jsonb)`,
+      [genId("audit"),tenantId,userId,"disclosure_"+level,kind === "client" ? "client" : "source_file",id,JSON.stringify({ membershipId, level })]);
+    return true;
+  }));
+}
+
+export async function listDisclosureRecipients(context: RequestContext): Promise<{id:string; name:string}[]> {
+  if (!isRequestContext(context)) return [];
+  return withPostgresAuthContext(context.externalAuthSubject, async () => {
+    const result=await getPool().query(
+      `SELECT m.id, u.name FROM tenant_memberships m JOIN users u ON u.id=m.user_id
+        WHERE m.tenant_id=$1 AND m.user_id<>$2 AND m.status='active'
+        AND brokerdesk_private.current_user_id()=$2 ORDER BY u.name,m.id`,
+      [context.tenantId,context.userId]);
+    return result.rows;
   });
 }

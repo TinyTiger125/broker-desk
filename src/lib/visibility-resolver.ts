@@ -135,3 +135,47 @@ export function isReadable(decision: VisibilityResolution | VisibilityDecision):
 export function isWritable(decision: VisibilityResolution | VisibilityDecision): boolean {
   return typeof decision === "string" ? decision === "owner_write" : decision.canWrite;
 }
+
+
+export type DisclosureLevel = "contact" | "sensitive" | "original";
+export type DisclosureTarget = { kind: "client" | "attachment"; id: string };
+export type DisclosureGrant = DisclosureTarget & {
+  tenantId: string; ownerId: string; membershipId: string; level: DisclosureLevel;
+};
+export type GrantChange = DisclosureTarget & {
+  context: RequestContext; membershipId: string; level: DisclosureLevel | "revoke";
+};
+export function validGrantChange(change: GrantChange) {
+  return isRequestContext(change.context) && Boolean(change.membershipId && change.id)
+    && (change.kind === "client" ? ["contact","sensitive","revoke"].includes(change.level)
+      : change.kind === "attachment" && ["original","revoke"].includes(change.level));
+}
+
+// Positive projection. Never spread a full row, notes or nested histories into shared results.
+type Customer = import("@/lib/data.memory").Client;
+export function clientSummary(c: Customer, level?: DisclosureLevel): Customer {
+  const contact = level === "contact" || level === "sensitive";
+  return {
+    id: c.id, tenantId: c.tenantId, name: c.name, nameLatin: c.nameLatin, nameKanji: c.nameKanji,
+    nameKatakana: c.nameKatakana, furigana: c.furigana, ownerUserId: c.ownerUserId,
+    currentOwnerUserId: c.currentOwnerUserId, visibilityScope: c.visibilityScope,
+    ownerResolutionStatus: c.ownerResolutionStatus, createdAt: c.createdAt, updatedAt: c.updatedAt,
+    lifecycleStatus: c.lifecycleStatus, stage: c.stage, purpose: c.purpose, temperature: c.temperature,
+    preferredArea: c.preferredArea, firstChoiceArea: c.firstChoiceArea, secondChoiceArea: c.secondChoiceArea,
+    budgetType: c.budgetType, loanPreApprovalStatus: "not_applied", brokerageContractType: "none",
+    amlCheckStatus: "pending", phone: contact ? c.phone : "",
+    ...(contact ? { lineId: c.lineId, email: c.email } : {}),
+    ...(level === "sensitive" ? {
+      birthDate: c.birthDate, gender: c.gender, currentPostalCode: c.currentPostalCode,
+      currentAddress: c.currentAddress, employerName: c.employerName, employerAddress: c.employerAddress,
+      employerPhone: c.employerPhone, employerFax: c.employerFax, annualIncome: c.annualIncome,
+      annualIncomeAsOf: c.annualIncomeAsOf, annualIncomeSource: c.annualIncomeSource,
+      budgetMin: c.budgetMin, budgetMax: c.budgetMax, loanPreApprovalStatus: c.loanPreApprovalStatus,
+    } : {}),
+  };
+}
+
+/** Shared cases carry no snapshots of contacts or source documents. */
+export function sharedCaseSummary(record: import("@/lib/data.memory").BrokerageCase) {
+  return { ...record, caseTitle: "", confirmedDataJson: {}, sourceImportJobIds: [] };
+}

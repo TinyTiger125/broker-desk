@@ -1,5 +1,5 @@
 import {
-  getAttachmentByIdForTenant,
+  getAttachmentByIdForTenant, listDisclosureGrants,
   getBrokerageCaseByImportJobId,
   getBrokerageCaseByIdForContext,
   getObjectImportCaseIdByJob,
@@ -81,7 +81,11 @@ async function resolveImportJobAttachmentCase(context: RequestContext, importJob
 /** Resolves the unique parent before exposing any attachment metadata or bytes. */
 export async function getW93AttachmentForContext(context: RequestContext, attachmentId: string): Promise<Attachment | null> {
   const attachment = await getAttachmentByIdForTenant({ tenantId: context.tenantId, id: attachmentId });
-  if (!attachment) return null;
+  if (!attachment || attachment.tenantId !== context.tenantId) return null;
+  if (attachment.userId !== context.userId) {
+    const grants = await listDisclosureGrants(context, { kind: "attachment", id: attachment.id });
+    if (!grants.some(g => g.level === "original" && g.membershipId === context.membershipId && g.ownerId === attachment.userId)) return null;
+  }
   const parentType = attachmentParentType(attachment.targetType);
   if (parentType) {
     const parentResolution = await resolveW93Parent(context, parentType, attachment.targetId);
@@ -130,7 +134,7 @@ export async function listW93GeneratedOutputsForContext(context: RequestContext)
 }
 
 export async function areGeneratedOutputSourcesReadable(context: RequestContext, output: GeneratedOutput): Promise<boolean> {
-  if (!output.caseId) return false;
+  if (!output.caseId || output.userId !== context.userId || output.tenantId !== context.tenantId) return false;
   const resolvedCase = await getBrokerageCaseByIdForContext({ context, caseId: output.caseId });
   const brokerageCase = resolvedCase.brokerageCase;
   if (!brokerageCase || !resolvedCase.resolution.canRead) return false;

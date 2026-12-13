@@ -1,3 +1,6 @@
+import { SharedCustomer } from "@/components/shared-customer";
+import { auditDisclosure } from "@/lib/disclosure-audit";
+import { DisclosureControls } from "@/components/disclosure-controls";
 import { FormDensityWorkspace, FormDensitySwitch } from "@/components/case-density";
 import densityStyles from "@/components/object-edit-density.module.css";
 import { SubjectEditTitle } from "@/components/subject-native-controls";
@@ -77,6 +80,7 @@ export default async function EditClientPage({ params, searchParams }: EditClien
   const text = copy[locale];
   const { id } = await params;
   const visible = await getClientDetailForContext({ context: createRequestContext(session), clientId: id });
+  await auditDisclosure(createRequestContext(session), "client", id, "read", Boolean(visible.detail && visible.resolution.canRead));
   if (!visible.detail || !visible.resolution.canRead) notFound();
   const client = visible.detail;
   const profileVersionRecord = await resolveClientVisibilityForContext({ context: createRequestContext(session), clientId: client.id });
@@ -110,7 +114,28 @@ export default async function EditClientPage({ params, searchParams }: EditClien
     && capabilityHasTenantPermission(getTenantCapability(session.membership), "record.update");
   const canEdit = visible.resolution.canWrite && capabilityCanWrite;
   const profile = extractPartyProfileFromNotes(client.notes);
-  const attachments = await listObjectArchiveAttachments({ tenantId: session.tenant.id, userId: session.user.id, targetType: "party", targetId: client.id });
+  const attachments = await listObjectArchiveAttachments({ requestContext: createRequestContext(session), tenantId: session.tenant.id, userId: session.user.id, targetType: "party", targetId: client.id });
+  const routeRecordMarker = (
+    <span
+      aria-hidden="true"
+      className="sr-only"
+      data-route-record-name={client.name}
+      data-route-record-type="party"
+      data-route-record-id={client.id}
+      data-route-record-path={`/clients/${encodeURIComponent(client.id)}/edit`}
+    />
+  );
+  if (!canEdit) {
+    const readOnlyReason = visible.resolution.outcome === "company_read" ? "company_read" : "owner_read_only";
+    return (
+      <FormDensityWorkspace className={`${densityStyles.editor} space-y-4 pb-12`}>
+        {routeRecordMarker}
+        <SubjectEditTitle densityControl={<FormDensitySwitch locale={locale} />} name={client.name} title={readOnlyReason === "company_read" ? locale === "zh" ? "公司成员可见／只读" : locale === "ko" ? "회사 구성원 공개 / 읽기 전용" : "会社メンバーに公開／読み取り専用" : locale === "zh" ? "当前账号仅可查看。" : locale === "ko" ? "현재 계정은 보기 전용입니다." : "現在のアカウントは閲覧のみです。"} relation={`/relationship-tree?type=client&id=${encodeURIComponent(client.id)}`} relationLabel={text.relationTree} back={returnTo} backLabel={text.back} />
+        <SharedCustomer locale={locale} customer={client} />
+        <ObjectAttachmentSection nativeSubject locale={locale as Locale} targetType="party" targetId={client.id} items={attachments} canWrite={false} />
+      </FormDensityWorkspace>
+    );
+  }
   const identityTargets = (await listObjectImportTargets({ tenantId: session.tenant.id, userId: session.user.id, targetType: "party", targetId: client.id }))
     .filter((target) => !target.caseId);
   const identityViews = await Promise.all(identityTargets.map(async (target) => ({ target, fields: await listObjectImportCandidates({ tenantId: session.tenant.id, userId: session.user.id, targetId: target.id }) })));
@@ -162,28 +187,6 @@ export default async function EditClientPage({ params, searchParams }: EditClien
     nextFollowUpAt: client.nextFollowUpAt,
     notes: extractFreeformPartyNote(client.notes),
   };
-  const routeRecordMarker = (
-    <span
-      aria-hidden="true"
-      className="sr-only"
-      data-route-record-name={client.name}
-      data-route-record-type="party"
-      data-route-record-id={client.id}
-      data-route-record-path={`/clients/${encodeURIComponent(client.id)}/edit`}
-    />
-  );
-  if (!canEdit) {
-    const readOnlyReason = visible.resolution.outcome === "company_read" ? "company_read" : "owner_read_only";
-    return (
-      <FormDensityWorkspace className={`${densityStyles.editor} space-y-4 pb-12`}>
-        {routeRecordMarker}
-        <SubjectEditTitle densityControl={<FormDensitySwitch locale={locale} />} name={client.name} title={readOnlyReason === "company_read" ? locale === "zh" ? "公司成员可见／只读" : locale === "ko" ? "회사 구성원 공개 / 읽기 전용" : "会社メンバーに公開／読み取り専用" : locale === "zh" ? "当前账号仅可查看。" : locale === "ko" ? "현재 계정은 보기 전용입니다." : "現在のアカウントは閲覧のみです。"} relation={`/relationship-tree?type=client&id=${encodeURIComponent(client.id)}`} relationLabel={text.relationTree} back={returnTo} backLabel={text.back} />
-        {profile.type === "corporate" ? <p className="rounded-xl border border-amber-200 bg-amber-50 p-4 text-xs font-semibold leading-5 text-amber-900">{locale === "zh" ? "法人客户不支持个人身份证件读取。请通过公司资料流程维护公司信息。" : locale === "ko" ? "법인 고객에는 개인 신분증 읽기를 사용할 수 없습니다. 회사 자료 절차를 사용하세요." : "法人顧客には個人本人確認資料の読み取りを使用できません。会社資料の手順を利用してください。"}</p> : <ClientIdentityImportSection locale={locale} clientId={client.id} views={identityViews} objectPage returnTo={`/clients/${encodeURIComponent(client.id)}/edit`} />}
-        <ClientForm action={updateClientProfileAction} mode="edit" defaults={defaults} locale={locale} returnTo={returnTo} partyMeta={{ type: profile.type }} readOnly hideActions formId={`client-edit-form-${client.id}`} />
-        <ObjectAttachmentSection nativeSubject locale={locale as Locale} targetType="party" targetId={client.id} items={attachments} canWrite={false} />
-      </FormDensityWorkspace>
-    );
-  }
   return (
     <FormDensityWorkspace className={`${densityStyles.editor} space-y-4 pb-12`}>
       {routeRecordMarker}
@@ -193,6 +196,7 @@ export default async function EditClientPage({ params, searchParams }: EditClien
         {profile.type === "corporate" ? <p className="rounded-xl border border-amber-200 bg-amber-50 p-4 text-xs font-semibold leading-5 text-amber-900">{locale === "zh" ? "法人客户不支持个人身份证件读取。请通过公司资料流程维护公司信息。" : locale === "ko" ? "법인 고객에는 개인 신분증 읽기를 사용할 수 없습니다. 회사 자료 절차를 이용하세요." : "法人顧客には個人本人確認資料の読み取りを使用できません。会社資料の手順を利用してください。"}</p> : <ClientIdentityImportSection locale={locale} clientId={client.id} views={identityViews} relatedRecords={relatedNameRecords} objectPage uploadAction={canEdit ? uploadObjectImportAction : undefined} reviewAction={canEdit ? reviewObjectImportAction : undefined} retryAction={canEdit ? retryObjectImportAction : undefined} refreshAction={canEdit ? refreshObjectImportReviewAction : undefined} observedVersion={clientProfileVersion} returnTo={`/clients/${encodeURIComponent(client.id)}/edit`} />}
       {profile.type !== "corporate" && canEdit && identityDraftSuggestions.length > 0 ? <ClientIdentityDraftApplyButton locale={locale} formId={`client-edit-form-${client.id}`} suggestions={identityDraftSuggestions} /> : null}
       <ClientForm action={updateClientProfileAction} mode="edit" defaults={defaults} locale={locale} returnTo={returnTo} partyMeta={{ type: profile.type }} entryDraftKey={entryDraftKey} entryAppliedFields={entryAppliedFields} formId={`client-edit-form-${client.id}`} />
+      {canEdit && <DisclosureControls locale={locale} files={attachments} customer={{ id: client.id, shared: client.visibilityScope === "company_read" }} />}
       <ObjectAttachmentSection nativeSubject locale={locale as Locale} targetType="party" targetId={client.id} items={attachments} canWrite={canEdit} />
     </FormDensityWorkspace>
   );

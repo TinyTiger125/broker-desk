@@ -1219,9 +1219,9 @@ export default async function ImportCenterPage({ searchParams }: ImportCenterPag
     ? targetProperties.find(({ property }) => property.id === selectedTargetId)
     : undefined;
   const selectedObjectAttachments = selectedClient
-    ? await listObjectArchiveAttachments({ tenantId, userId: user.id, targetType: "party", targetId: selectedClient.client.id })
+    ? await listObjectArchiveAttachments({ requestContext: hubContext.requestContext, tenantId, userId: user.id, targetType: "party", targetId: selectedClient.client.id })
     : selectedProperty
-      ? await listObjectArchiveAttachments({ tenantId, userId: user.id, targetType: "property", targetId: selectedProperty.property.id })
+      ? await listObjectArchiveAttachments({ requestContext: hubContext.requestContext, tenantId, userId: user.id, targetType: "property", targetId: selectedProperty.property.id })
       : undefined;
   const objectImportReadiness = (selectedClient || selectedProperty) ? await getObjectImportFeatureReadiness() : { ready: false, reason: "target_not_selected" };
   const canWriteObjectImport = session.membership.status === "active" && capabilityHasTenantPermission(getTenantCapability(session.membership), "record.update");

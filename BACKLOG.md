@@ -50,6 +50,7 @@
 | TASK-048 | P0 | 反馈修复与完整回归 | Done | TASK-047、统一资料入口与既有 migration | [TASK-048](docs/tasks/TASK-048.md) | Release gate passed；生产 001–006 postflight、readiness、ACL/RLS 与原件/识别状态边界已核对 |
 | TASK-049 | P0 | 桌面窄窗口响应式与录入/整理导航反馈修复 | Done | TASK-048 | [TASK-049](docs/tasks/TASK-049.md) | `main=104f00a`、CI `43130265960`、staging/Tokyo commit statuses success，staging READY；正式域名只读 smoke 与生产合成案件真实 UI 归档→跨标签刷新→恢复→新标签/详情回归通过。目标 `closed_beta_demo_case_cf01bc0bb8a9f96f_complete` 与误操作的 `ABCDマンション` 均恢复到原状态；Tokyo API 详情 404、无直接 DB/audit readback、无全角色生产矩阵，均保留为不外推风险 |
 | TASK-050 | — | report1119 客户资料和录入流程 | In Review | 勤務先 FAX 字段迁移 | [TASK-050](docs/tasks/TASK-050.md) | 2026-11-20 本地验收通过，实施提交 `2779976`，后续正式读写凭据待核对。 |
+| TASK-051 | — | 租户资料分级保护与平台账户管理 | In Review | 本地隔离验证 | [TASK-051](docs/tasks/TASK-051.md) | BD-1213-SECURE |
 | TASK-003 | P0 | Close the input-material merge completion loop | Proposed | TASK-002 | [TASK-003](docs/tasks/TASK-003.md) | Selection, confirmation, result, failure, and refresh evidence |
 | TASK-004 | P0 | Consolidate template-library and official-template boundaries | Proposed | TASK-002 | [TASK-004](docs/tasks/TASK-004.md) | Role-aware entry, visibility, and installation evidence |
 | TASK-005 | P0 | Separate official template draft and publish states | Proposed | TASK-004 | [TASK-005](docs/tasks/TASK-005.md) | Independent draft save, publish, immutable version, and failure evidence |

@@ -1,13 +1,14 @@
 import type { Metadata } from "next";
-import { Alert, Button, Card, Tag } from "antd";
+import { Alert, Card } from "antd";
 import { getLocale, type Locale } from "@/lib/locale";
-import { getTokyoCalendarDate, deriveTenantServiceState, getTenantServiceStatusLabel } from "@/lib/tenant-service";
+import { getTokyoCalendarDate, deriveTenantServiceState, getTenantServiceStatusLabel, type TenantServiceStatus } from "@/lib/tenant-service";
 import { listClosedBetaAccessSummary } from "@/lib/closed-beta-access";
 import { PlatformSessionError, requirePlatformOwnerSession } from "@/lib/platform-session";
 import { updateClosedBetaAccessAction } from "@/app/platform/closed-beta/actions";
 import { ClosedBetaTesterForm } from "@/components/closed-beta-tester-form";
-import { ClosedBetaRecoveryForm } from "@/components/closed-beta-recovery-form";
-import { EntryInput, SubmitControl } from "@/components/entry-controls";
+import { ClosedBetaAccessManagement, type ClosedBetaAccessRecord } from "@/components/closed-beta-access-management";
+import { PlatformAccountNavigation } from "@/components/platform-account-navigation";
+import type { PlatformAccountRecord } from "@/components/platform-account-query";
 import { isDemoAuthEnabled } from "@/lib/auth-mode";
 
 export const dynamic = "force-dynamic";
@@ -79,20 +80,6 @@ const copy: Record<Locale, {
   },
 };
 
-function statusTone(status: string) {
-  if (status === "active" || status === "expiring") return "green";
-  if (status === "pending" || status === "suspended") return "gold";
-  return "red";
-}
-
-function dateLabel(value: string | undefined, locale: Locale) {
-  if (!value) return "-";
-  return new Date(value).toLocaleString(locale === "ja" ? "ja-JP" : locale === "ko" ? "ko-KR" : "zh-CN", {
-    timeZone: "Asia/Tokyo",
-    dateStyle: "medium",
-  });
-}
-
 export default async function ClosedBetaAccessPage() {
   const locale = await getLocale();
   const text = copy[locale];
@@ -112,91 +99,65 @@ export default async function ClosedBetaAccessPage() {
 
   const summaries = await listClosedBetaAccessSummary(session.user.id);
   const today = getTokyoCalendarDate();
+  const tenantServiceStatuses: TenantServiceStatus[] = ["pending", "active", "expiring", "expired", "suspended", "cancelled"];
+  const serviceLabels = tenantServiceStatuses.reduce<Record<TenantServiceStatus, string>>((labels, status) => {
+    labels[status] = getTenantServiceStatusLabel(status, locale);
+    return labels;
+  }, {} as Record<TenantServiceStatus, string>);
+  const summaryRecords: ClosedBetaAccessRecord[] = summaries.map(({ account, audit }) => {
+    const serviceState = deriveTenantServiceState(account);
+    const record: PlatformAccountRecord = {
+      id: account.id,
+      name: account.name,
+      slug: account.slug,
+      accountType: account.accountType,
+      status: account.status,
+      purchasedSeatCount: account.purchasedSeatCount,
+      activeSeatCount: account.activeSeatCount,
+      invitedSeatCount: account.invitedSeatCount,
+      suspendedSeatCount: account.suspendedSeatCount,
+      usedSeatCount: account.usedSeatCount,
+      availableSeatCount: account.availableSeatCount,
+      serviceStartAt: account.serviceStartAt,
+      serviceEndAt: account.serviceEndAt,
+      updatedAt: account.updatedAt.toISOString(),
+      serviceStatus: serviceState.status,
+      serviceStatusLabel: getTenantServiceStatusLabel(serviceState.status, locale),
+      remainingDays: serviceState.remainingDays,
+      ownerMembers: account.ownerMembers.map((owner) => ({
+        id: owner.id,
+        name: owner.user.name,
+        email: owner.user.email,
+        status: owner.status,
+        invitationStatus: owner.invitationStatus,
+        invitationDeliveryState: owner.invitationDeliveryState ?? "ready",
+        isBoundToExternalAuth: owner.isBoundToExternalAuth,
+      })),
+    };
+    return {
+      account: record,
+      audit: audit.map((entry) => ({ id: entry.id, action: entry.action, message: entry.message, createdAt: entry.createdAt.toISOString() })),
+    };
+  });
 
   return (
-    <main className="mx-auto max-w-7xl space-y-6">
-      <header className="space-y-2">
-        <p className="text-xs font-black uppercase tracking-[0.18em] text-slate-500">PlatformOwner / {session.user.name}</p>
-        <h1 className="text-3xl font-black tracking-tight text-slate-950">{text.title}</h1>
+    <main className="mx-auto max-w-7xl space-y-3">
+      <header className="flex flex-wrap items-center justify-between gap-3">
+        <h1 className="text-2xl font-bold tracking-tight text-slate-950">{text.title}</h1>
+        <PlatformAccountNavigation locale={locale} active="closed-beta" />
       </header>
 
-      <Card title={<span id="closed-beta-create-heading">{text.createHeading}</span>}>
-        <div className="mt-4">
+      <details className="group rounded-lg open:bg-white open:border open:border-slate-200">
+        <summary className="inline-flex w-fit cursor-pointer list-none items-center gap-2 rounded-md bg-blue-700 px-4 py-2 text-sm font-semibold text-white hover:bg-blue-800 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-[-2px] focus-visible:outline-[#0046ad]"><span aria-hidden="true" className="group-open:rotate-45">＋</span><span id="closed-beta-create-heading">{text.createHeading}</span></summary>
+        <div className="border-t border-slate-200 px-4 py-4">
           <ClosedBetaTesterForm locale={locale} defaultServiceStartAt={today} demoMode={isDemoAuthEnabled()} />
         </div>
-      </Card>
+      </details>
 
       <section className="space-y-4" aria-labelledby="closed-beta-summary-heading">
         <h2 id="closed-beta-summary-heading" className="text-lg font-black text-slate-950">{text.summaryHeading}</h2>
-        {summaries.length === 0 ? <Alert type="info" showIcon title={text.noAccounts} /> : null}
-        {summaries.map(({ account, audit }) => {
-          const service = deriveTenantServiceState(account);
-          const owner = account.ownerMembers[0];
-          return (
-            <article key={account.id} className="rounded-lg border border-slate-200 bg-white p-5">
-              <div className="flex flex-wrap items-start justify-between gap-3">
-                <div>
-                  <h3 className="text-base font-black text-slate-950">{account.name}</h3>
-                  <p className="mt-1 break-all text-xs font-semibold text-slate-500">{owner?.user.email ?? "-"}</p>
-                </div>
-                <Tag color={statusTone(service.status)}>
-                  {getTenantServiceStatusLabel(service.status, locale)}
-                </Tag>
-              </div>
-
-              <dl className="mt-4 grid gap-3 text-sm sm:grid-cols-3">
-                <div><dt className="font-bold text-slate-500">{text.service}</dt><dd className="mt-1 text-slate-800">{account.serviceStartAt ?? "-"} → {account.serviceEndAt ?? "-"}</dd></div>
-                <div><dt className="font-bold text-slate-500">{text.invitation}</dt><dd className="mt-1 text-slate-800">{owner?.invitationStatus ?? "-"} · {owner?.invitationProvider ?? "-"} · {owner?.invitationDeliveryState ?? "ready"}</dd></div>
-                <div><dt className="font-bold text-slate-500">{text.identity}</dt><dd className="mt-1 text-slate-800">{owner?.isBoundToExternalAuth ? text.bound : text.unbound}</dd></div>
-              </dl>
-
-              <div className="mt-5 grid gap-4 lg:grid-cols-[1fr_auto]">
-                <form action={updateClosedBetaAccessAction} className="flex flex-wrap items-end gap-2">
-                  <input type="hidden" name="tenantId" value={account.id} />
-                  <input type="hidden" name="operation" value="extend" />
-                  <input type="hidden" name="serviceStartAt" value={account.serviceStartAt ?? ""} />
-                  <label className="grid gap-1 text-xs font-bold text-slate-600">
-                    <span>{text.extend}</span>
-                    <EntryInput name="serviceEndAt" type="date" required defaultValue={account.serviceEndAt ?? ""} aria-label={text.extend} />
-                  </label>
-                  <SubmitControl type="submit">{text.extend}</SubmitControl>
-                </form>
-                <form action={updateClosedBetaAccessAction}>
-                  <input type="hidden" name="tenantId" value={account.id} />
-                  <input type="hidden" name="operation" value="revoke" />
-                  <input type="hidden" name="serviceStartAt" value={account.serviceStartAt ?? ""} />
-                  <input type="hidden" name="serviceEndAt" value={account.serviceEndAt ?? ""} />
-                  <Button htmlType="submit" danger>{text.revoke}</Button>
-                </form>
-              </div>
-
-              {owner
-                && owner.status === "invited"
-                && (owner.invitationStatus === "failed" || owner.invitationStatus === "not_sent")
-                && owner.invitationDeliveryState !== "sending"
-                && owner.invitationDeliveryState !== "unknown" ? (
-                <div className="mt-4 border-t border-slate-100 pt-4">
-                  <ClosedBetaRecoveryForm locale={locale} tenantId={account.id} membershipId={owner.id} />
-                </div>
-              ) : null}
-
-              <div className="mt-5 border-t border-slate-100 pt-4">
-                <h4 className="text-xs font-black uppercase tracking-[0.16em] text-slate-500">{text.audit}</h4>
-                {audit.length === 0 ? <p className="mt-2 text-xs text-slate-500">{text.noAudit}</p> : (
-                  <ul className="mt-2 space-y-2">
-                    {audit.map((entry) => (
-                      <li key={entry.id} className="flex flex-wrap gap-x-3 gap-y-1 text-xs text-slate-600">
-                        <span className="font-bold text-slate-800">{entry.action}</span>
-                        <span>{dateLabel(entry.createdAt.toISOString(), locale)}</span>
-                        <span>{entry.message}</span>
-                      </li>
-                    ))}
-                  </ul>
-                )}
-              </div>
-            </article>
-          );
-        })}
+        {summaryRecords.length === 0 ? <Alert type="info" showIcon title={text.noAccounts} /> : null}
+        <ClosedBetaAccessManagement summaries={summaryRecords} locale={locale} serviceStatusLabels={serviceLabels} updateAction={updateClosedBetaAccessAction} />
       </section>
     </main>
   );
