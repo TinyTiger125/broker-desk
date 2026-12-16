@@ -27,7 +27,6 @@ const labels = {
     platform: "平台管理",
     platformAccounts: "账户管理",
     platformTemplates: "官方文书模板",
-    closedBeta: "公测账号",
   },
   ja: {
     home: "ホーム",
@@ -49,7 +48,6 @@ const labels = {
     platform: "プラットフォーム管理",
     platformAccounts: "アカウント管理",
     platformTemplates: "公式帳票テンプレート",
-    closedBeta: "クローズドベータ",
   },
   ko: {
     home: "작업대",
@@ -71,7 +69,6 @@ const labels = {
     platform: "플랫폼 관리",
     platformAccounts: "계정 관리",
     platformTemplates: "공식 문서 템플릿",
-    closedBeta: "클로즈드 베타",
   },
 } satisfies Record<Locale, Record<string, string>>;
 
@@ -291,8 +288,9 @@ export function AppRouteTitle({ locale }: { locale: Locale }) {
   if (pathname.startsWith("/settings/case-workbench-fields")) return trail(l.settings, l.required);
   if (pathname.startsWith("/settings/output-templates")) return trail(l.settings, l.documentHeader);
   if (pathname.startsWith("/settings")) return trail(l.settings);
-  if (pathname.startsWith("/platform/closed-beta")) return trail(l.platform, l.platformAccounts, l.closedBeta);
-  if (pathname.startsWith("/platform/accounts")) return trail(l.platform, l.platformAccounts);
+  if (pathname.startsWith("/platform/accounts") || pathname.startsWith("/platform/closed-beta")) {
+    return trail(l.platform, l.platformAccounts);
+  }
   if (pathname.startsWith("/platform/templates")) return trail(l.platform, l.platformTemplates);
 
   const extra:Record<string,[string,string,string,string]> = {

@@ -1,3 +1,4 @@
+import { validateOperationsInput, type OperationsInput, type DirectoryRecord } from "@/lib/platform-operations";
 import { getGuaranteeCompanyTemplate } from "@/lib/guarantee-application";
 import { isEmptyModelDestination, isObjectImportCaseFieldManuallyCleared, isSafeModelAutoSave, recordObjectImportManualCaseClears, validateObjectImportReview, type ObjectImportReviewInput, type ObjectImportReviewResult } from "@/lib/object-import-review";
 import { isCorporateCustomerRecord } from "@/lib/customer-identity-field-catalog";
@@ -865,6 +866,7 @@ export function __failNextClosedBetaDemoSeedForTest(message = "closed_beta_demo_
 }
 
 type DB = {
+  operations?: Array<{ id: string; profile: OperationsInput }>;
   disclosureGrants?: DisclosureGrant[];
   users: User[];
   tenants: Tenant[];
@@ -1495,6 +1497,7 @@ function cloneCollection<T>(items: T[]): T[] {
 
 function cloneDb(input: DB): DB {
   return {
+    operations: cloneCollection(input.operations ?? []),
     users: cloneCollection(input.users),
     tenants: cloneCollection(input.tenants),
     disclosureGrants: cloneCollection(input.disclosureGrants ?? []),
@@ -1537,6 +1540,7 @@ function cloneDb(input: DB): DB {
 
 function qaBusinessDataCounts(): QaBusinessDataCounts {
   return {
+    operations: db.operations?.length ?? 0,
     tenants: db.tenants.length,
     disclosureGrants: db.disclosureGrants?.length ?? 0,
     tenantMemberships: db.tenantMemberships.length,
@@ -2160,6 +2164,7 @@ if (!db.guaranteeMaskMatches) db.guaranteeMaskMatches = [];
 if (!db.guaranteePreviewConfirmations) db.guaranteePreviewConfirmations = [];
 if (!db.entryUploadStaging) db.entryUploadStaging = [];
 if (!db.entryUploadStagingChunks) db.entryUploadStagingChunks = [];
+if (!db.operations) db.operations = [];
 
 function closedBetaLocalFixtureEnabled(): boolean {
   if (process.env.NODE_ENV !== "development") return false;
@@ -2915,6 +2920,35 @@ export async function getTenantById(tenantId: string): Promise<Tenant | null> {
   return found ? { ...found } : null;
 }
 
+export async function listPlatformDirectory(actorId: string): Promise<DirectoryRecord[]> {
+  assertActivePlatformOwnerActor(db, actorId.trim());
+  return db.tenants.map(t => {
+    const profile = db.operations?.find(r => r.id === t.id)?.profile;
+    const members = db.tenantMemberships.filter(m => m.tenantId === t.id && m.status !== "removed").flatMap(m => {
+      const u = db.users.find(u => u.id === m.userId);
+      return u ? [{ id: m.id, role: m.role, name: u.name, email: u.email, status: m.status,
+        invitationStatus: m.invitationStatus, invitationDeliveryState: m.invitationDeliveryState ?? "ready",
+        invitationExpiresAt: m.invitationExpiresAt?.toISOString(), isBoundToExternalAuth: !!u.externalAuthSubject,
+        lastLoginAt: null }] : [];
+    });
+    const history = db.auditLogs.filter(e => e.tenantId === t.id && e.targetType === "tenant" &&
+      e.targetId === t.id && ["tenant_account_created","tenant_subscription_updated","tenant_operations_updated"].includes(e.action))
+      .slice(0,10).map(e => ({at: e.createdAt.toISOString(), action: e.action,
+        status: e.context?.status as TenantStatus, end: e.context?.serviceEndAt as string,
+        seats: String(e.context?.purchasedSeatCount ?? "")}));
+    return {
+      id: t.id,
+      customerKind: profile?.customerKind ?? (t.status === "trial" ? "trial" : "unclassified"),
+      operationsNote: profile?.operationsNote ?? "",
+      updatedAt: t.updatedAt.toISOString(),
+      kind: profile?.customerKind ?? (t.status === "trial" ? "trial" : "unclassified"),
+      note: profile?.operationsNote ?? "",
+      members,
+      history,
+    };
+  });
+}
+
 export async function listPlatformTenantAccounts(): Promise<TenantAccountSummary[]> {
   return db.tenants
     .slice()
@@ -3012,6 +3046,7 @@ export async function createTenantAccount(input: {
   ownerName: string;
   ownerEmail: string;
   creationFlow?: "closed_beta";
+  operations?: OperationsInput;
 }): Promise<TenantAccountSummary> {
   const name = input.name.trim();
   const ownerEmail = input.ownerEmail.trim().toLowerCase();
@@ -3020,6 +3055,7 @@ export async function createTenantAccount(input: {
   if (!ownerEmail) throw new Error("owner email is required");
   if (!actorUserId) throw new Error("tenant creation actor is required");
   const dates = validateTenantServicePeriod(input);
+  const operations = validateOperationsInput(input.operations);
   const nextDb = cloneDb(db);
   assertActivePlatformOwnerActor(nextDb, actorUserId);
 
@@ -3110,6 +3146,16 @@ export async function createTenantAccount(input: {
   if (!existingOwner) nextDb.users.push(owner);
   nextDb.tenantMemberships.push(ownerMembership);
   nextDb.auditLogs.unshift(audit);
+  if (operations) {
+    nextDb.operations = (nextDb.operations ?? []).filter(r => r.id !== tenant.id);
+    nextDb.operations.push({ id: tenant.id, profile: { customerKind: operations.customerKind, operationsNote: operations.operationsNote } });
+    nextDb.auditLogs.unshift({
+      id: makeId("audit"), tenantId: tenant.id, userId: actorUserId, actorId: actorUserId,
+      action: "tenant_operations_updated", targetType: "tenant", targetId: tenant.id,
+      message: "客户运营分类与平台备注已更新。",
+      context: { customerKind: operations.customerKind }, createdAt: nowDate,
+    });
+  }
   _g.__brokerDb = nextDb;
   return result;
 }
@@ -3462,6 +3508,7 @@ export async function updateTenantAccountLifecycle(input: {
   serviceStartAt?: string;
   serviceEndAt?: string;
   actorUserId: string;
+  operations?: OperationsInput;
 }): Promise<TenantAccountSummary | null> {
   const normalizedActorUserId = input.actorUserId.trim();
   if (!normalizedActorUserId) throw new Error("active platform owner membership required");
@@ -3470,6 +3517,8 @@ export async function updateTenantAccountLifecycle(input: {
   const nowDate = new Date();
   const tenant = nextDb.tenants.find((item) => item.id === input.tenantId);
   if (!tenant) return null;
+  const operations = validateOperationsInput(input.operations, Boolean(input.operations));
+  if (operations && operations.expectedUpdatedAt !== tenant.updatedAt.toISOString()) throw new Error("account changed");
   const dates = validateTenantServicePeriod(input);
 
   if (input.purchasedSeatCount != null) {
@@ -3537,6 +3586,16 @@ export async function updateTenantAccountLifecycle(input: {
     availableSeatCount: Math.max(0, tenant.purchasedSeatCount - usedSeatCount),
     ownerMembers,
   };
+  if (operations) {
+    nextDb.operations = (nextDb.operations ?? []).filter(r => r.id !== tenant.id);
+    nextDb.operations.push({ id: tenant.id, profile: { customerKind: operations.customerKind, operationsNote: operations.operationsNote } });
+    nextDb.auditLogs.unshift({
+      id: makeId("audit"), tenantId: tenant.id, userId: normalizedActorUserId, actorId: normalizedActorUserId,
+      action: "tenant_operations_updated", targetType: "tenant", targetId: tenant.id,
+      message: "客户运营分类与平台备注已更新。",
+      context: { customerKind: operations.customerKind }, createdAt: nowDate,
+    });
+  }
   _g.__brokerDb = nextDb;
   return result;
 }

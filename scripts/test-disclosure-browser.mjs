@@ -66,28 +66,34 @@ try {
   await db.query("GRANT SELECT ON public.object_import_targets, public.object_import_fields TO brokerdesk_runtime");
   const {rows:[acl]}=await db.query("SELECT relrowsecurity, relforcerowsecurity FROM pg_class WHERE oid='public.disclosure_grants'::regclass");
   if(!acl?.relrowsecurity || !acl.relforcerowsecurity) throw Error("grant RLS required");
-  const port=Number(process.env.BD_QA_PORT||3197);
-  if(!Number.isInteger(port)||port<1024||port>65535) throw Error("invalid local port");
-  console.log("Isolated runner",process.pid);
-  server=spawn(process.execPath,["node_modules/next/dist/bin/next","dev","--turbopack","-H","127.0.0.1","-p",String(port)],{
-    stdio:"inherit",env:{...clean,DATA_DRIVER:"postgres",DATABASE_URL:env.DATABASE_URL,DATABASE_DEVELOPMENT_URL:env.DATABASE_URL,
-      DATABASE_ADMIN_URL:env.DATABASE_ADMIN_URL,ATTACHMENT_STORAGE_MODE:"postgres_private",BROKER_DESK_AUTH_MODE:"demo",BROKER_DESK_TEST_REQUEST_SCOPE:"1",BROKER_DESK_LOCAL_RUNTIME:"1",BROKER_DESK_AI_DISABLED:"1"}});
-  const stop=()=>server.kill("SIGTERM");
-  process.once("SIGINT",stop); process.once("SIGTERM",stop);
-  const base="http://127.0.0.1:"+port;
-  for(let i=0;i<120;i++){
-    if(server.exitCode!==null)throw Error("local app exited");
-    if(await fetch(base+"/api/health/data").then(r=>r.ok).catch(()=>false))break;
-    if(i===119) throw Error("app not ready");
-    await new Promise(r=>setTimeout(r,500));
-  }
-  if(process.argv.includes("--verify") || !process.argv.includes("--serve")) {
-    const { verify }=await import("./verify-disclosure-browser.mjs");
-    await verify(base,db);
-  }
-  if(process.argv.includes("--serve")) {
-    console.log("QA_READY",base);
-    await once(server,"close");
+  const { verifyDirectory } = await import("./test-platform-account-database.mjs");
+  await verifyDirectory(db, process.argv.includes("--operations"));
+  if (!process.argv.includes("--database-only")) {
+    const port=Number(process.env.BD_QA_PORT||3197);
+    if(!Number.isInteger(port)||port<1024||port>65535) throw Error("invalid local port");
+    console.log("Isolated runner",process.pid);
+    server=spawn(process.execPath,["node_modules/next/dist/bin/next","dev","--turbopack","-H","127.0.0.1","-p",String(port)],{
+      stdio:"inherit",env:{...clean,DATA_DRIVER:"postgres",DATABASE_URL:env.DATABASE_URL,DATABASE_DEVELOPMENT_URL:env.DATABASE_URL,
+        DATABASE_ADMIN_URL:env.DATABASE_ADMIN_URL,ATTACHMENT_STORAGE_MODE:"postgres_private",BROKER_DESK_AUTH_MODE:"demo",BROKER_DESK_TEST_REQUEST_SCOPE:"1",BROKER_DESK_LOCAL_RUNTIME:"1",BROKER_DESK_AI_DISABLED:"1"}});
+    const stop=()=>server.kill("SIGTERM");
+    process.once("SIGINT",stop); process.once("SIGTERM",stop);
+    const base="http://127.0.0.1:"+port;
+    for(let i=0;i<120;i++){
+      if(server.exitCode!==null)throw Error("local app exited");
+      if(await fetch(base+"/api/health/data").then(r=>r.ok).catch(()=>false))break;
+      if(i===119) throw Error("app not ready");
+      await new Promise(r=>setTimeout(r,500));
+    }
+    if(process.argv.includes("--verify") || !process.argv.includes("--serve")) {
+      const { verify }=await import("./verify-disclosure-browser.mjs");
+      await verify(base,db);
+    }
+    if(process.argv.includes("--serve")) {
+      console.log("QA_READY",base);
+      await once(server,"close");
+    }
+  } else {
+    console.log("DATABASE_ONLY_READY");
   }
 } finally {
   if(server && server.exitCode===null && server.signalCode===null) {

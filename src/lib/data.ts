@@ -232,6 +232,8 @@ export const getTenantById: typeof memory.getTenantById = (...args) =>
   resolveTenantById(...args);
 export const isTenantAccessibleStatus: typeof memory.isTenantAccessibleStatus = (...args) =>
   repo.isTenantAccessibleStatus(...args);
+export const listPlatformDirectory: typeof memory.listPlatformDirectory = (actorId) =>
+  repo.listPlatformDirectory(actorId);
 export const listPlatformTenantAccounts: typeof memory.listPlatformTenantAccounts = (...args) =>
   repo.listPlatformTenantAccounts(...args);
 export const createTenantAccount: typeof memory.createTenantAccount = (...args) =>

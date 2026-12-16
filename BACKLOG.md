@@ -51,6 +51,8 @@
 | TASK-049 | P0 | 桌面窄窗口响应式与录入/整理导航反馈修复 | Done | TASK-048 | [TASK-049](docs/tasks/TASK-049.md) | `main=104f00a`、CI `43130265960`、staging/Tokyo commit statuses success，staging READY；正式域名只读 smoke 与生产合成案件真实 UI 归档→跨标签刷新→恢复→新标签/详情回归通过。目标 `closed_beta_demo_case_cf01bc0bb8a9f96f_complete` 与误操作的 `ABCDマンション` 均恢复到原状态；Tokyo API 详情 404、无直接 DB/audit readback、无全角色生产矩阵，均保留为不外推风险 |
 | TASK-050 | — | report1119 客户资料和录入流程 | In Review | 勤務先 FAX 字段迁移 | [TASK-050](docs/tasks/TASK-050.md) | 2026-11-20 本地验收通过，实施提交 `2779976`，后续正式读写凭据待核对。 |
 | TASK-051 | — | 租户资料分级保护与平台账户管理 | In Review | 本地隔离验证 | [TASK-051](docs/tasks/TASK-051.md) | BD-1213-SECURE |
+| TASK-052 | — | 平台账号管理单一入口 | In Review | TASK-051 | [TASK-052](docs/tasks/TASK-052.md) | BD-1215-ACCOUNTS；Neo 已授权纳入单运营者正式发布候选，当前只准备代码，不写远端 |
+| TASK-053 | — | 客户运营管理 | In Review | TASK-052 | [TASK-053](docs/tasks/TASK-053.md) | BD-1215-OPS-PM03：本地试用限定范围通过；UI/安全/workflow/邀请静态门与独立构建通过，QA3 核心浏览器证据通过；Neo 允许单运营者发布候选，三项已知并发问题延期，完整验收结论仍不改写 |
 | TASK-003 | P0 | Close the input-material merge completion loop | Proposed | TASK-002 | [TASK-003](docs/tasks/TASK-003.md) | Selection, confirmation, result, failure, and refresh evidence |
 | TASK-004 | P0 | Consolidate template-library and official-template boundaries | Proposed | TASK-002 | [TASK-004](docs/tasks/TASK-004.md) | Role-aware entry, visibility, and installation evidence |
 | TASK-005 | P0 | Separate official template draft and publish states | Proposed | TASK-004 | [TASK-005](docs/tasks/TASK-005.md) | Independent draft save, publish, immutable version, and failure evidence |

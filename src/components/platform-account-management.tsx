@@ -294,7 +294,19 @@ export function PlatformAccountManagement({ accounts, locale, serviceStatusLabel
   const [page, setPage] = useState(1);
   const [selectedId, setSelectedId] = useState<string | null>(null);
   const returnFocusRef = useRef<HTMLElement | null>(null);
-  const filters = useMemo<PlatformAccountFilters>(() => ({ query, accountStatus, serviceStatus, seatStatus, sort, page, pageSize: PAGE_SIZE }), [accountStatus, page, query, seatStatus, serviceStatus, sort]);
+  const filters = useMemo<PlatformAccountFilters>(() => ({
+    query,
+    customerKind: "all",
+    accountStatus,
+    serviceStatus,
+    memberStatus: "all",
+    seatStatus,
+    quickFilter: "all",
+    sort,
+    page,
+    pageSize: PAGE_SIZE,
+    today: "",
+  }), [accountStatus, page, query, seatStatus, serviceStatus, sort]);
   const visible = useMemo(() => getPlatformAccountPage(accounts, filters), [accounts, filters]);
   const selected = selectedId ? accounts.find((account) => account.id === selectedId) ?? null : null;
   const quickCounts = useMemo(() => ({

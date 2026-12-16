@@ -26,7 +26,6 @@ const confirmSource = read("src/app/auth/confirm/route.ts");
 const invitationTemplateSource = read("config/supabase/invitation-email.candidate.html");
 const invitePageSource = read("src/app/auth/invite/page.tsx");
 const inviteClientSource = read("src/components/supabase-invite-fragment-confirm.tsx");
-const testerFormSource = read("src/components/closed-beta-tester-form.tsx");
 const resetPasswordSource = read("src/components/supabase-reset-password-form.tsx");
 const workspaceSource = read("src/app/workspace/page.tsx");
 const invitationsPageSource = read("src/app/workspace/invitations/page.tsx");
@@ -77,12 +76,6 @@ assert.doesNotMatch(confirmSource, /console\.(?:log|warn|error)\s*\(/);
 // Local UI contract: the platform owner receives a one-response link that is
 // copied manually, while the tester gets visible password/error feedback and
 // reaches the pending-invitation acceptance path before tenant entry.
-assert.match(testerFormSource, /result\.invitation\.invitationUrl/);
-assert.match(testerFormSource, /pagehide/);
-assert.match(testerFormSource, /demoNotice/);
-assert.match(testerFormSource, /不能登录真实账号/);
-assert.match(testerFormSource, /role="alert"/);
-assert.doesNotMatch(testerFormSource, /localStorage|sessionStorage/);
 assert.match(resetPasswordSource, /密码至少需要 8 位/);
 assert.match(resetPasswordSource, /密码更新失败/);
 assert.match(resetPasswordSource, /router\.replace\("\/sign-in"\)/);

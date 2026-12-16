@@ -43,6 +43,10 @@ function loadTs(sourcePath, overrides = {}) {
   mod.require = (request) => {
     if (Object.prototype.hasOwnProperty.call(overrides, request)) return overrides[request];
     if (request.startsWith("@/")) return loadTs(resolveAlias(request), overrides);
+    if (request.startsWith(".")) {
+      const file = path.resolve(path.dirname(absolutePath), request + ".ts");
+      if (fs.existsSync(file)) return loadTs(file, overrides);
+    }
     if (request === "react") return { cache: (fn) => fn };
     return originalRequire(request);
   };

@@ -88,6 +88,9 @@ try {
   if ((await client.query("SELECT to_regclass('public.disclosure_grants') AS grants_table")).rows[0].grants_table) {
     await client.query("GRANT SELECT, INSERT, DELETE, UPDATE(level) ON public.disclosure_grants TO brokerdesk_runtime");
   }
+  if ((await client.query("SELECT to_regprocedure('brokerdesk_private.account_directory()') AS directory")).rows[0].directory) {
+    await client.query("GRANT EXECUTE ON FUNCTION brokerdesk_private.account_directory(), brokerdesk_private.save_account_operations(text,text,text,timestamptz) TO brokerdesk_runtime");
+  }
   await client.query("GRANT USAGE ON SCHEMA public TO brokerdesk_runtime");
   // The lifecycle SECURITY DEFINER owner needs schema visibility plus only
   // the explicit relations touched by its current identity, import-claim,

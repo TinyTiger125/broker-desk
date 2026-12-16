@@ -1,5 +1,6 @@
 "use server";
 
+import { readOperations } from "@/lib/platform-operations";
 import { createHash, randomUUID } from "crypto";
 import {
   AML_CHECK_STATUSES,
@@ -387,6 +388,186 @@ function tr(locale: Locale, message: { ja: string; zh: string; ko: string }): st
 function withFlash(path: string, flash: string): string {
   const separator = path.includes("?") ? "&" : "?";
   return `${path}${separator}flash=${encodeURIComponent(flash)}`;
+}
+
+const PLATFORM_ACCOUNTS_RETURN_PATH = "/platform/accounts";
+const PLATFORM_ACCOUNTS_RETURN_BASE = "http://broker-desk.local";
+const PLATFORM_ACCOUNTS_RETURN_ORDER = [
+  "customerKind",
+  "accountStatus",
+  "serviceStatus",
+  "memberStatus",
+  "seatStatus",
+  "quickFilter",
+  "sort",
+  "page",
+] as const;
+const PLATFORM_ACCOUNTS_RETURN_VALUES: Record<string, ReadonlySet<string>> = {
+  customerKind: new Set(["all", "standard", "trial", "internal", "unclassified"]),
+  accountStatus: new Set(["all", "trial", "active", "pending_activation", "suspended", "cancelled"]),
+  serviceStatus: new Set(["all", "pending", "active", "expiring", "expired", "suspended", "cancelled"]),
+  memberStatus: new Set(["all", "active", "invited", "suspended", "removed"]),
+  seatStatus: new Set(["all", "available", "full"]),
+  quickFilter: new Set(["all", "service", "trial", "expiring_7", "expired", "today", "pending_owner"]),
+  sort: new Set(["updated_desc", "name_asc", "service_end_asc", "service_end_desc", "seat_usage_desc"]),
+};
+const PLATFORM_ACCOUNTS_RETURN_DEFAULTS: Record<string, string> = {
+  customerKind: "all",
+  accountStatus: "all",
+  serviceStatus: "all",
+  memberStatus: "all",
+  seatStatus: "all",
+  quickFilter: "all",
+  sort: "updated_desc",
+  page: "1",
+};
+
+function safePlatformAccountsReturnTo(value: FormDataEntryValue | null): string {
+  const raw = String(value ?? "").trim();
+  if (!raw) return PLATFORM_ACCOUNTS_RETURN_PATH;
+
+  let parsed: URL;
+  try {
+    parsed = new URL(raw, PLATFORM_ACCOUNTS_RETURN_BASE);
+  } catch {
+    return PLATFORM_ACCOUNTS_RETURN_PATH;
+  }
+  if (
+    parsed.origin !== PLATFORM_ACCOUNTS_RETURN_BASE
+    || parsed.pathname !== PLATFORM_ACCOUNTS_RETURN_PATH
+    || parsed.hash
+  ) {
+    return PLATFORM_ACCOUNTS_RETURN_PATH;
+  }
+
+  const allowedKeys = new Set<string>(PLATFORM_ACCOUNTS_RETURN_ORDER);
+  const seen = new Set<string>();
+  for (const [key, entry] of parsed.searchParams.entries()) {
+    if (seen.has(key) || !allowedKeys.has(key)) return PLATFORM_ACCOUNTS_RETURN_PATH;
+    seen.add(key);
+    if (key === "page") {
+      if (!/^[1-9]\d*$/.test(entry) || !Number.isSafeInteger(Number(entry))) return PLATFORM_ACCOUNTS_RETURN_PATH;
+      continue;
+    }
+    if (!PLATFORM_ACCOUNTS_RETURN_VALUES[key]?.has(entry)) return PLATFORM_ACCOUNTS_RETURN_PATH;
+  }
+
+  const sanitized = new URL(PLATFORM_ACCOUNTS_RETURN_PATH, PLATFORM_ACCOUNTS_RETURN_BASE);
+  for (const key of PLATFORM_ACCOUNTS_RETURN_ORDER) {
+    const entry = parsed.searchParams.get(key);
+    if (entry && entry !== PLATFORM_ACCOUNTS_RETURN_DEFAULTS[key]) sanitized.searchParams.set(key, entry);
+  }
+  return `${sanitized.pathname}${sanitized.search}`;
+}
+
+function platformAccountsRedirect(formData: FormData, flash: string): never {
+  const destination = withFlash(safePlatformAccountsReturnTo(formData.get("returnTo")), flash);
+  redirect(destination);
+}
+
+type PlatformAccountMutation = "create" | "update";
+
+export type PlatformAccountMutationErrorFlash =
+  | "tenant_update_conflict"
+  | "tenant_validation_failed"
+  | "tenant_create_required"
+  | "tenant_service_dates_invalid"
+  | "tenant_seat_limit"
+  | "tenant_duplicate"
+  | "tenant_not_found";
+
+export type PlatformAccountUpdateActionState =
+  | { status: "idle" }
+  | { status: "error"; flash: PlatformAccountMutationErrorFlash };
+
+function platformAccountErrorSignal(error: unknown): { code: string; message: string } {
+  if (!error || typeof error !== "object") return { code: "", message: "" };
+  const candidate = error as { code?: unknown; message?: unknown };
+  return {
+    code: typeof candidate.code === "string" ? candidate.code.toLowerCase() : "",
+    message: typeof candidate.message === "string" ? candidate.message.toLowerCase() : "",
+  };
+}
+
+function classifyPlatformAccountMutationError(
+  error: unknown,
+  operation: PlatformAccountMutation,
+): PlatformAccountMutationErrorFlash | null {
+  const { code, message } = platformAccountErrorSignal(error);
+  const signal = code + " " + message;
+  if (
+    code === "40001"
+    || signal.includes("account changed")
+    || signal.includes("serialization failure")
+    || signal.includes("concurrent update")
+  ) return "tenant_update_conflict";
+  if (
+    code === "23514"
+    || signal.includes("purchased seat count")
+    || signal.includes("seat count exceeded")
+    || signal.includes("席数")
+  ) return "tenant_seat_limit";
+  if (
+    code === "23505"
+    || signal.includes("duplicate")
+    || signal.includes("already exists")
+    || signal.includes("unique constraint")
+    || signal.includes("unique violation")
+  ) return "tenant_duplicate";
+  if (
+    signal.includes("tenant not found")
+    || signal.includes("テナントが見つかりません")
+    || signal.includes("account not found")
+  ) return "tenant_not_found";
+  if (
+    signal.includes("service start date")
+    || signal.includes("service end date")
+    || signal.includes("service_start_at")
+    || signal.includes("service_end_at")
+    || signal.includes("calendar date")
+    || signal.includes("サービス")
+  ) return "tenant_service_dates_invalid";
+  if (
+    signal.includes("invalid account details")
+    || signal.includes("invalid platform tenant account fields")
+    || signal.includes("invalid tenant status")
+    || signal.includes("アカウント種別が不正")
+    || signal.includes("テナント状態が不正")
+    || signal.includes("テナントidが不正")
+    || signal.includes("invalid account")
+    || signal.includes("account details")
+  ) return "tenant_validation_failed";
+  if (
+    signal.includes("tenant name is required")
+    || signal.includes("owner email is required")
+    || signal.includes("tenant name and owner email are required")
+    || signal.includes("テナント名は必須")
+    || signal.includes("初期オーナーのメールアドレスは必須")
+  ) return operation === "create" ? "tenant_create_required" : "tenant_validation_failed";
+  if (
+    signal.includes("購入席数")
+    || signal.includes("purchased seat")
+    || signal.includes("seat count")
+  ) return "tenant_validation_failed";
+  return null;
+}
+
+function redirectPlatformAccountMutationError(
+  formData: FormData,
+  error: unknown,
+  operation: PlatformAccountMutation,
+): never {
+  const flash = classifyPlatformAccountMutationError(error, operation);
+  if (!flash) throw error;
+  platformAccountsRedirect(formData, flash);
+}
+
+function platformAccountMutationErrorState(
+  error: unknown,
+  operation: PlatformAccountMutation,
+): PlatformAccountUpdateActionState | null {
+  const flash = classifyPlatformAccountMutationError(error, operation);
+  return flash ? { status: "error", flash } : null;
 }
 
 function appendQuery(path: string, key: string, value: string): string {
@@ -3427,35 +3608,41 @@ export async function acceptTenantInvitationAction(
 
 export async function createTenantAccountAction(formData: FormData) {
   const session = await requirePlatformOwnerSession();
-  const name = String(formData.get("name") ?? "").trim();
-  const slug = String(formData.get("slug") ?? "").trim();
-  const accountType = parseTenantAccountType(formData.get("accountType"));
-  const status = parseTenantLifecycleStatus(formData.get("status"));
-  const purchasedSeatCount = parseNumber(formData.get("purchasedSeatCount"), 1);
-  const serviceDates = validateTenantServicePeriod({
-    serviceStartAt: String(formData.get("serviceStartAt") ?? "").trim() || undefined,
-    serviceEndAt: String(formData.get("serviceEndAt") ?? "").trim() || undefined,
-  });
-  const ownerName = String(formData.get("ownerName") ?? "").trim();
-  const ownerEmail = String(formData.get("ownerEmail") ?? "").trim();
+  let account: Awaited<ReturnType<typeof createTenantAccount>>;
+  try {
+    const name = String(formData.get("name") ?? "").trim();
+    const slug = String(formData.get("slug") ?? "").trim();
+    const accountType = parseTenantAccountType(formData.get("accountType"));
+    const status = parseTenantLifecycleStatus(formData.get("status"));
+    const purchasedSeatCount = parseNumber(formData.get("purchasedSeatCount"), 1);
+    const serviceDates = validateTenantServicePeriod({
+      serviceStartAt: String(formData.get("serviceStartAt") ?? "").trim() || undefined,
+      serviceEndAt: String(formData.get("serviceEndAt") ?? "").trim() || undefined,
+    });
+    const ownerName = String(formData.get("ownerName") ?? "").trim();
+    const ownerEmail = String(formData.get("ownerEmail") ?? "").trim();
 
-  if (!name) throw new Error("テナント名は必須です。");
-  if (!ownerEmail) throw new Error("初期オーナーのメールアドレスは必須です。");
-  if (!Number.isInteger(purchasedSeatCount) || purchasedSeatCount < 1) {
-    throw new Error("購入席数は 1 以上の整数で指定してください。");
+    if (!name) throw new Error("テナント名は必須です。");
+    if (!ownerEmail) throw new Error("初期オーナーのメールアドレスは必須です。");
+    if (!Number.isInteger(purchasedSeatCount) || purchasedSeatCount < 1) {
+      throw new Error("購入席数は 1 以上の整数で指定してください。");
+    }
+
+    account = await createTenantAccount({
+      operations: readOperations(formData, false),
+      name,
+      slug: slug || undefined,
+      accountType,
+      status,
+      purchasedSeatCount,
+      ...serviceDates,
+      actorUserId: session.user.id,
+      ownerName,
+      ownerEmail,
+    });
+  } catch (error) {
+    redirectPlatformAccountMutationError(formData, error, "create");
   }
-
-  const account = await createTenantAccount({
-    name,
-    slug: slug || undefined,
-    accountType,
-    status,
-    purchasedSeatCount,
-    ...serviceDates,
-    actorUserId: session.user.id,
-    ownerName,
-    ownerEmail,
-  });
   const ownerMembership = account.ownerMembers[0];
   let invitationFailed = false;
   let deliveryUncertain = false;
@@ -3476,34 +3663,48 @@ export async function createTenantAccountAction(formData: FormData) {
     }
   }
   revalidatePath("/platform/accounts");
-  redirect(`/platform/accounts?flash=${deliveryUncertain ? "invitation_delivery_uncertain" : deliveryInProgress ? "invitation_delivery_in_progress" : invitationFailed ? "tenant_created_invitation_failed" : "tenant_created"}`);
+  const flash = deliveryUncertain ? "invitation_delivery_uncertain" : deliveryInProgress ? "invitation_delivery_in_progress" : invitationFailed ? "tenant_created_invitation_failed" : "tenant_created";
+  platformAccountsRedirect(formData, flash);
 }
 
-export async function updateTenantAccountLifecycleAction(formData: FormData) {
+export async function updateTenantAccountLifecycleAction(
+  _previousState: PlatformAccountUpdateActionState,
+  formData: FormData,
+): Promise<PlatformAccountUpdateActionState> {
   const session = await requirePlatformOwnerSession();
-  const tenantId = String(formData.get("tenantId") ?? "").trim();
-  const status = parseTenantLifecycleStatus(formData.get("status"));
-  const purchasedSeatCount = parseNumber(formData.get("purchasedSeatCount"), 1);
-  const serviceDates = validateTenantServicePeriod({
-    serviceStartAt: String(formData.get("serviceStartAt") ?? "").trim() || undefined,
-    serviceEndAt: String(formData.get("serviceEndAt") ?? "").trim() || undefined,
-  });
-  if (!tenantId) throw new Error("テナントIDが不正です。");
-  if (!Number.isInteger(purchasedSeatCount) || purchasedSeatCount < 1) {
-    throw new Error("購入席数は 1 以上の整数で指定してください。");
-  }
+  let account: Awaited<ReturnType<typeof updateTenantAccountLifecycle>>;
+  try {
+    const tenantId = String(formData.get("tenantId") ?? "").trim();
+    const status = parseTenantLifecycleStatus(formData.get("status"));
+    const purchasedSeatCount = parseNumber(formData.get("purchasedSeatCount"), 1);
+    const serviceDates = validateTenantServicePeriod({
+      serviceStartAt: String(formData.get("serviceStartAt") ?? "").trim() || undefined,
+      serviceEndAt: String(formData.get("serviceEndAt") ?? "").trim() || undefined,
+    });
+    if (!tenantId) throw new Error("テナントIDが不正です。");
+    if (!Number.isInteger(purchasedSeatCount) || purchasedSeatCount < 1) {
+      throw new Error("購入席数は 1 以上の整数で指定してください。");
+    }
 
-  const account = await updateTenantAccountLifecycle({
-    tenantId,
-    status,
-    purchasedSeatCount,
-    ...serviceDates,
-    actorUserId: session.user.id,
-  });
-  if (!account) throw new Error("テナントが見つかりません。");
+    account = await updateTenantAccountLifecycle({
+      operations: readOperations(formData, true),
+      tenantId,
+      status,
+      purchasedSeatCount,
+      ...serviceDates,
+      actorUserId: session.user.id,
+    });
+  } catch (error) {
+    const errorState = platformAccountMutationErrorState(error, "update");
+    if (errorState) return errorState;
+    throw error;
+  }
+  if (!account) return { status: "error", flash: "tenant_not_found" };
 
   revalidatePath("/platform/accounts");
-  redirect("/platform/accounts?flash=tenant_updated");
+  const returnTo = safePlatformAccountsReturnTo(formData.get("returnTo"));
+  if (returnTo === PLATFORM_ACCOUNTS_RETURN_PATH) redirect("/platform/accounts?flash=tenant_updated");
+  redirect(withFlash(returnTo, "tenant_updated"));
 }
 
 export async function sendPlatformTenantMemberInvitationAction(formData: FormData) {
@@ -3518,7 +3719,8 @@ export async function sendPlatformTenantMemberInvitationAction(formData: FormDat
     recordSkippedAsFailure: true,
   });
   revalidatePath("/platform/accounts");
-  redirect(`/platform/accounts?flash=${invitation.uncertain ? "invitation_delivery_uncertain" : invitation.deliveryBlocked === "sending" ? "invitation_delivery_in_progress" : invitation.sent ? "invitation_sent" : "invitation_failed"}`);
+  const flash = invitation.uncertain ? "invitation_delivery_uncertain" : invitation.deliveryBlocked === "sending" ? "invitation_delivery_in_progress" : invitation.sent ? "invitation_sent" : "invitation_failed";
+  platformAccountsRedirect(formData, flash);
 }
 
 export async function sendTenantMemberInvitationAction(formData: FormData) {

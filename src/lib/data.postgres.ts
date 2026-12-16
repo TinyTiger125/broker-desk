@@ -1,3 +1,4 @@
+import type { CustomerKind, DirectoryMember, OperationsInput, DirectoryRecord } from "@/lib/platform-operations";
 import { isEmptyModelDestination, isObjectImportCaseFieldManuallyCleared, isSafeModelAutoSave, recordObjectImportManualCaseClears, validateObjectImportReview, type ObjectImportReviewInput, type ObjectImportReviewResult } from "@/lib/object-import-review";
 import { isCorporateCustomerRecord } from "@/lib/customer-identity-field-catalog";
 import {
@@ -2599,6 +2600,57 @@ function mapTenantMemberJoinedRow(row: Record<string, unknown>): TenantMemberLis
   };
 }
 
+function parseJsonArray(value: unknown): unknown[] {
+  if (Array.isArray(value)) return value;
+  if (typeof value !== "string") return [];
+  try {
+    const parsed = JSON.parse(value);
+    return Array.isArray(parsed) ? parsed : [];
+  } catch {
+    return [];
+  }
+}
+
+function mapPlatformDirectoryRow(row: Record<string, unknown>): DirectoryRecord {
+  const members = parseJsonArray(row.members).map((value) => {
+    const member = (value && typeof value === "object" ? value : {}) as Record<string, unknown>;
+    return {
+      id: String(member.id ?? ""),
+      name: String(member.name ?? ""),
+      email: String(member.email ?? ""),
+      role: String(member.role ?? ""),
+      status: String(member.status ?? "suspended") as DirectoryMember["status"],
+      invitationStatus: String(member.invitationStatus ?? "not_sent") as DirectoryMember["invitationStatus"],
+      invitationDeliveryState: normalizeInvitationDeliveryState(member.invitationDeliveryState, {
+        invitationStatus: String(member.invitationStatus ?? "not_sent") as DirectoryMember["invitationStatus"],
+      }),
+      isBoundToExternalAuth: member.isBoundToExternalAuth === true,
+      invitationExpiresAt: member.invitationExpiresAt ? String(member.invitationExpiresAt) : null,
+      lastLoginAt: member.lastLoginAt ? String(member.lastLoginAt) : null,
+    };
+  });
+  const history = parseJsonArray(row.history).map((value) => {
+    const entry = (value && typeof value === "object" ? value : {}) as Record<string, unknown>;
+    return {
+      at: String(entry.at ?? ""),
+      action: String(entry.action ?? ""),
+      ...(entry.status ? { status: String(entry.status) as TenantStatus } : {}),
+      ...(entry.seats != null ? { seats: String(entry.seats) } : {}),
+      ...(entry.end != null ? { end: String(entry.end) } : {}),
+    };
+  });
+  return {
+    id: String(row.id),
+    customerKind: String(row.customer_kind ?? "unclassified") as CustomerKind,
+    operationsNote: String(row.operations_note ?? ""),
+    updatedAt: (toDate(row.updated_at) ?? new Date(0)).toISOString(),
+    kind: String(row.customer_kind ?? "unclassified") as CustomerKind,
+    note: String(row.operations_note ?? ""),
+    members,
+    history,
+  };
+}
+
 function mapTenantInvitationDeliveryContext(row: Record<string, unknown>): TenantInvitationDeliveryContext {
   const tenant = mapTenant(row.tenant_record as Record<string, unknown>);
   const record = row.member_record as { membership: Record<string, unknown>; user: Record<string, unknown>; delivery_blocked?: unknown };
@@ -2629,6 +2681,20 @@ function mapTenantInvitationDeliveryContext(row: Record<string, unknown>): Tenan
     member,
     invitationDeliveryBlocked,
   };
+}
+
+export async function listPlatformDirectory(actorId: string): Promise<DirectoryRecord[]> {
+  await ensureSchema();
+  const result = await getPool().query<DirectoryRecord>(
+    "SELECT organization_id AS id, customer_kind, operations_note, updated_at, members, history FROM brokerdesk_private.account_directory() WHERE brokerdesk_private.current_user_id()=$1 ORDER BY updated_at DESC, organization_id",
+    [actorId],
+  );
+  return result.rows.map(mapPlatformDirectoryRow);
+}
+
+async function writeAccountProfile(client: PoolClient, id: string, data: OperationsInput, expected?: string) {
+  await client.query("SELECT brokerdesk_private.save_account_operations($1,$2,$3,$4)",
+    [id, data.customerKind, data.operationsNote, expected ?? data.expectedUpdatedAt]);
 }
 
 export async function listPlatformTenantAccounts(): Promise<TenantAccountSummary[]> {
@@ -2663,6 +2729,7 @@ export async function createTenantAccount(input: {
   actorUserId: string;
   ownerName: string;
   ownerEmail: string;
+  operations?: OperationsInput;
 }): Promise<TenantAccountSummary> {
   await ensureSchema();
   const name = input.name.trim();
@@ -2673,26 +2740,30 @@ export async function createTenantAccount(input: {
   if (!actorUserId) throw new Error("tenant creation actor is required");
 
   const dates = validateTenantServicePeriod(input);
-  const result = await getPool().query(
-    `SELECT *
-     FROM brokerdesk_private.create_platform_tenant_account(
-       $1, $2, $3, $4, $5, $6, $7, $8, $9, $10
-     )`,
-    [
-      actorUserId,
-      name,
-      slugifyTenantName(input.slug || name),
-      input.accountType,
-      input.status ?? "trial",
-      normalizePurchasedSeatCount(input.purchasedSeatCount),
-      dates.serviceStartAt ?? null,
-      dates.serviceEndAt ?? null,
-      input.ownerName.trim() || ownerEmail,
-      ownerEmail,
-    ],
-  );
-  if (!result.rows[0]) throw new Error("platform tenant account creation returned no account");
-  return mapPlatformTenantAccountFunctionRow(result.rows[0]);
+  return withTransaction(async (client) => {
+    const result = await client.query(
+      `SELECT *
+       FROM brokerdesk_private.create_platform_tenant_account(
+         $1, $2, $3, $4, $5, $6, $7, $8, $9, $10
+       )`,
+      [
+        actorUserId,
+        name,
+        slugifyTenantName(input.slug || name),
+        input.accountType,
+        input.status ?? "trial",
+        normalizePurchasedSeatCount(input.purchasedSeatCount),
+        dates.serviceStartAt ?? null,
+        dates.serviceEndAt ?? null,
+        input.ownerName.trim() || ownerEmail,
+        ownerEmail,
+      ],
+    );
+    if (!result.rows[0]) throw new Error("platform tenant account creation returned no account");
+    const account = mapPlatformTenantAccountFunctionRow(result.rows[0]);
+    if (input.operations) await writeAccountProfile(client, account.id, input.operations, account.updatedAt.toISOString());
+    return account;
+  });
 }
 
 /**
@@ -3001,22 +3072,26 @@ export async function updateTenantAccountLifecycle(input: {
   serviceStartAt?: string;
   serviceEndAt?: string;
   actorUserId: string;
+  operations?: OperationsInput;
 }): Promise<TenantAccountSummary | null> {
   await ensureSchema();
   const dates = validateTenantServicePeriod(input);
-  const result = await getPool().query(
-    `SELECT *
-     FROM brokerdesk_private.update_platform_tenant_account($1, $2, $3, $4, $5, $6)`,
-    [
-      input.actorUserId.trim(),
-      input.tenantId,
-      input.status ?? null,
-      input.purchasedSeatCount == null ? null : normalizePurchasedSeatCount(input.purchasedSeatCount),
-      dates.serviceStartAt ?? null,
-      dates.serviceEndAt ?? null,
-    ],
-  );
-  return result.rows[0] ? mapPlatformTenantAccountFunctionRow(result.rows[0]) : null;
+  return withTransaction(async (client) => {
+    if (input.operations) await writeAccountProfile(client, input.tenantId, input.operations);
+    const result = await client.query(
+      `SELECT *
+       FROM brokerdesk_private.update_platform_tenant_account($1, $2, $3, $4, $5, $6)`,
+      [
+        input.actorUserId.trim(),
+        input.tenantId,
+        input.status ?? null,
+        input.purchasedSeatCount == null ? null : normalizePurchasedSeatCount(input.purchasedSeatCount),
+        dates.serviceStartAt ?? null,
+        dates.serviceEndAt ?? null,
+      ],
+    );
+    return result.rows[0] ? mapPlatformTenantAccountFunctionRow(result.rows[0]) : null;
+  });
 }
 
 /** Creates a company for the already-authenticated local user. */

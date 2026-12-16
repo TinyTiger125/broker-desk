@@ -11,9 +11,6 @@ const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
 const moduleCache = new Map();
 
 const atomicMigration = fs.readFileSync(path.resolve(ROOT, "db/migrations/20261008_001_closed_beta_atomic_provisioning.sql"), "utf8");
-const formSource = fs.readFileSync(path.resolve(ROOT, "src/components/closed-beta-tester-form.tsx"), "utf8");
-const pageSource = fs.readFileSync(path.resolve(ROOT, "src/app/platform/closed-beta/page.tsx"), "utf8");
-const actionSource = fs.readFileSync(path.resolve(ROOT, "src/app/platform/closed-beta/actions.ts"), "utf8");
 const closedBetaSource = fs.readFileSync(path.resolve(ROOT, "src/lib/closed-beta-access.ts"), "utf8");
 const postgresSource = fs.readFileSync(path.resolve(ROOT, "src/lib/data.postgres.ts"), "utf8");
 assert.match(atomicMigration, /ALTER FUNCTION brokerdesk_private\.create_closed_beta_tenant_account[\s\S]+OWNER TO postgres/);
@@ -27,17 +24,8 @@ assert.ok(
   atomicMigration.indexOf("lower(trim(existing_users.email))") > atomicMigration.indexOf("active platform owner membership required"),
   "closed-beta migration must perform the global duplicate check only after authorization",
 );
-assert.doesNotMatch(formSource, /name="slug"/, "closed-beta UI must not expose a slug input");
-assert.doesNotMatch(formSource, /name="tenantName"/, "closed-beta UI must not expose a technical tenant-name input");
-assert.doesNotMatch(actionSource, /formData,\s*"slug"/, "closed-beta action must ignore forged client slug fields");
-assert.doesNotMatch(actionSource, /formData,\s*"tenantName"/, "closed-beta action must derive the tenant display name server-side");
-assert.doesNotMatch(pageSource, /text\.intro|intro:/, "closed-beta header must not carry a redundant explanatory paragraph");
-assert.doesNotMatch(pageSource, /UNVERIFIED|synthetic marker|browser Auth/, "production page copy must not expose internal auth verification terms");
-assert.match(pageSource, /demoMode=\{isDemoAuthEnabled\(\)\}/, "local demo warning must be gated to demo auth mode");
-assert.match(formSource, /demoMode \? <p[^>]+>\{text\.demoNotice\}/, "local demo warning must appear beside the create action");
-assert.match(formSource, /className="grid grid-cols-1[^\n]+md:grid-cols-2/, "narrow closed-beta form must use one column before the desktop breakpoint");
-assert.match(formSource, /name="testerName"[\s\S]+name="testerEmail"[\s\S]+name="serviceStartAt"[\s\S]+name="serviceEndAt"/, "desktop field order must keep the two intended pairs together");
-assert.match(formSource, /md:col-span-2[^\n]*>\{text\.endHint\}/, "service-end explanation must sit below the two-column date row");
+assert.equal(fs.existsSync(path.resolve(ROOT, "src/app/platform/closed-beta/actions.ts")), false,
+  "the retired page must not expose dedicated server actions");
 assert.match(postgresSource, /slug TEXT UNIQUE NOT NULL/, "database tenant slug must remain uniquely constrained");
 assert.match(postgresSource, /createClosedBetaTechnicalSlug\(\)/, "PostgreSQL closed-beta path must use a server-generated technical slug");
 assert.match(closedBetaSource, /buildClosedBetaTenantDisplayName/, "closed-beta tenant display name must be generated in the server module");
@@ -74,6 +62,10 @@ function loadTs(sourcePath, overrides = {}) {
   mod.require = (request) => {
     if (Object.prototype.hasOwnProperty.call(overrides, request)) return overrides[request];
     if (request.startsWith("@/")) return loadTs(resolveAlias(request), overrides);
+    if (request.startsWith(".")) {
+      const file = path.resolve(path.dirname(absolutePath), request + ".ts");
+      if (fs.existsSync(file)) return loadTs(file, overrides);
+    }
     if (request === "react") return { cache: (fn) => fn };
     if (request === "next/headers") {
       return {
@@ -103,6 +95,8 @@ const admin = loadTs("src/lib/supabase/admin.ts", { "server-only": {} });
 
 const actorUserId = "user_demo";
 const authorizationNow = new Date();
+const { getTokyoCalendarDate } = loadTs("src/lib/tenant-service.ts");
+const serviceDay = (days) => getTokyoCalendarDate(new Date(authorizationNow.getTime() + days * 86_400_000));
 globalThis.__brokerDb.tenantMemberships.push({
   id: `membership_closed_beta_test_${Date.now()}`,
   tenantId: "tenant_cherry",
@@ -121,8 +115,8 @@ const input = {
   actorUserId,
   testerName: "Synthetic Tester",
   testerEmail: email,
-  serviceStartAt: "2026-10-08",
-  serviceEndAt: "2026-10-31",
+  serviceStartAt: serviceDay(-1),
+  serviceEndAt: serviceDay(30),
   locale: "zh",
 };
 
@@ -156,33 +150,6 @@ assert.equal(accountAudit.some((entry) => JSON.stringify(entry).includes("synthe
 const scopedSummaries = await closedBeta.listClosedBetaAccessSummary(actorUserId);
 assert.equal(scopedSummaries.some((summary) => summary.account.id === result.account.id), true);
 assert.equal(scopedSummaries.some((summary) => summary.account.id === "tenant_cherry"), false, "ordinary tenant must not enter closed-beta summary");
-
-// Verify the real Server Action/FormData boundary, not only the closed-beta
-// facade. The session and Next side effects are explicitly mocked so this
-// stays an offline test; the action must ignore forged tenant and slug fields
-// while creating a server-generated display name and UUID slug.
-const closedBetaActions = loadTs("src/app/platform/closed-beta/actions.ts", {
-  "@/lib/platform-session": {
-    requirePlatformOwnerSession: async () => ({ user: { id: actorUserId } }),
-  },
-  "next/cache": { revalidatePath() {} },
-  "next/navigation": { redirect() { throw new Error("unexpected redirect in create action test"); } },
-});
-const actionForm = new FormData();
-actionForm.set("testerName", "Action Boundary Tester");
-actionForm.set("testerEmail", `closed-beta-action-${Date.now()}@example.test`);
-actionForm.set("serviceStartAt", input.serviceStartAt);
-actionForm.set("serviceEndAt", input.serviceEndAt);
-actionForm.set("tenantName", "forged tenant name");
-actionForm.set("slug", "forged-email@example.test");
-const actionResult = await closedBetaActions.createClosedBetaTesterAction({ status: "idle" }, actionForm);
-assert.equal(actionResult.status, "success", "Server Action should accept the controlled offline FormData fixture");
-assert.ok(actionResult.result?.account.id, "Server Action should return the created account");
-const actionAccount = (await memory.listPlatformTenantAccounts()).find((account) => account.id === actionResult.result.account.id);
-assert.ok(actionAccount, "Server Action account must be persisted in the memory adapter");
-assert.equal(actionAccount.name, "Action Boundary Tester的测试工作区", "Server Action must derive a user-facing tenant display name");
-assert.match(actionAccount.slug, /^closed-beta-[0-9a-f-]{36}$/, "Server Action must persist a server-generated UUID slug");
-assert.equal(actionAccount.slug.includes("forged-email"), false, "Server Action must ignore a forged FormData slug");
 
 // Non-Latin same-name accounts must not fall back to a timestamp slug or collide
 // when created in the same turn. A forged client slug is accepted as input here
@@ -300,10 +267,10 @@ const extended = await data.updateTenantAccountLifecycle({
   tenantId: result.account.id,
   status: "active",
   serviceStartAt: input.serviceStartAt,
-  serviceEndAt: "2026-11-30",
+  serviceEndAt: serviceDay(60),
   actorUserId,
 });
-assert.equal(extended?.serviceEndAt, "2026-11-30");
+assert.equal(extended?.serviceEndAt, serviceDay(60));
 const lifecycleAudit = await memory.listAuditLogs(actorUserId, { tenantId: result.account.id, limit: 20 });
 assert.ok(lifecycleAudit.filter((entry) => entry.action === "tenant_subscription_updated").length >= 2);
 
@@ -368,4 +335,4 @@ await assert.rejects(
   /supabase_invitation_user_mismatch/,
 );
 
-console.log("closed beta access offline checks passed (atomic duplicate guard, Server Action/FormData slug boundary, synthetic one-time response, lifecycle audit, provider-link validation)");
+console.log("closed beta access offline checks passed (atomic duplicate guard, retired actions absent, server-generated slugs, synthetic one-time response, lifecycle audit, provider-link validation)");
