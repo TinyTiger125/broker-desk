@@ -451,6 +451,7 @@ export function CalendarGrid({ view, cursor, days, appointments, conflictAppoint
   const [movePreview, setMovePreview] = useState<MovePreview | null>(null);
   const [previewDay, setPreviewDay] = useState(days[0] ?? cursor);
   const [isMoveDragging, setIsMoveDragging] = useState(false);
+  const [isWeekSwitchCompleted, setIsWeekSwitchCompleted] = useState(false);
   const [daySwitchDirection, setDaySwitchDirection] = useState<"previous" | "next" | null>(null);
   const [monthSwitchDirection, setMonthSwitchDirection] = useState<"previous" | "next" | null>(null);
   const [expandedMonthDays, setExpandedMonthDays] = useState<Set<string>>(() => new Set());
@@ -483,7 +484,7 @@ export function CalendarGrid({ view, cursor, days, appointments, conflictAppoint
   const renderAdjacentPreview = isMoveDragging && (view === "day"
     ? activePreviewDay !== baseDay
     : view === "week"
-      ? moveDragRef.current?.weekSwitchCompleted === true
+      ? isWeekSwitchCompleted
       : false);
   const hideWeekOriginVisuals = view === "week" && renderAdjacentPreview;
   const previewWeekDays = useMemo(() => {
@@ -629,6 +630,7 @@ export function CalendarGrid({ view, cursor, days, appointments, conflictAppoint
     resizeDragRef.current = null;
     setMovePreview(null);
     setIsMoveDragging(false);
+    setIsWeekSwitchCompleted(false);
     setPreviewDay(view === "month" ? cursor : restoreDay);
     onPreviewCursorChange?.(null);
     stopAutoScroll();
@@ -1156,6 +1158,7 @@ export function CalendarGrid({ view, cursor, days, appointments, conflictAppoint
     };
     setHoveredSlot(null);
     setIsMoveDragging(false);
+    setIsWeekSwitchCompleted(false);
     setPreviewDay(day);
     event.currentTarget.setPointerCapture?.(event.pointerId);
   }, [clearMoveClickSuppression, preciseMinuteFromPoint, view]);
@@ -1257,7 +1260,10 @@ export function CalendarGrid({ view, cursor, days, appointments, conflictAppoint
           ? addWallDay(direction === "next" ? days[days.length - 1] : days[0], direction === "next" ? 1 : -1)
           : addWallDay(activeDrag.previewDay, direction === "next" ? 1 : -1);
         activeDrag.previewDay = nextPreviewDay;
-        if (view === "week") activeDrag.weekSwitchCompleted = true;
+        if (view === "week") {
+          activeDrag.weekSwitchCompleted = true;
+          setIsWeekSwitchCompleted(true);
+        }
         setPreviewDay(nextPreviewDay);
         onPreviewCursorChange?.(nextPreviewDay);
         daySwitchRef.current = { direction, timer: null, triggered: true };
