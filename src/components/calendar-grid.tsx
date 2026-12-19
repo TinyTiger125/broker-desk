@@ -480,7 +480,11 @@ export function CalendarGrid({ view, cursor, days, appointments, conflictAppoint
   const monthPreviewing = view === "month" && isMoveDragging && previewDay.slice(0, 7) !== cursor.slice(0, 7);
   const activeMonthCursor = monthPreviewing ? monthStartDay(previewDay) : cursor;
   const monthRenderDays = useMemo(() => view === "month" ? monthGridDates(activeMonthCursor) : [], [activeMonthCursor, view]);
-  const renderAdjacentPreview = isMoveDragging && activePreviewDay !== baseDay && (view === "day" || view === "week");
+  const renderAdjacentPreview = isMoveDragging && (view === "day"
+    ? activePreviewDay !== baseDay
+    : view === "week"
+      ? moveDragRef.current?.weekSwitchCompleted === true
+      : false);
   const hideWeekOriginVisuals = view === "week" && renderAdjacentPreview;
   const previewWeekDays = useMemo(() => {
     if (view !== "week" || !renderAdjacentPreview) return [];
