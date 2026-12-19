@@ -278,6 +278,7 @@ export function CaseIdentityHeader({
   showStatusSummary = true,
   queueOpen,
   onToggleQueue,
+  calendarAnchor,
   sourceNavigation,
   sourcePropertyContext,
 }: {
@@ -298,6 +299,7 @@ export function CaseIdentityHeader({
   showStatusSummary?: boolean;
   queueOpen?: boolean;
   onToggleQueue?: () => void;
+  calendarAnchor?: ReactNode;
   sourceNavigation?: ReactNode;
   sourcePropertyContext?: { propertyId: string; returnTo: string };
 }) {
@@ -337,7 +339,7 @@ export function CaseIdentityHeader({
             <span className="hidden lg:inline">{locale === "zh" ? "保证公司" : locale === "ko" ? "보증 회사" : "保証会社"}：{guaranteeCompanySummary}</span>
           </div>
         </div>
-        <Space wrap size="small"><CaseDensitySwitch locale={locale} />{actions}</Space>
+        <Space wrap size="small"><CaseDensitySwitch locale={locale} />{calendarAnchor}{actions}</Space>
       </div>
       {!compactHeader ? (
         <div className={`mt-3 flex flex-wrap items-center gap-2 sm:mt-4 ${showViewSwitch ? "sm:grid sm:grid-cols-[auto_minmax(0,1fr)] sm:items-center" : ""}`}>
@@ -701,6 +703,7 @@ export function CaseOverview({
   applicantPersonInfo,
   visibilityLabel,
   flash,
+  calendarAnchor,
   sourceNavigation,
   sourcePropertyContext,
   initialFieldKey,
@@ -731,6 +734,7 @@ export function CaseOverview({
   applicantPersonInfo?: ReactNode;
   visibilityLabel?: string;
   flash?: ReactNode;
+  calendarAnchor?: ReactNode;
   sourceNavigation?: ReactNode;
   sourcePropertyContext?: { propertyId: string; returnTo: string };
   initialFieldKey?: string;
@@ -1193,6 +1197,7 @@ export function CaseOverview({
             showViewSwitch={showViewSwitch}
             viewContext={viewContext}
             onBeforeViewChange={handleBeforeViewChange}
+            calendarAnchor={calendarAnchor}
             sourceNavigation={sourceNavigation}
             sourcePropertyContext={sourcePropertyContext}
             issueCount={issueCount}

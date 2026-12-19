@@ -26,6 +26,7 @@ function getLinks(locale: Locale) {
   const organizeLabel = locale === "zh" ? "整理信息" : locale === "ko" ? "정보 정리" : "情報整理";
   return [
     { href: "/", label: t(locale, "nav.link.dashboard") },
+    { href: "/calendar", label: locale === "zh" ? "日历" : locale === "ko" ? "일정" : "予定" },
     { href: "/import-center", label: t(locale, "nav.link.importCenter") },
     { href: "/organize-center", label: organizeLabel },
     { href: "/output-center", label: t(locale, "nav.link.outputCenter") },

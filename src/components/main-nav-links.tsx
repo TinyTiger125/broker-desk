@@ -68,6 +68,7 @@ export function MainNavLinks({ links, orientation = "row" }: MainNavLinksProps) 
   const isRow = orientation === "row";
   const iconByHref: Record<string, string> = {
     "/": "space_dashboard",
+    "/calendar": "calendar_month",
     "/clients": "person_search",
     "/import-center": "upload_file",
     "/organize-center": "fact_check",

@@ -1,0 +1,272 @@
+import { Pool, type PoolClient, type QueryResultRow } from "pg";
+import { randomUUID } from "node:crypto";
+import { buildDatabasePoolConnectionConfig, getDatabasePoolMax } from "@/lib/database-connection";
+import { assertProductionDataStoreReady, isPostgresDataStoreConfigured, isProductionRuntime } from "@/lib/production-readiness";
+import type { RequestContext } from "@/lib/visibility-resolver";
+import type { CalendarAppointment, CalendarHistoryEntry } from "@/lib/calendar/contract";
+
+const ACTIVE_STATUSES = ["tentative", "confirmed", "ongoing"] as const;
+const MAX_HISTORY = 100;
+
+let pool: Pool | null = null;
+
+export class CalendarStoreError extends Error {
+  constructor(public readonly code: string, message: string, public readonly status = 503) {
+    super(message);
+    this.name = "CalendarStoreError";
+  }
+}
+
+function getPool(): Pool {
+  if (!pool) {
+    if (!isPostgresDataStoreConfigured()) {
+      throw new CalendarStoreError("calendar_postgres_required", "正式日历要求 PostgreSQL 数据存储，未配置数据库。", 503);
+    }
+    if (isProductionRuntime()) assertProductionDataStoreReady();
+    const raw = isProductionRuntime() ? process.env.DATABASE_URL : process.env.DATABASE_DEVELOPMENT_URL ?? process.env.DATABASE_URL;
+    pool = new Pool({
+      ...buildDatabasePoolConnectionConfig(raw),
+      max: getDatabasePoolMax(4),
+      min: process.env.NODE_ENV === "development" ? 1 : 0,
+      idleTimeoutMillis: process.env.NODE_ENV === "development" ? 15 * 60 * 1000 : 60 * 1000,
+      connectionTimeoutMillis: 10_000,
+    });
+    pool.on("error", () => undefined);
+  }
+  return pool;
+}
+
+export async function withCalendarTransaction<T>(context: RequestContext, operation: (client: PoolClient) => Promise<T>): Promise<T> {
+  const client = await getPool().connect();
+  try {
+    await client.query("BEGIN");
+    await client.query("SELECT set_config('app.external_auth_subject', $1, true)", [context.externalAuthSubject]);
+    const result = await operation(client);
+    await client.query("COMMIT");
+    return result;
+  } catch (error) {
+    await client.query("ROLLBACK").catch(() => undefined);
+    throw error;
+  } finally {
+    client.release();
+  }
+}
+
+export async function withCalendarRead<T>(context: RequestContext, operation: (client: PoolClient) => Promise<T>): Promise<T> {
+  return withCalendarTransaction(context, operation);
+}
+
+function stringValue(value: unknown, fallback = ""): string {
+  return value == null ? fallback : String(value);
+}
+
+function arrayValue(value: unknown): string[] {
+  return Array.isArray(value) ? value.map(String) : [];
+}
+
+function jsonObject(value: unknown): Record<string, string> | undefined {
+  if (!value || typeof value !== "object" || Array.isArray(value)) return undefined;
+  return Object.fromEntries(Object.entries(value as Record<string, unknown>).map(([key, item]) => [key, String(item)]));
+}
+
+function snapshotValue(value: unknown): Record<string, unknown> | null {
+  if (!value || typeof value !== "object" || Array.isArray(value)) return null;
+  return value as Record<string, unknown>;
+}
+
+function mapHistory(row: QueryResultRow): CalendarHistoryEntry {
+  return {
+    id: stringValue(row.id),
+    operationId: stringValue(row.operation_id),
+    at: stringValue(row.at),
+    actor: stringValue(row.actor_name, stringValue(row.actor_id)),
+    actorId: stringValue(row.actor_id),
+    action: stringValue(row.action),
+    summary: stringValue(row.summary),
+    before: snapshotValue(row.before_json),
+    after: snapshotValue(row.after_json),
+  };
+}
+
+function mapAppointment(row: QueryResultRow, history: CalendarHistoryEntry[] = []): CalendarAppointment {
+  const proposalStart = row.proposal_start == null ? (row.proposal_start_at == null ? undefined : String(row.proposal_start_at)) : String(row.proposal_start);
+  const proposalEnd = row.proposal_end == null ? (row.proposal_end_at == null ? undefined : String(row.proposal_end_at)) : String(row.proposal_end);
+  return {
+    id: stringValue(row.id),
+    tenantId: stringValue(row.tenant_id),
+    version: Number(row.version),
+    kind: row.kind as CalendarAppointment["kind"],
+    start: stringValue(row.start ?? row.start_at),
+    end: stringValue(row.end ?? row.end_at),
+    clientId: row.client_id == null ? undefined : String(row.client_id),
+    caseId: row.case_id == null ? undefined : String(row.case_id),
+    propertyIds: arrayValue(row.property_ids),
+    location: stringValue(row.location),
+    note: stringValue(row.note),
+    assigneeId: stringValue(row.assignee_id),
+    assigneeName: stringValue(row.assignee_name, stringValue(row.assignee_id)),
+    status: row.status as CalendarAppointment["status"],
+    reminderMinutes: Number(row.reminder_minutes),
+    ...(proposalStart && proposalEnd ? { proposal: { start: proposalStart, end: proposalEnd } } : {}),
+    feedback: jsonObject(row.feedback),
+    followUpId: row.follow_up_id == null ? undefined : String(row.follow_up_id),
+    createdAt: stringValue(row.created_at),
+    updatedAt: stringValue(row.updated_at),
+    history,
+  };
+}
+
+const APPOINTMENT_SELECT = `
+  SELECT a.*,
+    u.name AS assignee_name,
+    to_char(a.start_at, 'YYYY-MM-DD"T"HH24:MI') AS start,
+    to_char(a.end_at, 'YYYY-MM-DD"T"HH24:MI') AS end,
+    CASE WHEN a.proposal_start_at IS NULL THEN NULL ELSE to_char(a.proposal_start_at, 'YYYY-MM-DD"T"HH24:MI') END AS proposal_start,
+    CASE WHEN a.proposal_end_at IS NULL THEN NULL ELSE to_char(a.proposal_end_at, 'YYYY-MM-DD"T"HH24:MI') END AS proposal_end,
+    to_char(a.created_at AT TIME ZONE 'Asia/Tokyo', 'YYYY-MM-DD"T"HH24:MI:SS') AS created_at,
+    to_char(a.updated_at AT TIME ZONE 'Asia/Tokyo', 'YYYY-MM-DD"T"HH24:MI:SS') AS updated_at
+  FROM public.appointments a
+  JOIN public.users u ON u.id = a.assignee_id
+`;
+
+async function loadHistory(client: PoolClient, context: RequestContext, appointmentIds: string[]): Promise<Map<string, CalendarHistoryEntry[]>> {
+  if (appointmentIds.length === 0) return new Map();
+  const result = await client.query(
+    `SELECT e.*, u.name AS actor_name,
+       to_char(e.created_at AT TIME ZONE 'Asia/Tokyo', 'YYYY-MM-DD"T"HH24:MI:SS') AS at
+       FROM public.appointment_events e
+       JOIN public.users u ON u.id = e.actor_id
+      WHERE e.tenant_id = $1 AND e.appointment_id = ANY($2::text[])
+      ORDER BY e.created_at DESC, e.id DESC`,
+    [context.tenantId, appointmentIds],
+  );
+  const history = new Map<string, CalendarHistoryEntry[]>();
+  for (const row of result.rows) {
+    const key = String(row.appointment_id);
+    const list = history.get(key) ?? [];
+    if (list.length < MAX_HISTORY) list.push(mapHistory(row));
+    history.set(key, list);
+  }
+  return history;
+}
+
+export async function listAppointments(
+  client: PoolClient,
+  context: RequestContext,
+  input: { from: string; to: string; appointmentId?: string; kinds?: string[]; statuses?: string[]; clientId?: string; propertyId?: string; caseId?: string; assigneeId?: string },
+): Promise<CalendarAppointment[]> {
+  const values: unknown[] = [context.tenantId, input.from, input.to];
+  const clauses = ["a.tenant_id = $1"];
+  if (!input.appointmentId) clauses.push("a.start_at < $3::timestamp", "a.end_at > $2::timestamp");
+  if (input.appointmentId) { values.push(input.appointmentId); clauses.push(`a.id = $${values.length}`); }
+  if (input.kinds?.length) { values.push(input.kinds); clauses.push(`a.kind = ANY($${values.length}::text[])`); }
+  if (input.statuses?.length) { values.push(input.statuses); clauses.push(`a.status = ANY($${values.length}::text[])`); }
+  if (input.clientId) { values.push(input.clientId); clauses.push(`a.client_id = $${values.length}`); }
+  if (input.propertyId) { values.push(input.propertyId); clauses.push(`$${values.length} = ANY(a.property_ids)`); }
+  if (input.caseId) { values.push(input.caseId); clauses.push(`a.case_id = $${values.length}`); }
+  if (input.assigneeId) { values.push(input.assigneeId); clauses.push(`a.assignee_id = $${values.length}`); }
+  const result = await client.query(`${APPOINTMENT_SELECT} WHERE ${clauses.join(" AND ")} ORDER BY a.start_at, a.id`, values);
+  const history = await loadHistory(client, context, result.rows.map((row) => String(row.id)));
+  return result.rows.map((row) => mapAppointment(row, history.get(String(row.id)) ?? []));
+}
+
+export async function loadAppointment(client: PoolClient, context: RequestContext, id: string, forUpdate = false): Promise<CalendarAppointment | null> {
+  const result = await client.query(`${APPOINTMENT_SELECT} WHERE a.id = $1 AND a.tenant_id = $2 ${forUpdate ? "FOR UPDATE OF a" : ""}`, [id, context.tenantId]);
+  if (!result.rows[0]) return null;
+  const history = await loadHistory(client, context, [id]);
+  return mapAppointment(result.rows[0], history.get(id) ?? []);
+}
+
+export async function loadActiveAppointments(client: PoolClient, context: RequestContext): Promise<CalendarAppointment[]> {
+  const result = await client.query(`${APPOINTMENT_SELECT} WHERE a.tenant_id = $1 AND a.status = ANY($2::text[]) ORDER BY a.start_at, a.id`, [context.tenantId, ACTIVE_STATUSES]);
+  return result.rows.map((row) => mapAppointment(row));
+}
+
+export async function loadConflictAppointments(client: PoolClient, context: RequestContext): Promise<CalendarAppointment[]> {
+  const result = await client.query("SELECT * FROM brokerdesk_private.calendar_active_conflicts($1)", [context.tenantId]);
+  return result.rows.map((row) => mapAppointment(row));
+}
+
+function sqlTimestamp(value: string): string { return `${value}:00`; }
+
+export async function insertAppointment(client: PoolClient, appointment: CalendarAppointment, createdById = appointment.assigneeId): Promise<void> {
+  await client.query(
+    `INSERT INTO public.appointments
+      (id, tenant_id, version, kind, start_at, end_at, client_id, case_id, property_ids, location, note, assignee_id, status, reminder_minutes, proposal_start_at, proposal_end_at, feedback, follow_up_id, created_by_id, created_at, updated_at)
+     VALUES ($1,$2,$3,$4,$5::timestamp,$6::timestamp,$7,$8,$9,$10,$11,$12,$13,$14,$15::timestamp,$16::timestamp,$17,$18,$19,NOW(),NOW())`,
+    [appointment.id, appointment.tenantId, appointment.version, appointment.kind, sqlTimestamp(appointment.start), sqlTimestamp(appointment.end), appointment.clientId ?? null, appointment.caseId ?? null, appointment.propertyIds, appointment.location, appointment.note, appointment.assigneeId, appointment.status, appointment.reminderMinutes, appointment.proposal ? sqlTimestamp(appointment.proposal.start) : null, appointment.proposal ? sqlTimestamp(appointment.proposal.end) : null, appointment.feedback ?? null, appointment.followUpId ?? null, createdById],
+  );
+}
+
+export async function updateAppointment(client: PoolClient, appointment: CalendarAppointment): Promise<void> {
+  await client.query(
+    `UPDATE public.appointments SET
+      version=$3, kind=$4, start_at=$5::timestamp, end_at=$6::timestamp, client_id=$7, case_id=$8,
+      property_ids=$9, location=$10, note=$11, assignee_id=$12, status=$13, reminder_minutes=$14,
+      proposal_start_at=$15::timestamp, proposal_end_at=$16::timestamp, feedback=$17, follow_up_id=$18, updated_at=NOW()
+     WHERE id=$1 AND tenant_id=$2 AND version=$19`,
+    [appointment.id, appointment.tenantId, appointment.version, appointment.kind, sqlTimestamp(appointment.start), sqlTimestamp(appointment.end), appointment.clientId ?? null, appointment.caseId ?? null, appointment.propertyIds, appointment.location, appointment.note, appointment.assigneeId, appointment.status, appointment.reminderMinutes, appointment.proposal ? sqlTimestamp(appointment.proposal.start) : null, appointment.proposal ? sqlTimestamp(appointment.proposal.end) : null, appointment.feedback ?? null, appointment.followUpId ?? null, appointment.version - 1],
+  ).then((result) => {
+    if (result.rowCount !== 1) throw new CalendarStoreError("version_conflict", "预约已被其他操作修改，请刷新后重试。", 409);
+  });
+}
+
+export async function insertEvent(client: PoolClient, input: { appointment: CalendarAppointment; operationId: string; actorId: string; source?: "human" | "ai"; action: string; summary: string; before: Record<string, unknown> | null }): Promise<void> {
+  await client.query(
+    `INSERT INTO public.appointment_events (id,tenant_id,appointment_id,operation_id,actor_id,source,action,summary,before_json,after_json)
+     VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10)`,
+    [`cal_evt_${randomUUID()}`, input.appointment.tenantId, input.appointment.id, input.operationId, input.actorId, input.source ?? "human", input.action, input.summary, input.before, appointmentSnapshot(input.appointment)],
+  );
+}
+
+function appointmentSnapshot(appointment: CalendarAppointment): Record<string, unknown> {
+  return {
+    id: appointment.id,
+    version: appointment.version,
+    kind: appointment.kind,
+    start: appointment.start,
+    end: appointment.end,
+    clientId: appointment.clientId,
+    caseId: appointment.caseId,
+    propertyIds: [...appointment.propertyIds],
+    location: appointment.location,
+    note: appointment.note,
+    assigneeId: appointment.assigneeId,
+    status: appointment.status,
+    reminderMinutes: appointment.reminderMinutes,
+    proposal: appointment.proposal,
+    feedback: appointment.feedback,
+    followUpId: appointment.followUpId,
+  };
+}
+
+export async function findIdempotency(client: PoolClient, context: RequestContext, key: string) {
+  const result = await client.query(`SELECT * FROM public.appointment_idempotency WHERE tenant_id=$1 AND key=$2 FOR UPDATE`, [context.tenantId, key]);
+  return result.rows[0] as QueryResultRow | undefined;
+}
+
+export async function insertIdempotency(client: PoolClient, input: { context: RequestContext; key: string; commandType: string; payloadHash: string; appointmentId: string; operationId: string; response: unknown }): Promise<void> {
+  await client.query(
+    `INSERT INTO public.appointment_idempotency (tenant_id,key,actor_id,command_type,payload_hash,appointment_id,operation_id,response_json)
+     VALUES ($1,$2,$3,$4,$5,$6,$7,$8)`,
+    [input.context.tenantId, input.key, input.context.userId, input.commandType, input.payloadHash, input.appointmentId, input.operationId, input.response],
+  );
+}
+
+export async function appendFollowUpInTransaction(client: PoolClient, input: { context: RequestContext; clientId: string; type: string; content: string; nextAction?: string; nextFollowUpAt: Date }): Promise<{ id: string; nextAction?: string }> {
+  const id = `followup_cal_${randomUUID()}`;
+  const result = await client.query(
+    `INSERT INTO public.follow_ups (id,tenant_id,client_id,type,content,next_action,next_follow_up_at,created_by_id)
+     VALUES ($1,$2,$3,$4,$5,$6,$7,$8) RETURNING id,next_action`,
+    [id, input.context.tenantId, input.clientId, input.type, input.content, input.nextAction ?? null, input.nextFollowUpAt, input.context.userId],
+  );
+  await client.query(`UPDATE public.clients SET last_contacted_at=NOW(), next_follow_up_at=$1, updated_at=NOW() WHERE id=$2 AND tenant_id=$3`, [input.nextFollowUpAt, input.clientId, input.context.tenantId]);
+  return { id, nextAction: result.rows[0]?.next_action == null ? undefined : String(result.rows[0].next_action) };
+}
+
+export function appointmentFromIdempotency(row: QueryResultRow): CalendarAppointment | null {
+  const raw = row.response_json as { appointment?: CalendarAppointment } | undefined;
+  return raw?.appointment ?? null;
+}
+
+export { appointmentSnapshot };

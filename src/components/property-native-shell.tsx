@@ -4,7 +4,7 @@ import { useState, type ReactNode } from "react";
 import Link from "next/link";
 import { usePathname, useSearchParams } from "next/navigation";
 import { Button, Flex, Layout, Menu, Typography, theme, type MenuProps } from "antd";
-import { ApartmentOutlined, AppstoreOutlined, FolderOpenOutlined, HomeOutlined, MenuFoldOutlined, MenuUnfoldOutlined, ProfileOutlined, TeamOutlined, UploadOutlined, PrinterOutlined, SettingOutlined } from "@ant-design/icons";
+import { ApartmentOutlined, AppstoreOutlined, CalendarOutlined, FolderOpenOutlined, HomeOutlined, MenuFoldOutlined, MenuUnfoldOutlined, ProfileOutlined, TeamOutlined, UploadOutlined, PrinterOutlined, SettingOutlined } from "@ant-design/icons";
 import { AppRouteTitle } from "./app-route-title";
 import type { Locale } from "@/lib/locale";
 
@@ -19,6 +19,7 @@ export function navigationKey(path: string, type: string | null) {
   if (["/clients","/parties"].includes(root)) return "party";
   if (["/cases","/contracts"].includes(root)) return "case";
   if (root === "/board") return "/";
+  if (root === "/calendar") return "/calendar";
   if (["/quotes","/guarantee-applications","/guarantee-forms","/guarantee-g1-slice1"].includes(root)) return "/output-center";
   if (root === "/platform") return path.startsWith("/platform/templates") ? "/platform/templates" : "/platform/accounts";
   return root;
@@ -37,7 +38,7 @@ export function PropertyNativeShell({ settings, tools, title, links, platformLin
   const icons = [<ProfileOutlined key="c"/>,<TeamOutlined key="t"/>,<HomeOutlined key="p"/>];
   const items: MenuProps["items"] = links.map(x => x.href === "/organize-center"
     ? { key: "organize", icon: <FolderOpenOutlined/>, label: node(x), children: groups.map((g,i) => ({key:g, icon: icons[i], label: node({href:"/organize-center?type="+g,label:labels[i]})})) }
-    : { key:x.href, label:node(x), icon:x.href === "/" ? <AppstoreOutlined/> : x.href === "/import-center" ? <UploadOutlined/> : x.href === "/output-center" ? <PrinterOutlined/> : <SettingOutlined/> });
+    : { key:x.href, label:node(x), icon:x.href === "/" ? <AppstoreOutlined/> : x.href === "/calendar" ? <CalendarOutlined/> : x.href === "/import-center" ? <UploadOutlined/> : x.href === "/output-center" ? <PrinterOutlined/> : <SettingOutlined/> });
   return <div className="bd-native-property-shell" data-folded={fold} data-object-editor={isObjectEditor || undefined}>
     <Layout.Header data-app-shell-top-occluder style={{paddingInline:t.paddingLG,background:t.colorBgContainer,height:52,lineHeight:"normal",borderBottom:"1px solid "+t.colorSplit}}>
       <Flex align="center" justify="space-between" gap="middle" style={{height:"100%"}}>

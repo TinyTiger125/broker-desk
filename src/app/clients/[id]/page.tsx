@@ -12,6 +12,7 @@ import { formatCurrency, formatDate, formatRelativeDays } from "@/lib/format";
 import { getClientDetailForContext } from "@/lib/data";
 import { getLocale } from "@/lib/locale";
 import { getTenantCapability, requireTenantSession } from "@/lib/tenant-session";
+import { CalendarRecordPanel } from "@/components/calendar-record-panel";
 import { capabilityHasTenantPermission } from "@/lib/tenant-permissions";
 import { createRequestContext } from "@/lib/visibility-resolver";
 import { listObjectArchiveAttachments } from "@/lib/object-attachments";
@@ -391,6 +392,8 @@ export default async function ClientDetailPage({ params, searchParams }: ClientD
           </Link>
         </div>
       </header>
+
+      <CalendarRecordPanel locale={locale} scope={{ clientId: client.id }} sourceHref={`/calendar?create=1&clientId=${encodeURIComponent(client.id)}`} />
 
       <section className="grid min-w-0 gap-4 2xl:grid-cols-[minmax(0,2fr)_minmax(18rem,1fr)]">
         <div className="min-w-0 space-y-4">

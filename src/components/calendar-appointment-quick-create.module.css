@@ -1,0 +1,393 @@
+.card {
+  container: calendar-appointment-card / inline-size;
+  display: grid;
+  gap: 1rem;
+  border: 1px solid var(--bd-line);
+  border-radius: var(--bd-radius-lg);
+  background: var(--bd-surface);
+  padding: 1rem;
+  color: var(--bd-ink);
+}
+.header,
+.footer,
+.durationRow,
+.selectedProperty,
+.propertyResult {
+  display: flex;
+  align-items: center;
+  gap: 0.75rem;
+}
+.header,
+.footer {
+  justify-content: space-between;
+}
+
+.footer {
+  position: sticky;
+  bottom: 0;
+  z-index: 1;
+  border-top: 1px solid var(--bd-line);
+  background: var(--bd-surface);
+  padding-top: 0.75rem;
+}
+
+.stickyFooter {
+  margin-inline: -1rem;
+  padding: 0.75rem 1rem 0;
+  box-shadow: 0 -0.5rem 1rem color-mix(in srgb, var(--bd-surface) 88%, transparent);
+}
+
+.eyebrow {
+  margin: 0;
+  color: var(--bd-accent-dark);
+  font-size: 0.9rem;
+  font-weight: 800;
+}
+
+.source,
+.fieldHint {
+  margin: 0.25rem 0 0;
+  color: var(--bd-muted);
+  font-size: 0.75rem;
+  line-height: 1.55;
+}
+
+.source a,
+.propertyName {
+  color: var(--bd-accent-dark);
+  font-weight: 700;
+  text-decoration: underline;
+  text-decoration-color: var(--bd-info-line);
+  text-underline-offset: 0.15em;
+}
+
+.mainGrid,
+.moreGrid {
+  display: grid;
+  gap: 0.85rem;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+}
+
+.field,
+.fieldset,
+.searchField {
+  display: grid;
+  min-width: 0;
+  gap: 0.35rem;
+  border: 0;
+  margin: 0;
+  padding: 0;
+}
+
+.fullWidth {
+  grid-column: 1 / -1;
+}
+
+.label,
+.timeField span,
+.durationLabel {
+  color: var(--bd-muted);
+  font-size: 0.75rem;
+  font-weight: 800;
+}
+
+.control,
+.textarea {
+  box-sizing: border-box;
+  width: 100%;
+  min-width: 0;
+  min-height: 2.5rem;
+  border: 1px solid var(--bd-line-strong);
+  border-radius: var(--bd-radius-sm);
+  background: var(--bd-surface);
+  color: var(--bd-ink);
+  padding: 0.55rem 0.7rem;
+  font: inherit;
+  font-size: 0.875rem;
+}
+
+.textarea {
+  min-height: 5rem;
+  resize: vertical;
+}
+
+.control:focus-visible,
+.textarea:focus-visible,
+.buttonPrimary:focus-visible,
+.buttonSecondary:focus-visible,
+.durationButton:focus-visible,
+.expandButton:focus-visible,
+.textButton:focus-visible,
+.removeButton:focus-visible,
+.propertyResult:focus-visible {
+  outline: var(--bd-focus-ring-width) solid var(--bd-focus-ring-color);
+  outline-offset: var(--bd-focus-ring-offset);
+}
+
+.timeGrid {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 0.7rem;
+}
+
+.timeGroup {
+  display: grid;
+  min-width: 0;
+  gap: 0.35rem;
+}
+
+.timeGroupLabel {
+  color: var(--bd-muted);
+  font-size: 0.75rem;
+  font-weight: 800;
+}
+
+.timeFields {
+  display: grid;
+  min-width: 0;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+  gap: 0.5rem;
+}
+
+.timeField {
+  display: grid;
+  min-width: 0;
+  gap: 0.35rem;
+}
+
+.timeSeparator {
+  display: none;
+}
+
+.durationRow {
+  flex-wrap: wrap;
+  margin-top: 0.65rem;
+}
+
+.durationButton,
+.durationCustom,
+.buttonPrimary,
+.buttonSecondary,
+.textButton,
+.removeButton,
+.expandButton {
+  min-height: 2.5rem;
+  border: 1px solid var(--bd-line-strong);
+  border-radius: var(--bd-radius-sm);
+  background: var(--bd-surface);
+  color: var(--bd-ink);
+  cursor: pointer;
+  padding: 0.55rem 0.75rem;
+  font: inherit;
+  font-size: 0.8125rem;
+  font-weight: 700;
+}
+
+.durationButton:hover,
+.durationButtonActive,
+.expandButton:hover,
+.propertyResult:hover {
+  border-color: var(--bd-accent);
+  background: var(--bd-info-bg);
+  color: var(--bd-accent-dark);
+}
+
+.durationCustom {
+  display: inline-flex;
+  align-items: center;
+  border-color: var(--bd-info-line);
+  background: var(--bd-info-bg);
+  color: var(--bd-accent-dark);
+}
+
+.propertyPicker {
+  display: grid;
+  gap: 0.6rem;
+}
+
+.propertySearchRow {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  gap: 0.5rem;
+}
+
+.propertyToggle {
+  min-height: 2.5rem;
+  border: 1px solid var(--bd-line-strong);
+  border-radius: var(--bd-radius-sm);
+  background: var(--bd-surface);
+  color: var(--bd-ink);
+  cursor: pointer;
+  padding: 0.55rem 0.75rem;
+  font: inherit;
+  font-size: 0.8125rem;
+  font-weight: 700;
+  white-space: nowrap;
+}
+
+.propertyToggle:hover,
+.propertyToggle:focus-visible {
+  border-color: var(--bd-accent);
+  background: var(--bd-info-bg);
+  color: var(--bd-accent-dark);
+}
+
+.propertyResults,
+.selectedProperties {
+  display: grid;
+  gap: 0.4rem;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.propertyResults {
+  max-height: 12rem;
+  overflow-y: auto;
+}
+
+.propertyResult {
+  justify-content: space-between;
+  width: 100%;
+  min-height: 2.5rem;
+  border-color: var(--bd-line);
+  text-align: left;
+}
+
+.propertyResult span {
+  color: var(--bd-accent-dark);
+  font-size: 0.75rem;
+}
+
+.selectedProperty {
+  min-width: 0;
+  border: 1px solid var(--bd-line);
+  border-radius: var(--bd-radius-sm);
+  background: var(--bd-surface-soft);
+  padding: 0.5rem;
+}
+
+.order {
+  display: inline-grid;
+  width: 1.5rem;
+  height: 1.5rem;
+  flex: 0 0 auto;
+  place-items: center;
+  border-radius: 50%;
+  background: var(--bd-info-bg);
+  color: var(--bd-accent-dark);
+  font-size: 0.75rem;
+  font-weight: 800;
+}
+
+.propertyName {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+.propertyActions {
+  display: flex;
+  flex: 0 0 auto;
+  flex-wrap: wrap;
+  justify-content: flex-end;
+  gap: 0.25rem;
+  margin-left: auto;
+}
+
+.textButton,
+.removeButton {
+  min-height: 2.25rem;
+  border-color: transparent;
+  background: transparent;
+  color: var(--bd-accent-dark);
+  padding-inline: 0.45rem;
+}
+
+.textButton:disabled {
+  cursor: not-allowed;
+  opacity: 0.4;
+}
+
+.removeButton {
+  color: var(--bd-danger-dark);
+}
+
+.moreSettings {
+  border-top: 1px solid var(--bd-line);
+  padding-top: 0.85rem;
+}
+
+.expandButton {
+  border-color: var(--bd-line);
+  background: var(--bd-surface-soft);
+}
+
+.moreGrid {
+  margin-top: 0.85rem;
+}
+
+.error {
+  margin: 0;
+  border: 1px solid var(--bd-danger-line);
+  border-radius: var(--bd-radius-sm);
+  background: var(--bd-danger-bg);
+  color: var(--bd-danger-dark);
+  padding: 0.65rem 0.75rem;
+  font-size: 0.8125rem;
+  font-weight: 700;
+}
+
+.buttonPrimary,
+.buttonSecondary {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+}
+
+.buttonPrimary {
+  border-color: var(--bd-accent);
+  background: var(--bd-accent);
+  color: var(--bd-surface);
+}
+
+.buttonPrimary:hover {
+  border-color: var(--bd-accent-dark);
+  background: var(--bd-accent-dark);
+}
+
+.buttonSecondary:hover {
+  border-color: var(--bd-accent);
+  background: var(--bd-info-bg);
+}
+
+.srOnly {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip: rect(0, 0, 0, 0);
+  white-space: nowrap;
+}
+
+@media (max-width: 42rem) {
+  .mainGrid,
+  .moreGrid {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .fullWidth {
+    grid-column: auto;
+  }
+
+  .propertyActions {
+    width: 100%;
+    margin-left: 2.25rem;
+    justify-content: flex-start;
+  }
+}
+
+@container calendar-appointment-card (max-width: 24rem) {
+  .timeFields {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}

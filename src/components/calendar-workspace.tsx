@@ -1,0 +1,1044 @@
+"use client";
+
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import {
+  CALENDAR_KIND_LABELS,
+  CALENDAR_STATUS_LABELS,
+  type CalendarAppointment,
+  type CalendarCommandPayload,
+  type CalendarCommandResponse,
+  type CalendarKind,
+  type CalendarOption,
+  type CalendarPendingResult,
+  type CalendarResponse,
+  type CalendarScope,
+  type CalendarStatus,
+  type CalendarView,
+} from "@/components/calendar-contract";
+import { type CalendarAppointmentDraft, type CalendarAppointmentSource } from "@/components/calendar-appointment-quick-create";
+import type { CalendarAppointmentCommand } from "@/components/calendar-appointment-summary";
+import { CalendarAppointmentPopover } from "@/components/calendar-appointment-popover";
+import { CalendarDualEditor } from "@/components/calendar-dual-editor";
+import { CalendarGrid, type CalendarGridMoveRequest, type CalendarGridResizeRequest } from "@/components/calendar-grid";
+import {
+  addWallDays,
+  composeWallDateTime,
+  datesBetween,
+  formatDateTime,
+  formatDayLabel,
+  formatMonthLabel,
+  localDateInput,
+  localTimeInput,
+  makeIdempotencyKey,
+  monthGridDates,
+  parseWallDate,
+  rangeForView,
+  safeDateCursor,
+  todayInTokyo,
+  wallDate,
+  wallDateTime,
+} from "@/components/calendar-utils";
+import styles from "@/components/calendar-workspace.module.css";
+
+type CalendarLocale = "ja" | "zh" | "ko";
+
+type CalendarWorkspaceProps = {
+  locale: CalendarLocale;
+  initialView?: CalendarView;
+  initialDate?: string;
+  initialAppointmentId?: string;
+  initialCreate?: boolean;
+  initialScope?: CalendarScope;
+};
+
+type DraftAppointment = {
+  id?: string;
+  version?: number;
+  kind: CalendarKind;
+  date: string;
+  startTime: string;
+  endDate: string;
+  endTime: string;
+  clientId: string;
+  caseId: string;
+  propertyIds: string[];
+  location: string;
+  note: string;
+  reminderMinutes: number;
+};
+
+type PendingCalendarChange = CalendarGridMoveRequest & {
+  mode: "move" | "resize";
+  rescheduleKey: string;
+  resizeKey: string;
+  proposeKey: string;
+};
+
+type CalendarPreviewDataStatus = "idle" | "loading" | "ready" | "error";
+
+type CalendarPopoverAnchor = {
+  element: HTMLElement;
+  offset?: { x: number; y: number };
+};
+
+const copy = {
+  ja: {
+    title: "予定",
+    subtitle: "来店・内見・契約対応を、顧客・物件・案件と同じ履歴で管理します。",
+    newAppointment: "予定を作成",
+    today: "今日",
+    previous: "前へ",
+    next: "次へ",
+    day: "日",
+    week: "週",
+    month: "月",
+    list: "一覧",
+    search: "予定を検索",
+    filters: "検索・絞り込み",
+    hideFilters: "検索・絞り込みを閉じる",
+    type: "種別",
+    status: "状態",
+    all: "すべて",
+    loading: "読み込み中…",
+    loadError: "予定を読み込めませんでした。ローカルサービスと権限を確認してください。",
+    empty: "この期間に予定はありません。",
+    emptyHint: "時間枠をクリックするか、「予定を作成」から登録できます。",
+    detail: "予定の詳細",
+    createDetail: "新しい予定",
+    close: "閉じる",
+    save: "保存",
+    saving: "保存中…",
+    kind: "種別",
+    date: "日付",
+    start: "開始",
+    end: "終了",
+    client: "顧客・人物",
+    noClient: "関連付けない",
+    case: "案件",
+    noCase: "案件なし",
+    properties: "物件・内見先",
+    noProperties: "関連付けない",
+    propertiesHint: "内見で複数選択すると、順番に見る内見先として記録します。",
+    location: "集合場所",
+    note: "メモ",
+    reminder: "事前通知",
+    minutes: "分前",
+    statusLabel: "現在の状態",
+    confirm: "確認済みにする",
+    startAction: "開始する",
+    propose: "日程変更を提案",
+    accept: "提案を承認",
+    reject: "提案を破棄",
+    complete: "完了にする",
+    noShow: "不参加にする",
+    cancel: "キャンセル",
+    cancelConfirm: "この予定をキャンセルしますか？履歴は保持されます。",
+    feedback: "内見先のフィードバック",
+    feedbackPlaceholder: "この物件で確認した内容",
+    saveFeedback: "フィードバックを保存",
+    noFeedbackChanges: "変更がないため、履歴は追加されません。",
+    followup: "明日のフォローを作成",
+    followupCreated: "明日の実際のフォローを作成しました。案件ステージは変更していません。",
+    noHistory: "操作履歴はありません。",
+    actor: "担当",
+    warning: "確認が必要です",
+    proposal: "日程変更の提案",
+    source: "関連先を開く",
+    noSource: "関連先なし",
+    allDay: "時間枠外",
+    suggestion: "候補",
+    error: "操作に失敗しました",
+    readOnly: "閲覧のみ",
+    notifications: "結果入力",
+    noPendingResults: "未入力の結果はありません。",
+    pendingResultHint: "終了した予定の結果を入力できます。",
+    moveTitle: "日程変更の確認",
+    moveOriginal: "元の時間",
+    moveNew: "新しい時間",
+    moveDuration: "所要時間",
+    moveObject: "対象",
+    moveNoNotification: "この操作では顧客への連絡や通知を送信しません。",
+    moveConflict: "重複がある場合は保存を停止します。",
+    moveTargetConflict: "対象日の予定と重複しているため、確認できません。",
+    moveTargetUnavailable: "対象日の予定を確認できないため、確認できません。",
+    moveCancel: "キャンセル",
+    movePropose: "日程変更を提案（元の時間を保持）",
+    moveConfirmTentative: "確認して移動（仮予定のまま）",
+    moveConfirmConfirmed: "同意済み・変更を確定",
+    moveWholeAppointment: "予約全体を移動",
+    moveTentativeHint: "仮予定の状態を保ったまま、この予約だけを移動します。",
+    moveConfirmedHint: "顧客の同意を得たことを確認して、確定予約を移動します。",
+    resizeTitle: "予定時間の調整確認",
+    resizeWholeAppointment: "予約の開始または終了を調整",
+    resizeTentativeHint: "仮予定のまま、この予約の開始または終了だけを調整します。",
+    resizeConfirmedHint: "顧客の同意を確認して、この予約の開始または終了を調整します。",
+    resizeConfirmTentative: "確認して時間を調整（仮予定のまま）",
+    resizeConfirmConfirmed: "同意済み・時間を確定",
+    resizePropose: "時間変更を提案（元の時間を保持）",
+    moveDurationChange: "所要時間の変化",
+  },
+  zh: {
+    title: "日历",
+    subtitle: "把来店、内见、合同处理与客户、物件、案件放入同一份历史。",
+    newAppointment: "新建预约",
+    today: "今天",
+    previous: "上一段",
+    next: "下一段",
+    day: "日",
+    week: "周",
+    month: "月",
+    list: "列表",
+    search: "搜索预约",
+    filters: "搜索和筛选",
+    hideFilters: "收起搜索和筛选",
+    type: "类型",
+    status: "状态",
+    all: "全部",
+    loading: "正在加载…",
+    loadError: "无法加载预约。请检查本地服务和当前权限。",
+    empty: "此期间没有预约。",
+    emptyHint: "点击时间格，或使用“新建预约”登记。",
+    detail: "预约详情",
+    createDetail: "新预约",
+    close: "关闭",
+    save: "保存",
+    saving: "保存中…",
+    kind: "类型",
+    date: "日期",
+    start: "开始",
+    end: "结束",
+    client: "客户/人物",
+    noClient: "不关联",
+    case: "案件",
+    noCase: "无案件",
+    properties: "物件/分站",
+    noProperties: "不关联",
+    propertiesHint: "内见可多选；系统按顺序记录要看的多个房源。",
+    location: "集合地点",
+    note: "备注",
+    reminder: "提前提醒",
+    minutes: "分钟前",
+    statusLabel: "当前状态",
+    confirm: "标记已确认",
+    startAction: "开始",
+    propose: "提出改期",
+    accept: "接受改期",
+    reject: "放弃提议",
+    complete: "标记完成",
+    noShow: "标记未到场",
+    cancel: "取消预约",
+    cancelConfirm: "确定取消此预约吗？历史会保留。",
+    feedback: "分站反馈",
+    feedbackPlaceholder: "记录在此物件看到的内容",
+    saveFeedback: "保存反馈",
+    noFeedbackChanges: "没有变化，不会重复写入历史。",
+    followup: "创建明天的跟进",
+    followupCreated: "已创建明天的实际跟进；没有自动改变案件阶段。",
+    noHistory: "暂无操作历史。",
+    actor: "负责人",
+    warning: "需要确认",
+    proposal: "改期提议",
+    source: "打开关联对象",
+    noSource: "未关联对象",
+    allDay: "超出时间网格",
+    suggestion: "建议",
+    error: "操作失败",
+    readOnly: "仅可查看",
+    notifications: "结果录入",
+    noPendingResults: "没有待录入结果。",
+    pendingResultHint: "可为已结束的预约录入结果。",
+    moveTitle: "确认变更日程",
+    moveOriginal: "原时间",
+    moveNew: "新时间",
+    moveDuration: "时长",
+    moveObject: "对象",
+    moveNoNotification: "此操作不会联系客户，也不会发送通知。",
+    moveConflict: "如有冲突，系统会阻止保存。",
+    moveTargetConflict: "与目标日期的预约重叠，不能确认。",
+    moveTargetUnavailable: "无法确认目标日期的预约，不能确认。",
+    moveCancel: "取消",
+    movePropose: "提出改期（保留原时段）",
+    moveConfirmTentative: "确认移动（保持暂定）",
+    moveConfirmConfirmed: "已征得同意，确认改期",
+    moveWholeAppointment: "移动整场预约",
+    moveTentativeHint: "保持暂定状态，只移动这一条预约。",
+    moveConfirmedHint: "请确认已征得客户同意后，再移动已确认预约。",
+    resizeTitle: "确认调整预约时间",
+    resizeWholeAppointment: "调整预约的开始或结束",
+    resizeTentativeHint: "保持暂定状态，只调整这一条预约的开始或结束时间。",
+    resizeConfirmedHint: "请确认已征得客户同意后，再调整已确认预约的开始或结束时间。",
+    resizeConfirmTentative: "确认调整（保持暂定）",
+    resizeConfirmConfirmed: "已征得同意，确认调整",
+    resizePropose: "提出时间调整（保留原时段）",
+    moveDurationChange: "时长变化",
+  },
+  ko: {
+    title: "일정",
+    subtitle: "방문, 매물 확인, 계약 처리를 고객·매물·안건의 같은 이력으로 관리합니다.",
+    newAppointment: "일정 만들기",
+    today: "오늘",
+    previous: "이전",
+    next: "다음",
+    day: "일",
+    week: "주",
+    month: "월",
+    list: "목록",
+    search: "일정 검색",
+    filters: "검색·필터",
+    hideFilters: "검색·필터 닫기",
+    type: "종류",
+    status: "상태",
+    all: "전체",
+    loading: "불러오는 중…",
+    loadError: "일정을 불러오지 못했습니다. 로컬 서비스와 권한을 확인하세요.",
+    empty: "이 기간에는 일정이 없습니다.",
+    emptyHint: "시간 칸을 클릭하거나 ‘일정 만들기’로 등록할 수 있습니다.",
+    detail: "일정 상세",
+    createDetail: "새 일정",
+    close: "닫기",
+    save: "저장",
+    saving: "저장 중…",
+    kind: "종류",
+    date: "날짜",
+    start: "시작",
+    end: "종료",
+    client: "고객/관계자",
+    noClient: "연결하지 않음",
+    case: "안건",
+    noCase: "안건 없음",
+    properties: "매물/방문지",
+    noProperties: "연결하지 않음",
+    propertiesHint: "여러 매물을 순서대로 보는 경우 모두 선택하세요.",
+    location: "집합 장소",
+    note: "메모",
+    reminder: "사전 알림",
+    minutes: "분 전",
+    statusLabel: "현재 상태",
+    confirm: "확정으로 표시",
+    startAction: "시작",
+    propose: "일정 변경 제안",
+    accept: "제안 수락",
+    reject: "제안 포기",
+    complete: "완료로 표시",
+    noShow: "불참으로 표시",
+    cancel: "일정 취소",
+    cancelConfirm: "이 일정을 취소할까요? 이력은 보존됩니다.",
+    feedback: "방문지 피드백",
+    feedbackPlaceholder: "이 매물에서 확인한 내용",
+    saveFeedback: "피드백 저장",
+    noFeedbackChanges: "변경이 없어 이력을 추가하지 않습니다.",
+    followup: "내일 후속 연락 만들기",
+    followupCreated: "내일의 실제 후속 연락을 만들었습니다. 안건 단계는 변경하지 않았습니다.",
+    noHistory: "작업 이력이 없습니다.",
+    actor: "담당자",
+    warning: "확인이 필요합니다",
+    proposal: "일정 변경 제안",
+    source: "연결된 항목 열기",
+    noSource: "연결된 항목 없음",
+    allDay: "시간 격자 밖",
+    suggestion: "제안",
+    error: "작업에 실패했습니다",
+    readOnly: "보기만 가능",
+    notifications: "결과 입력",
+    noPendingResults: "입력할 결과가 없습니다.",
+    pendingResultHint: "종료된 일정의 결과를 입력할 수 있습니다.",
+    moveTitle: "일정 변경 확인",
+    moveOriginal: "원래 시간",
+    moveNew: "새 시간",
+    moveDuration: "소요 시간",
+    moveObject: "대상",
+    moveNoNotification: "이 작업은 고객에게 연락하거나 알림을 보내지 않습니다.",
+    moveConflict: "충돌이 있으면 저장을 차단합니다.",
+    moveTargetConflict: "대상 날짜 일정과 겹쳐 확정할 수 없습니다.",
+    moveTargetUnavailable: "대상 날짜 일정을 확인할 수 없어 확정할 수 없습니다.",
+    moveCancel: "취소",
+    movePropose: "일정 변경 제안 (원래 시간 유지)",
+    moveConfirmTentative: "확인 후 이동 (임시 상태 유지)",
+    moveConfirmConfirmed: "동의를 얻고 변경 확정",
+    moveWholeAppointment: "일정 전체 이동",
+    moveTentativeHint: "임시 상태를 유지한 채 이 일정만 이동합니다.",
+    moveConfirmedHint: "고객 동의를 얻었는지 확인한 뒤 확정 일정을 이동합니다.",
+    resizeTitle: "일정 시간 조정 확인",
+    resizeWholeAppointment: "일정의 시작 또는 종료 조정",
+    resizeTentativeHint: "임시 상태를 유지한 채 이 일정의 시작 또는 종료만 조정합니다.",
+    resizeConfirmedHint: "고객 동의를 확인한 뒤 확정 일정의 시작 또는 종료를 조정합니다.",
+    resizeConfirmTentative: "확인 후 시간 조정 (임시 상태 유지)",
+    resizeConfirmConfirmed: "동의를 얻고 시간 변경 확정",
+    resizePropose: "시간 변경 제안 (원래 시간 유지)",
+    moveDurationChange: "소요 시간 변화",
+  },
+} as const;
+
+function labelsFor<T extends Record<CalendarLocale, string>>(locale: CalendarLocale, labels: T): string {
+  return labels[locale];
+}
+const kindEntries = Object.entries(CALENDAR_KIND_LABELS) as Array<[CalendarKind, Record<CalendarLocale, string>]>;
+const statusEntries = Object.entries(CALENDAR_STATUS_LABELS) as Array<[CalendarStatus, Record<CalendarLocale, string>]>;
+
+function emptyDraft(date = todayInTokyo(), scope: CalendarScope = {}): DraftAppointment {
+  const start = `${date}T09:00`;
+  const end = `${date}T10:00`;
+  return {
+    kind: "other",
+    date,
+    startTime: localTimeInput(start),
+    endDate: date,
+    endTime: localTimeInput(end),
+    clientId: scope.clientId ?? "",
+    caseId: scope.caseId ?? "",
+    propertyIds: scope.propertyId ? [scope.propertyId] : [],
+    location: "",
+    note: "",
+    reminderMinutes: 15,
+  };
+}
+
+function draftFromAppointment(appointment: CalendarAppointment): DraftAppointment {
+  return {
+    id: appointment.id,
+    version: appointment.version,
+    kind: appointment.kind,
+    date: localDateInput(appointment.start),
+    startTime: localTimeInput(appointment.start),
+    endDate: localDateInput(appointment.end),
+    endTime: localTimeInput(appointment.end),
+    clientId: appointment.clientId ?? "",
+    caseId: appointment.caseId ?? "",
+    propertyIds: appointment.propertyIds ?? [],
+    location: appointment.location ?? "",
+    note: appointment.note ?? "",
+    reminderMinutes: appointment.reminderMinutes ?? 15,
+  };
+}
+
+function appointmentDraftFromDraft(value: DraftAppointment): CalendarAppointmentDraft {
+  return {
+    kind: value.kind,
+    start: composeWallDateTime(value.date, value.startTime),
+    end: composeWallDateTime(value.endDate, value.endTime),
+    clientId: value.clientId,
+    caseId: value.caseId,
+    propertyIds: [...value.propertyIds],
+    location: value.location,
+    note: value.note,
+    reminderMinutes: value.reminderMinutes,
+  };
+}
+
+function draftFromAppointmentDraft(value: CalendarAppointmentDraft, base?: DraftAppointment): DraftAppointment {
+  return {
+    id: base?.id,
+    version: base?.version,
+    kind: value.kind,
+    date: localDateInput(value.start),
+    startTime: localTimeInput(value.start),
+    endDate: localDateInput(value.end),
+    endTime: localTimeInput(value.end),
+    clientId: value.clientId,
+    caseId: value.caseId,
+    propertyIds: [...value.propertyIds],
+    location: value.location,
+    note: value.note,
+    reminderMinutes: value.reminderMinutes,
+  };
+}
+
+function sourceForScope(scope: CalendarScope, data: CalendarResponse): CalendarAppointmentSource | undefined {
+  const option = (scope.caseId && data.cases.find((item) => item.id === scope.caseId))
+    ?? (scope.clientId && data.clients.find((item) => item.id === scope.clientId))
+    ?? (scope.propertyId && data.properties.find((item) => item.id === scope.propertyId));
+  return option ? { label: option.label, href: option.href } : undefined;
+}
+
+function sourceForAppointment(appointment: CalendarAppointment, data: CalendarResponse): CalendarAppointmentSource | undefined {
+  return sourceForScope({ clientId: appointment.clientId, caseId: appointment.caseId, propertyId: appointment.propertyIds[0] }, data);
+}
+
+function shiftMonth(value: string, delta: number): string {
+  const date = parseWallDate(`${value.slice(0, 7)}-01T12:00`);
+  date.setMonth(date.getMonth() + delta, 1);
+  return wallDate(date);
+}
+
+function optionLabel(options: CalendarOption[], id: string | undefined): string | undefined {
+  return id ? options.find((option) => option.id === id)?.label : undefined;
+}
+
+function appointmentMatches(appointment: CalendarAppointment, query: string, data: CalendarResponse): boolean {
+  if (!query.trim()) return true;
+  const value = [
+    appointment.location,
+    appointment.note,
+    optionLabel(data.clients, appointment.clientId),
+    optionLabel(data.cases, appointment.caseId),
+    ...appointment.propertyIds.map((id) => optionLabel(data.properties, id)),
+  ].filter(Boolean).join(" ").toLocaleLowerCase();
+  return value.includes(query.trim().toLocaleLowerCase());
+}
+
+function statusClass(status: CalendarStatus): string {
+  if (status === "confirmed" || status === "completed") return `${styles.status} ${status === "confirmed" ? styles.statusConfirmed : styles.statusCompleted}`;
+  if (status === "tentative") return `${styles.status} ${styles.statusTentative}`;
+  if (status === "cancelled" || status === "no_show") return `${styles.status} ${styles.statusDanger}`;
+  return styles.status;
+}
+
+function formatMoveDateTime(value: string, locale: CalendarLocale): string {
+  return `${formatDayLabel(value.slice(0, 10), locale)} ${value.slice(11, 16)}`;
+}
+
+function formatMoveRange(start: string, end: string, locale: CalendarLocale): string {
+  if (start.slice(0, 10) === end.slice(0, 10)) {
+    return `${formatMoveDateTime(start, locale)} — ${end.slice(11, 16)}`;
+  }
+  return `${formatMoveDateTime(start, locale)} — ${formatMoveDateTime(end, locale)}`;
+}
+
+function formatDuration(minutes: number, locale: CalendarLocale): string {
+  const hours = Math.floor(minutes / 60);
+  const remainder = minutes % 60;
+  if (locale === "ja") return hours > 0 ? `${hours}時間${remainder ? `${remainder}分` : ""}` : `${remainder}分`;
+  if (locale === "ko") return hours > 0 ? `${hours}시간${remainder ? ` ${remainder}분` : ""}` : `${remainder}분`;
+  return hours > 0 ? `${hours}小时${remainder ? `${remainder}分钟` : ""}` : `${remainder}分钟`;
+}
+
+function syncCalendarUrl(date: string, view: CalendarView): void {
+  if (typeof window === "undefined") return;
+  const url = new URL(window.location.href);
+  url.searchParams.set("date", date);
+  url.searchParams.set("view", view);
+  window.history.replaceState(window.history.state, "", `${url.pathname}${url.search}${url.hash}`);
+}
+
+function moveAppointmentLabel(appointment: CalendarAppointment, data: CalendarResponse, locale: CalendarLocale): string {
+  const kind = labelsFor(locale, CALENDAR_KIND_LABELS[appointment.kind]);
+  const client = optionLabel(data.clients, appointment.clientId);
+  return [kind, client].filter(Boolean).join(" · ") || kind;
+}
+
+function moveObjectLabel(appointment: CalendarAppointment, data: CalendarResponse, locale: CalendarLocale, wholeAppointmentLabel: string): string {
+  const caseLabel = optionLabel(data.cases, appointment.caseId);
+  const propertyLabels = appointment.propertyIds.map((id) => optionLabel(data.properties, id)).filter((label): label is string => Boolean(label));
+  const propertySummary = propertyLabels.length <= 1
+    ? propertyLabels[0]
+    : locale === "ja"
+      ? `${propertyLabels[0]} ほか${propertyLabels.length - 1}件（全${propertyLabels.length}件）`
+      : locale === "ko"
+        ? `${propertyLabels[0]} 외 ${propertyLabels.length - 1}건 (총 ${propertyLabels.length}건)`
+        : `${propertyLabels[0]} 等${propertyLabels.length - 1}项（共${propertyLabels.length}项）`;
+  const casePrefix = locale === "ja" ? "案件" : locale === "ko" ? "안건" : "案件";
+  const propertyPrefix = locale === "ja" ? "物件" : locale === "ko" ? "매물" : "物件";
+  const details = [
+    caseLabel ? `${casePrefix}：${caseLabel}` : null,
+    propertySummary ? `${propertyPrefix}：${propertySummary}` : null,
+  ].filter(Boolean);
+  return [...details, `（${wholeAppointmentLabel}）`].join(" · ");
+}
+
+export function CalendarWorkspace({ locale, initialView, initialDate, initialAppointmentId, initialCreate = false, initialScope = {} }: CalendarWorkspaceProps) {
+  const text = copy[locale];
+  const [view, setView] = useState<CalendarView>(initialView ?? "week");
+  const [cursor, setCursor] = useState(safeDateCursor(initialDate));
+  const [data, setData] = useState<CalendarResponse | null>(null);
+  const [previewData, setPreviewData] = useState<CalendarResponse | null>(null);
+  const [previewDataStatus, setPreviewDataStatus] = useState<CalendarPreviewDataStatus>("idle");
+  const [loading, setLoading] = useState(true);
+  const [error, setError] = useState<string | null>(null);
+  const [reloadToken, setReloadToken] = useState(0);
+  const [query, setQuery] = useState("");
+  const [kindFilter, setKindFilter] = useState<CalendarKind | "">("");
+  const [statusFilter, setStatusFilter] = useState<CalendarStatus | "">("");
+  const [filtersOpen, setFiltersOpen] = useState(false);
+  const [selectedId, setSelectedId] = useState(initialAppointmentId);
+  const [draft, setDraft] = useState<DraftAppointment | null>(null);
+  const [popoverAnchor, setPopoverAnchor] = useState<CalendarPopoverAnchor | null>(null);
+  const [fullEditorOpen, setFullEditorOpen] = useState(false);
+  const [notificationsOpen, setNotificationsOpen] = useState(false);
+  const [pendingOpenId, setPendingOpenId] = useState<string | null>(null);
+  const [moveRequest, setMoveRequest] = useState<PendingCalendarChange | null>(null);
+  const [previewCursor, setPreviewCursor] = useState<string | null>(null);
+  const [initialCreateOpened, setInitialCreateOpened] = useState(false);
+  const [busy, setBusy] = useState(false);
+  const [message, setMessage] = useState<{ tone: "error" | "warning" | "success"; text: string } | null>(null);
+  const interactionAnchorRef = useRef<CalendarPopoverAnchor | null>(null);
+  const notificationButtonRef = useRef<HTMLButtonElement | null>(null);
+
+  useEffect(() => {
+    if (!initialView && window.matchMedia("(max-width: 768px)").matches) setView("day");
+  }, [initialView]);
+
+  const range = useMemo(() => rangeForView(cursor, view), [cursor, view]);
+  const calendarFetchRange = useMemo(() => {
+    if (view === "day") return { from: addWallDays(range.from, -1), to: addWallDays(range.to, 1) };
+    if (view === "week") return { from: addWallDays(range.from, -7), to: addWallDays(range.to, 7) };
+    if (view === "month") {
+      const grid = monthGridDates(cursor);
+      return { from: grid[0], to: addWallDays(grid[grid.length - 1], 1) };
+    }
+    return range;
+  }, [cursor, range, view]);
+  const loadedCalendarDays = useMemo(() => datesBetween(calendarFetchRange.from, calendarFetchRange.to), [calendarFetchRange]);
+  const loadData = useCallback(async (signal?: AbortSignal) => {
+    setLoading(true);
+    setError(null);
+    try {
+      const params = new URLSearchParams({ view, from: calendarFetchRange.from, to: calendarFetchRange.to, timezone: "Asia/Tokyo" });
+      const response = await fetch(`/api/calendar?${params.toString()}`, { cache: "no-store", signal });
+      const body = await response.json().catch(() => null) as CalendarResponse | { error?: string } | null;
+      if (!response.ok) throw new Error(body && "error" in body && body.error ? body.error : text.loadError);
+      setData(body as CalendarResponse);
+    } catch (cause) {
+      if (cause instanceof DOMException && cause.name === "AbortError") return;
+      setError(cause instanceof Error ? cause.message : text.loadError);
+      setData(null);
+    } finally {
+      setLoading(false);
+    }
+  }, [calendarFetchRange.from, calendarFetchRange.to, text.loadError, view]);
+
+  useEffect(() => {
+    const controller = new AbortController();
+    void loadData(controller.signal);
+    return () => controller.abort();
+  }, [loadData, reloadToken]);
+
+  useEffect(() => {
+    const target = view === "month" && previewCursor && previewCursor.slice(0, 7) !== cursor.slice(0, 7) ? previewCursor : null;
+    if (!target) {
+      setPreviewData(null);
+      setPreviewDataStatus("idle");
+      return;
+    }
+    const controller = new AbortController();
+    const grid = monthGridDates(target);
+    const params = new URLSearchParams({ view: "month", from: grid[0], to: addWallDays(grid[grid.length - 1], 1), timezone: "Asia/Tokyo" });
+    setPreviewData(null);
+    setPreviewDataStatus("loading");
+    void fetch(`/api/calendar?${params.toString()}`, { cache: "no-store", signal: controller.signal })
+      .then(async (response) => {
+        const body = await response.json().catch(() => null) as CalendarResponse | { error?: string } | null;
+        if (!response.ok || !body || !("appointments" in body)) throw new Error(body && "error" in body && body.error ? body.error : text.loadError);
+        setPreviewData(body);
+        setPreviewDataStatus("ready");
+      })
+      .catch((cause) => {
+        if (cause instanceof DOMException && cause.name === "AbortError") return;
+        setPreviewData(null);
+        setPreviewDataStatus("error");
+      });
+    return () => controller.abort();
+  }, [cursor, previewCursor, text.loadError, view]);
+
+  const selected = data?.appointments.find((appointment) => appointment.id === selectedId);
+  const filteredAppointments = useMemo(() => {
+    if (!data) return [];
+    return data.appointments.filter((appointment) => {
+      if (kindFilter && appointment.kind !== kindFilter) return false;
+      if (statusFilter && appointment.status !== statusFilter) return false;
+      return appointmentMatches(appointment, query, data);
+    });
+  }, [data, kindFilter, query, statusFilter]);
+
+  useEffect(() => {
+    if (selected && !draft) {
+      setDraft(draftFromAppointment(selected));
+    }
+  }, [draft, selected]);
+
+  useEffect(() => {
+    if (initialCreate && !initialCreateOpened && !draft) {
+      setInitialCreateOpened(true);
+      setDraft(emptyDraft(safeDateCursor(initialDate), initialScope));
+    }
+  }, [draft, initialCreate, initialCreateOpened, initialDate, initialScope]);
+
+  function captureCalendarAnchor(target: EventTarget | null, clientX?: number, clientY?: number) {
+    if (!(target instanceof Element)) return;
+    const anchor = target.closest<HTMLElement>("[data-calendar-appointment], [data-calendar-day-track], [data-calendar-month-cell]");
+    if (!anchor) return;
+    const rect = anchor.getBoundingClientRect();
+    const hasPointer = Number.isFinite(clientX) && Number.isFinite(clientY);
+    interactionAnchorRef.current = {
+      element: anchor,
+      offset: hasPointer ? { x: (clientX as number) - rect.left, y: (clientY as number) - rect.top } : undefined,
+    };
+  }
+
+  function currentCalendarAnchor(): CalendarPopoverAnchor | null {
+    const activeElement = document.activeElement;
+    if (activeElement instanceof Element) {
+      const anchor = activeElement.closest<HTMLElement>("[data-calendar-appointment], [data-calendar-day-track], [data-calendar-month-cell]");
+      if (anchor && interactionAnchorRef.current?.element !== anchor) return { element: anchor };
+    }
+    if (interactionAnchorRef.current?.element.isConnected) return interactionAnchorRef.current;
+    if (activeElement instanceof Element) {
+      const anchor = activeElement.closest<HTMLElement>("[data-calendar-appointment], [data-calendar-day-track], [data-calendar-month-cell]");
+      if (anchor) return { element: anchor };
+    }
+    return null;
+  }
+
+  function openNewAppointment(date = cursor, startTime = "09:00", scope: CalendarScope = initialScope, selectedEnd?: string, anchor?: CalendarPopoverAnchor | HTMLElement | null) {
+    const next = emptyDraft(date, scope);
+    next.startTime = startTime;
+    if (selectedEnd) {
+      next.endDate = localDateInput(selectedEnd);
+      next.endTime = localTimeInput(selectedEnd);
+    }
+    const start = parseWallDate(`${date}T${startTime}`);
+    if (!selectedEnd) {
+      start.setMinutes(start.getMinutes() + 60);
+      next.endDate = wallDate(start);
+      next.endTime = localTimeInput(wallDateTime(start));
+    }
+    setSelectedId(undefined);
+    setMessage(null);
+    setDraft(next);
+    setFullEditorOpen(false);
+    const nextAnchor = anchor instanceof HTMLElement ? { element: anchor } : anchor ?? currentCalendarAnchor();
+    interactionAnchorRef.current = nextAnchor;
+    setPopoverAnchor(nextAnchor);
+  }
+
+  function openAppointment(appointment: CalendarAppointment, anchor?: CalendarPopoverAnchor | HTMLElement | null) {
+    setSelectedId(appointment.id);
+    setDraft(draftFromAppointment(appointment));
+    setMessage(null);
+    setFullEditorOpen(false);
+    const nextAnchor = anchor instanceof HTMLElement ? { element: anchor } : anchor ?? currentCalendarAnchor();
+    interactionAnchorRef.current = nextAnchor;
+    setPopoverAnchor(nextAnchor);
+  }
+
+  async function openPendingResult(item: CalendarPendingResult, anchor?: HTMLElement) {
+    setNotificationsOpen(false);
+    setPendingOpenId(item.appointmentId);
+    setMessage(null);
+    try {
+      const current = data?.appointments.find((appointment) => appointment.id === item.appointmentId);
+      if (current) {
+        setSelectedId(current.id);
+        setDraft(draftFromAppointment(current));
+        setFullEditorOpen(true);
+        const nextAnchor = anchor ? { element: anchor } : currentCalendarAnchor();
+        interactionAnchorRef.current = nextAnchor;
+        setPopoverAnchor(nextAnchor);
+        return;
+      }
+      const params = new URLSearchParams({ view, from: range.from, to: range.to, timezone: "Asia/Tokyo", appointmentId: item.appointmentId });
+      const response = await fetch(`/api/calendar?${params.toString()}`, { cache: "no-store" });
+      const body = await response.json().catch(() => null) as CalendarResponse | { error?: string } | null;
+      if (!response.ok || !body || !("appointments" in body)) throw new Error(body && "error" in body && body.error ? body.error : text.loadError);
+      const appointment = body.appointments.find((candidate) => candidate.id === item.appointmentId);
+      if (!appointment) throw new Error(text.loadError);
+      setData((currentData) => currentData ? { ...currentData, appointments: [...currentData.appointments.filter((candidate) => candidate.id !== appointment.id), appointment] } : body);
+      setSelectedId(appointment.id);
+      setDraft(draftFromAppointment(appointment));
+      setFullEditorOpen(true);
+      const nextAnchor = anchor ? { element: anchor } : currentCalendarAnchor();
+      interactionAnchorRef.current = nextAnchor;
+      setPopoverAnchor(nextAnchor);
+    } catch (cause) {
+      setMessage({ tone: "error", text: cause instanceof Error ? cause.message : text.loadError });
+    } finally {
+      setPendingOpenId(null);
+    }
+  }
+
+  function shiftCursor(delta: number) {
+    setCursor(view === "month" ? shiftMonth(cursor, delta) : addWallDays(cursor, delta * (view === "week" ? 7 : 1)));
+  }
+
+  function closeDrawer() {
+    setDraft(null);
+    setSelectedId(undefined);
+    setPopoverAnchor(null);
+    interactionAnchorRef.current = null;
+    setFullEditorOpen(false);
+    setMessage(null);
+  }
+
+  function closeFullEditor() {
+    setFullEditorOpen(false);
+  }
+
+  useEffect(() => {
+    if (!moveRequest) return;
+    function handleKeyDown(event: KeyboardEvent) {
+      if (event.key !== "Escape") return;
+      event.preventDefault();
+      setMoveRequest(null);
+    }
+    window.addEventListener("keydown", handleKeyDown);
+    return () => window.removeEventListener("keydown", handleKeyDown);
+  }, [moveRequest]);
+
+  async function postCommand(type: string, payload: CalendarCommandPayload, expectedVersion?: number, afterSuccess?: (result: CalendarCommandResponse) => void, rethrow = false, commandId = selectedId, idempotencyKey = makeIdempotencyKey(type), syncAppointment = true) {
+    setBusy(true);
+    setMessage(null);
+    try {
+      const response = await fetch("/api/calendar/commands", {
+        method: "POST",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify({ type, id: commandId, expectedVersion, idempotencyKey, payload }),
+      });
+      const result = await response.json().catch(() => null) as CalendarCommandResponse | null;
+      if (!response.ok) {
+        const failure = result && !result.ok ? result : null;
+        const detail = [failure?.error, ...(failure?.suggestions ?? [])].filter(Boolean).join(" ");
+        throw new Error(detail || text.error);
+      }
+      if (!result || !result.ok) {
+        const detail = result && !result.ok ? [result.error, ...(result.suggestions ?? [])].filter(Boolean).join(" ") : text.error;
+        throw new Error(detail || text.error);
+      }
+      if (result.warnings?.length) setMessage({ tone: "warning", text: result.warnings.join(" ") });
+      else setMessage({ tone: "success", text: locale === "zh" ? "已保存。" : locale === "ko" ? "저장했습니다." : "保存しました。" });
+      afterSuccess?.(result);
+      if (syncAppointment && result.appointment) {
+        setSelectedId(result.appointment.id);
+        setDraft(draftFromAppointment(result.appointment));
+      }
+      setReloadToken((value) => value + 1);
+    } catch (cause) {
+      setMessage({ tone: "error", text: cause instanceof Error ? cause.message : text.error });
+      if (rethrow) throw cause;
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  function buildAppointmentPayload(value: CalendarAppointmentDraft): CalendarCommandPayload {
+    return {
+      kind: value.kind,
+      start: value.start,
+      end: value.end,
+      clientId: value.clientId || undefined,
+      caseId: value.caseId || undefined,
+      propertyIds: value.propertyIds,
+      location: value.location,
+      note: value.note,
+      reminderMinutes: value.reminderMinutes,
+      assigneeId: data?.actorId ?? "",
+    };
+  }
+
+  function submitQuickCreate(value: CalendarAppointmentDraft) {
+    return postCommand("create", buildAppointmentPayload(value));
+  }
+
+  function submitQuickCreateForEditor(value: CalendarAppointmentDraft) {
+    return postCommand("create", buildAppointmentPayload(value), undefined, undefined, true);
+  }
+
+  function updateFromSummary(value: CalendarAppointmentDraft) {
+    if (!selected) return;
+    return postCommand("update", buildAppointmentPayload(value), selected.version, undefined, true);
+  }
+
+  function proposeFromSummary(value: CalendarAppointmentDraft) {
+    if (!selected) return;
+    return postCommand("propose", { start: value.start, end: value.end }, selected.version, undefined, true);
+  }
+
+  function requestMove(request: CalendarGridMoveRequest) {
+    if (!data || !["tentative", "confirmed"].includes(request.appointment.status) || request.appointment.proposal || request.appointment.can?.write === false) return;
+    setMessage(null);
+    setMoveRequest({ ...request, mode: "move", rescheduleKey: makeIdempotencyKey("reschedule"), resizeKey: makeIdempotencyKey("resize"), proposeKey: makeIdempotencyKey("propose") });
+  }
+
+  function requestResize(request: CalendarGridResizeRequest) {
+    if (!data || !["tentative", "confirmed"].includes(request.appointment.status) || request.appointment.proposal || request.appointment.can?.write === false) return;
+    const startChanged = request.start !== request.appointment.start;
+    const endChanged = request.end !== request.appointment.end;
+    if (startChanged === endChanged) return;
+    setMessage(null);
+    setMoveRequest({ ...request, mode: "resize", rescheduleKey: makeIdempotencyKey("reschedule"), resizeKey: makeIdempotencyKey("resize"), proposeKey: makeIdempotencyKey("propose") });
+  }
+
+  async function submitMove(confirmation: "tentative" | "customer_confirmed") {
+    if (!moveRequest || busy) return;
+    const request = moveRequest;
+    try {
+      await postCommand(
+        request.mode === "resize" ? "resize" : "reschedule",
+        { start: request.start, end: request.end, confirmation },
+        request.appointment.version,
+        () => {
+          setMoveRequest(null);
+          const nextDate = request.start.slice(0, 10);
+          setCursor(nextDate);
+          if (view === "day" || view === "week" || view === "month") syncCalendarUrl(nextDate, view);
+        },
+        true,
+        request.appointment.id,
+        request.mode === "resize" ? request.resizeKey : request.rescheduleKey,
+        false,
+      );
+    } catch {
+      // Keep the confirmation open and leave the original appointment untouched.
+    }
+  }
+
+  async function submitMoveProposal() {
+    if (!moveRequest || busy) return;
+    const request = moveRequest;
+    try {
+      await postCommand(
+        "propose",
+        { start: request.start, end: request.end },
+        request.appointment.version,
+        () => setMoveRequest(null),
+        true,
+        request.appointment.id,
+        request.proposeKey,
+        false,
+      );
+    } catch {
+      // Keep the confirmation open and leave the original appointment untouched.
+    }
+  }
+
+  function runSimpleCommand(type: CalendarAppointmentCommand, payload: CalendarCommandPayload = {}) {
+    if (!selected) return;
+    void postCommand(type, payload, selected.version);
+  }
+
+  function renderList() {
+    if (filteredAppointments.length === 0) return <EmptyState text={text.empty} hint={text.emptyHint} />;
+    return <div className={styles.calendarScroll}><table className={styles.listTable}><thead><tr><th>{text.date}</th><th>{text.kind}</th><th>{text.client}</th><th>{text.status}</th><th>{text.location}</th></tr></thead><tbody>{[...filteredAppointments].sort((a, b) => a.start.localeCompare(b.start)).map((appointment) => <tr key={appointment.id}><td><button type="button" className="font-bold text-[#173b9f] underline-offset-4 hover:underline" onClick={(event) => openAppointment(appointment, event.currentTarget)}>{formatDateTime(appointment.start, locale)}<span className="block text-xs font-normal text-slate-500">{appointment.end.slice(11, 16)}</span></button>{appointment.proposal ? <span className={styles.proposalInline}>{text.suggestion}: {formatDateTime(appointment.proposal.start, locale)}</span> : null}</td><td>{labelsFor(locale, CALENDAR_KIND_LABELS[appointment.kind])}</td><td>{optionLabel(data?.clients ?? [], appointment.clientId) ?? "—"}</td><td><span className={statusClass(appointment.status)}>{labelsFor(locale, CALENDAR_STATUS_LABELS[appointment.status])}</span></td><td>{appointment.location || "—"}</td></tr>)}</tbody></table></div>;
+  }
+
+  const days = view === "day" ? [cursor] : view === "month" ? monthGridDates(cursor) : datesBetween(range.from, range.to);
+  const displayRange = previewCursor ? rangeForView(previewCursor, view) : range;
+  const rangeLabel = view === "month" ? formatMonthLabel(previewCursor ?? cursor, locale) : `${formatDayLabel(displayRange.from, locale)}${view === "day" ? "" : ` — ${formatDayLabel(addWallDays(displayRange.to, -1), locale)}`}`;
+
+  return <div className={`${styles.shell} space-y-4`}>
+    <header className="flex flex-wrap items-end justify-between gap-4">
+      <div><h1 className="mt-1 text-3xl font-black tracking-tight text-slate-950">{text.title}</h1><p className="mt-2 max-w-3xl text-sm font-semibold leading-6 text-slate-600">{text.subtitle}</p></div>
+      <button type="button" className={`${styles.button} ${styles.buttonPrimary}`} onClick={(event) => openNewAppointment(cursor, "09:00", initialScope, undefined, event.currentTarget)}>{text.newAppointment}</button>
+    </header>
+    <section className={styles.toolbar} aria-label={text.title}>
+      <div className={styles.toolbarTop}><div className={styles.toolbarActions}><button type="button" className={styles.button} onClick={() => { setPreviewCursor(null); setCursor(todayInTokyo()); }}>{text.today}</button><button type="button" className={styles.button} onClick={() => { setPreviewCursor(null); shiftCursor(-1); }} aria-label={text.previous}>{text.previous}</button><button type="button" className={styles.button} onClick={() => { setPreviewCursor(null); shiftCursor(1); }} aria-label={text.next}>{text.next}</button><strong className={styles.rangeLabel}>{rangeLabel}</strong></div><div className={styles.toolbarTools}><div className={styles.viewSwitch} role="tablist" aria-label={text.title}>{(["day", "week", "month", "list"] as CalendarView[]).map((item) => <button key={item} type="button" role="tab" aria-selected={view === item} className={`${styles.viewButton} ${view === item ? styles.viewButtonActive : ""}`} onClick={() => { setPreviewCursor(null); setView(item); }}>{text[item]}</button>)}</div><CalendarNotifications locale={locale} text={text} pendingResults={data?.pendingResults ?? []} open={notificationsOpen} pendingOpenId={pendingOpenId} buttonRef={notificationButtonRef} onToggle={() => setNotificationsOpen((value) => !value)} onOpen={openPendingResult} /><button type="button" className={styles.button} aria-expanded={filtersOpen} onClick={() => setFiltersOpen((value) => !value)}>{filtersOpen ? text.hideFilters : text.filters}</button></div></div>
+      {filtersOpen || query || kindFilter || statusFilter ? <div className={styles.toolbarFilters}><div className={styles.toolbarGroup}><label className={styles.toolbarLabel} htmlFor="calendar-search">{text.search}</label><input id="calendar-search" className={styles.toolbarInput} value={query} onChange={(event) => setQuery(event.target.value)} placeholder={text.search} /></div><div className={styles.toolbarGroup}><label className={styles.toolbarLabel} htmlFor="calendar-kind">{text.type}</label><select id="calendar-kind" className={styles.toolbarSelect} value={kindFilter} onChange={(event) => setKindFilter(event.target.value as CalendarKind | "")}><option value="">{text.all}</option>{kindEntries.map(([key, value]) => <option key={key} value={key}>{labelsFor(locale, value)}</option>)}</select></div><div className={styles.toolbarGroup}><label className={styles.toolbarLabel} htmlFor="calendar-status">{text.status}</label><select id="calendar-status" className={styles.toolbarSelect} value={statusFilter} onChange={(event) => setStatusFilter(event.target.value as CalendarStatus | "")}><option value="">{text.all}</option>{statusEntries.map(([key, value]) => <option key={key} value={key}>{labelsFor(locale, value)}</option>)}</select></div></div> : null}
+    </section>
+    {message ? <div className={`${styles.message} ${message.tone === "error" ? styles.errorMessage : ""}`} role={message.tone === "error" ? "alert" : "status"}>{message.text}</div> : null}
+    {loading ? <div className={styles.emptyState}>{text.loading}</div> : error ? <div className={`${styles.message} ${styles.errorMessage}`} role="alert">{error || text.loadError}</div> : data ? <section className={styles.calendarSurface} aria-label={text.title}><div className={styles.calendarInteractionSurface} onPointerMoveCapture={(event) => captureCalendarAnchor(event.target, event.clientX, event.clientY)} onPointerUpCapture={(event) => captureCalendarAnchor(event.target, event.clientX, event.clientY)} onClickCapture={(event) => captureCalendarAnchor(event.target, event.clientX, event.clientY)} onKeyDownCapture={() => { interactionAnchorRef.current = null; }}>{view === "list" ? renderList() : <CalendarGrid view={view} cursor={cursor} days={days} appointments={filteredAppointments} conflictAppointments={data.appointments} loadedDays={loadedCalendarDays} previewAppointments={previewData?.appointments} previewConflictAppointments={previewData?.appointments} previewDataStatus={previewDataStatus} locale={locale} onSelect={(selection) => openNewAppointment(localDateInput(selection.start), localTimeInput(selection.start), initialScope, selection.end, currentCalendarAnchor())} onOpen={(appointment) => openAppointment(appointment, currentCalendarAnchor())} onMove={requestMove} onResize={requestResize} onPreviewCursorChange={setPreviewCursor} getLabel={(appointment) => { const client = optionLabel(data.clients, appointment.clientId); const kind = labelsFor(locale, CALENDAR_KIND_LABELS[appointment.kind]); return client ? `${client} · ${kind}` : kind; }} />}</div></section> : null}
+    {moveRequest && data ? <CalendarMoveDialog request={moveRequest} data={data} locale={locale} text={text} busy={busy} error={message?.tone === "error" ? message.text : null} onClose={() => setMoveRequest(null)} onConfirm={submitMove} onPropose={submitMoveProposal} /> : null}
+    {draft && data && !fullEditorOpen ? <CalendarAppointmentPopover locale={locale} view={view} draft={appointmentDraftFromDraft(draft)} appointment={selected} clients={data.clients} cases={data.cases} properties={data.properties} source={selected ? sourceForAppointment(selected, data) : sourceForScope({ clientId: draft.clientId, caseId: draft.caseId, propertyId: draft.propertyIds[0] }, data)} anchorElement={popoverAnchor?.element ?? null} anchorOffset={popoverAnchor?.offset} busy={busy} message={message} onClose={closeDrawer} onMoreOptions={() => setFullEditorOpen(true)} onOpenFull={() => setFullEditorOpen(true)} onChange={(value) => setDraft(draftFromAppointmentDraft(value, draft))} onSave={selected ? updateFromSummary : submitQuickCreate} onProposeTime={selected ? proposeFromSummary : undefined} onCommand={selected ? runSimpleCommand : undefined} /> : null}
+    {draft && data && fullEditorOpen ? <CalendarDualEditor draft={appointmentDraftFromDraft(draft)} appointment={selected} data={data} locale={locale} source={selected ? sourceForAppointment(selected, data) : sourceForScope({ clientId: draft.clientId, caseId: draft.caseId, propertyId: draft.propertyIds[0] }, data)} busy={busy} message={message} onClose={closeFullEditor} onDiscard={closeDrawer} onChange={(value) => setDraft(draftFromAppointmentDraft(value, draft))} onSave={selected ? updateFromSummary : submitQuickCreateForEditor} onProposeTime={selected ? proposeFromSummary : undefined} onCommand={selected ? runSimpleCommand : undefined} /> : null}
+  </div>;
+}
+
+function EmptyState({ text, hint }: { text: string; hint: string }) {
+  return <div className={styles.emptyState}><p className="font-bold text-slate-700">{text}</p><p className="mt-1 text-sm text-slate-500">{hint}</p></div>;
+}
+
+function BellIcon() {
+  return <svg viewBox="0 0 20 20" aria-hidden="true" focusable="false"><path d="M5 8.5a5 5 0 0 1 10 0c0 4 1.5 4.5 1.5 5.5h-13C3.5 13 5 12.5 5 8.5ZM8 16h4" /></svg>;
+}
+
+function CalendarNotifications({ locale, text, pendingResults, open, pendingOpenId, buttonRef, onToggle, onOpen }: {
+  locale: CalendarLocale;
+  text: (typeof copy)[CalendarLocale];
+  pendingResults: CalendarPendingResult[];
+  open: boolean;
+  pendingOpenId: string | null;
+  buttonRef: { current: HTMLButtonElement | null };
+  onToggle: () => void;
+  onOpen: (item: CalendarPendingResult, anchor?: HTMLElement) => void | Promise<void>;
+}) {
+  const firstItemRef = useRef<HTMLButtonElement | null>(null);
+  const grouped = useMemo(() => {
+    const groups = new Map<string, CalendarPendingResult[]>();
+    for (const item of pendingResults) groups.set(item.start.slice(0, 10), [...(groups.get(item.start.slice(0, 10)) ?? []), item]);
+    return [...groups.entries()];
+  }, [pendingResults]);
+
+  useEffect(() => {
+    if (!open) return;
+    firstItemRef.current?.focus();
+    function handleKeyDown(event: KeyboardEvent) {
+      if (event.key !== "Escape") return;
+      event.preventDefault();
+      onToggle();
+      requestAnimationFrame(() => buttonRef.current?.focus());
+    }
+    window.addEventListener("keydown", handleKeyDown);
+    return () => window.removeEventListener("keydown", handleKeyDown);
+  }, [buttonRef, onToggle, open]);
+
+  return <div className={styles.notificationAnchor}>
+    <button ref={buttonRef} type="button" className={`${styles.button} ${styles.notificationButton}`} aria-label={`${text.notifications} (${pendingResults.length})`} aria-haspopup="dialog" aria-expanded={open} onClick={onToggle}>
+      <BellIcon />
+      <span>{text.notifications}</span>
+      {pendingResults.length > 0 ? <span className={styles.notificationBadge}>{pendingResults.length > 99 ? "99+" : pendingResults.length}</span> : null}
+    </button>
+    {open ? <div className={styles.notificationPopover} role="dialog" aria-label={text.notifications}>
+      <div className={styles.notificationHeader}><strong>{text.notifications}</strong><span>{pendingResults.length > 99 ? "99+" : pendingResults.length}</span></div>
+      <p className={styles.notificationHint}>{text.pendingResultHint}</p>
+      {pendingResults.length === 0 ? <div className={styles.notificationEmpty}>{text.noPendingResults}</div> : <div className={styles.notificationList}>
+        {grouped.map(([date, items]) => <section key={date} className={styles.notificationDay}><h3>{formatDayLabel(date, locale)}</h3>{items.map((item, index) => <button key={item.appointmentId} ref={index === 0 && date === grouped[0]?.[0] ? firstItemRef : undefined} type="button" className={styles.notificationItem} disabled={pendingOpenId === item.appointmentId} onClick={(event) => void onOpen(item, event.currentTarget)}><span className={styles.notificationTime}>{item.start.slice(11, 16)}–{item.end.slice(11, 16)}</span><span className={styles.notificationType}>{labelsFor(locale, CALENDAR_KIND_LABELS[item.kind])}</span><span className={styles.notificationClient}>{item.clientLabel ?? text.noClient}</span></button>)}</section>)}
+      </div>}
+    </div> : null}
+  </div>;
+}
+
+function CalendarMoveDialog({ request, data, locale, text, busy, error, onClose, onConfirm, onPropose }: {
+  request: PendingCalendarChange;
+  data: CalendarResponse;
+  locale: CalendarLocale;
+  text: (typeof copy)[CalendarLocale];
+  busy: boolean;
+  error: string | null;
+  onClose: () => void;
+  onConfirm: (confirmation: "tentative" | "customer_confirmed") => void;
+  onPropose: () => void;
+}) {
+  const originalDurationMinutes = Math.round((parseWallDate(request.appointment.end).getTime() - parseWallDate(request.appointment.start).getTime()) / 60_000);
+  const newDurationMinutes = Math.round((parseWallDate(request.end).getTime() - parseWallDate(request.start).getTime()) / 60_000);
+  const durationDeltaMinutes = newDurationMinutes - originalDurationMinutes;
+  const confirmation = request.appointment.status === "tentative" ? "tentative" : "customer_confirmed";
+  const appointmentLabel = moveAppointmentLabel(request.appointment, data, locale);
+  const objectLabel = moveObjectLabel(request.appointment, data, locale, request.mode === "resize" ? text.resizeWholeAppointment : text.moveWholeAppointment);
+  const durationChange = `${formatDuration(originalDurationMinutes, locale)} → ${formatDuration(newDurationMinutes, locale)}${durationDeltaMinutes === 0 ? "" : ` (${durationDeltaMinutes > 0 ? "+" : "−"}${formatDuration(Math.abs(durationDeltaMinutes), locale)})`}`;
+  const dialogTitle = request.mode === "resize" ? text.resizeTitle : text.moveTitle;
+  const proposeLabel = request.mode === "resize" ? text.resizePropose : text.movePropose;
+  const confirmLabel = request.mode === "resize"
+    ? confirmation === "tentative" ? text.resizeConfirmTentative : text.resizeConfirmConfirmed
+    : confirmation === "tentative" ? text.moveConfirmTentative : text.moveConfirmConfirmed;
+  const hint = request.mode === "resize"
+    ? confirmation === "tentative" ? text.resizeTentativeHint : text.resizeConfirmedHint
+    : confirmation === "tentative" ? text.moveTentativeHint : text.moveConfirmedHint;
+  const targetBlocked = request.targetDataReady === false || request.targetConflict === true;
+  return <div className={styles.moveDialogBackdrop} role="presentation" onMouseDown={(event) => { if (event.target === event.currentTarget && !busy) onClose(); }}>
+    <section className={styles.moveDialog} role="dialog" aria-modal="true" aria-labelledby="calendar-move-dialog-title">
+      <header className={styles.moveDialogHeader}>
+        <div>
+          <p className={styles.moveDialogEyebrow}>{dialogTitle}</p>
+          <h2 id="calendar-move-dialog-title" className={styles.moveDialogTitle}>{appointmentLabel}</h2>
+        </div>
+        <button type="button" className={styles.moveDialogClose} onClick={onClose} disabled={busy} aria-label={text.moveCancel}>×</button>
+      </header>
+      <div className={styles.moveDialogBody}>
+        <dl className={styles.moveComparison}>
+          <div><dt>{text.moveOriginal}</dt><dd>{formatMoveRange(request.appointment.start, request.appointment.end, locale)}</dd></div>
+          <div><dt>{text.moveNew}</dt><dd>{formatMoveRange(request.start, request.end, locale)}</dd></div>
+          <div><dt>{text.moveDurationChange}</dt><dd>{durationChange}</dd></div>
+          <div><dt>{text.moveObject}</dt><dd>{objectLabel}</dd></div>
+        </dl>
+        <div className={styles.moveDialogNotice} role="note">
+          <p>{text.moveNoNotification}</p>
+          <p>{request.targetDataReady === false ? text.moveTargetUnavailable : request.targetConflict ? text.moveTargetConflict : text.moveConflict}</p>
+        </div>
+        <p className={styles.moveDialogHint}>{hint}</p>
+        {error ? <div className={`${styles.message} ${styles.errorMessage}`} role="alert">{error}</div> : null}
+      </div>
+      <footer className={styles.moveDialogFooter}>
+        <button type="button" className={`${styles.button} ${styles.buttonSubtle}`} onClick={onClose} disabled={busy}>{text.moveCancel}</button>
+        <button type="button" className={styles.button} onClick={onPropose} disabled={busy}>{proposeLabel}</button>
+        <button type="button" className={`${styles.button} ${styles.buttonPrimary}`} onClick={() => onConfirm(confirmation)} disabled={busy || targetBlocked}>{confirmLabel}</button>
+      </footer>
+    </section>
+  </div>;
+}
