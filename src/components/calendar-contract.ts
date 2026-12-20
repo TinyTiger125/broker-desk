@@ -23,6 +23,18 @@ export type CalendarScope = {
   propertyId?: string;
   caseId?: string;
 };
+
+export type CalendarModuleUiState = "enabled" | "disabled" | "unavailable";
+
+export type CalendarDisabledErrorResponse = {
+  ok: false;
+  error: string;
+  code: "calendar_disabled";
+};
+
+export function isCalendarDisabledError(value: unknown): value is CalendarDisabledErrorResponse {
+  return Boolean(value && typeof value === "object" && (value as { code?: unknown }).code === "calendar_disabled");
+}
 export const CALENDAR_KIND_LABELS: Record<CalendarKind, { ja: string; zh: string; ko: string }> = {
   viewing: { ja: "内見", zh: "内见", ko: "매물 방문" },
   visit: { ja: "来店", zh: "来店", ko: "방문" },

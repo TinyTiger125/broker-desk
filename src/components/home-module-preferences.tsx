@@ -14,6 +14,7 @@ type HomeModulePreferencesProps = {
   layoutId: string;
   storageKey: string;
   labels: Record<HomeModuleId, string>;
+  disabledIds?: HomeModuleId[];
   ui: {
     button: string;
     title: string;
@@ -51,11 +52,12 @@ function normalizePreference(value: unknown): { order: HomeModuleId[]; hidden: H
   return { order: normalizedOrder, hidden };
 }
 
-export function HomeModulePreferences({ layoutId, storageKey, labels, ui, children }: HomeModulePreferencesProps) {
+export function HomeModulePreferences({ layoutId, storageKey, labels, disabledIds = [], ui, children }: HomeModulePreferencesProps) {
   const [order, setOrder] = useState<HomeModuleId[]>(DEFAULT_ORDER);
   const [hidden, setHidden] = useState<HomeModuleId[]>([]);
   const [loadedStorageKey, setLoadedStorageKey] = useState<string | null>(null);
   const hiddenSet = useMemo(() => new Set(hidden), [hidden]);
+  const disabledSet = useMemo(() => new Set(disabledIds), [disabledIds]);
   const modules = useMemo(() => {
     const map = new Map<HomeModuleId, ReactElement<HomeModuleProps>>();
     Children.toArray(children).forEach((child) => {
@@ -64,6 +66,7 @@ export function HomeModulePreferences({ layoutId, storageKey, labels, ui, childr
     });
     return map;
   }, [children]);
+  const availableIds = useMemo(() => order.filter((id) => modules.has(id) && !disabledSet.has(id)), [disabledSet, modules, order]);
 
   useEffect(() => {
     setOrder(DEFAULT_ORDER);
@@ -98,16 +101,21 @@ export function HomeModulePreferences({ layoutId, storageKey, labels, ui, childr
 
   const move = (id: HomeModuleId, direction: -1 | 1) => {
     setOrder((current) => {
-      const index = current.indexOf(id);
+      const availablePositions = current
+        .map((item, index) => ({ item, index }))
+        .filter(({ item }) => modules.has(item) && !disabledSet.has(item));
+      const index = availablePositions.findIndex(({ item }) => item === id);
       const nextIndex = index + direction;
-      if (index < 0 || nextIndex < 0 || nextIndex >= current.length) return current;
+      if (index < 0 || nextIndex < 0 || nextIndex >= availablePositions.length) return current;
       const next = [...current];
-      [next[index], next[nextIndex]] = [next[nextIndex], next[index]];
+      const currentPosition = availablePositions[index].index;
+      const nextPosition = availablePositions[nextIndex].index;
+      [next[currentPosition], next[nextPosition]] = [next[nextPosition], next[currentPosition]];
       return next;
     });
   };
 
-  const visibleIds = order.filter((id) => !hiddenSet.has(id) && modules.has(id));
+  const visibleIds = availableIds.filter((id) => !hiddenSet.has(id));
   const visibleModules: ReactNode[] = [];
   for (let index = 0; index < visibleIds.length; index += 1) {
     const id = visibleIds[index];
@@ -142,7 +150,7 @@ export function HomeModulePreferences({ layoutId, storageKey, labels, ui, childr
           <p className="text-xs font-semibold leading-5 text-slate-600">{ui.description}</p>
           <h2 className="sr-only">{ui.title}</h2>
           <ul className="mt-3 grid gap-2" aria-label={ui.title}>
-            {order.map((id, index) => {
+            {availableIds.map((id, index) => {
               const isHidden = hiddenSet.has(id);
               return (
                 <li key={id} className="flex flex-wrap items-center gap-2 rounded-md border border-slate-200 bg-slate-50 px-3 py-2">
@@ -150,7 +158,7 @@ export function HomeModulePreferences({ layoutId, storageKey, labels, ui, childr
                   <button type="button" className="min-h-9 rounded-md border border-slate-300 bg-white px-2 text-xs font-bold text-slate-700 disabled:cursor-not-allowed disabled:opacity-40" onClick={() => move(id, -1)} disabled={index === 0} aria-label={`${labels[id]} ${ui.moveUp}`}>
                     ↑ <span className="sr-only">{ui.moveUp}</span>
                   </button>
-                  <button type="button" className="min-h-9 rounded-md border border-slate-300 bg-white px-2 text-xs font-bold text-slate-700 disabled:cursor-not-allowed disabled:opacity-40" onClick={() => move(id, 1)} disabled={index === order.length - 1} aria-label={`${labels[id]} ${ui.moveDown}`}>
+                  <button type="button" className="min-h-9 rounded-md border border-slate-300 bg-white px-2 text-xs font-bold text-slate-700 disabled:cursor-not-allowed disabled:opacity-40" onClick={() => move(id, 1)} disabled={index === availableIds.length - 1} aria-label={`${labels[id]} ${ui.moveDown}`}>
                     ↓ <span className="sr-only">{ui.moveDown}</span>
                   </button>
                   <button type="button" className="min-h-9 rounded-md border border-slate-300 bg-white px-3 text-xs font-bold text-slate-700" onClick={() => toggle(id)} aria-pressed={!isHidden}>

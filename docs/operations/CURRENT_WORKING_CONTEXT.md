@@ -328,3 +328,9 @@ TASK-051 已于 12 月 14 日发布，正式提交 f2c0019。当前 [TASK-052](.
 - QA 过程中误归档 `ABCDマンション`，随后以原生 UI 恢复并确认 `record_restored`；归档数量 `2→1`，活动列表重新显示 `ABCDマンション`。关闭时未观察到残留记录状态偏差，事件作为临时 QA 状态变化登记。
 - 与本地完整响应式矩阵、`104f00a` CI/两个 Vercel commit statuses success、staging READY 和正式域名只读 smoke 合并后，TASK-049 产品用户结果与生产合成生命周期路径达到关闭条件，状态更新为 `Done`。
 - 关闭边界：本次生产证据是跨标签/刷新后的用户可见持久结果，不是直接 DB 查询或审计表 readback；未覆盖所有租户角色的生产写入矩阵，Tokyo Vercel API 详情仍为当前连接 404。上述风险不得外推为全角色或回滚演练证明，但不阻止本卡关闭。
+
+## 2026-12-20 · TASK-056 · BD-CAL-MODULE-RC4 · 本地发布候选收口
+
+- 正式 GitHub `main` 已只读核对为 `a971af48e4f464791ce775bdcc8210c00ae203bb`；候选从该 SHA 的全新隔离分支开始，仅吸收 M 的 R2/R3.1/R4.1 业务、迁移、合同检查和本记录，不吸收演示/种子/私有资料。
+- 正式 alias 与上轮发布证据按 `project-6q8up.vercel.app` 核对；Vercel 项目名称与数据库项目名称分属不同服务，不能互相替代。本岗位只制作本地候选，不执行远端绑定核验、推送、部署或正式库动作。
+- 当前状态：`In Progress`。workflow、typecheck、lint、日历业务/隔离 PostgreSQL 合同检查、build 和 diff check 均已通过；lint 保留 4 条既有 warning，build 保留 4 条既有 Turbopack 动态文件访问 warning。独立双机构复核与发布岗交付仍是正式发布前置。

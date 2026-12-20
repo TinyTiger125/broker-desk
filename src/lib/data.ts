@@ -236,6 +236,12 @@ export const listPlatformDirectory: typeof memory.listPlatformDirectory = (actor
   repo.listPlatformDirectory(actorId);
 export const listPlatformTenantAccounts: typeof memory.listPlatformTenantAccounts = (...args) =>
   repo.listPlatformTenantAccounts(...args);
+export const getCalendarModuleState: typeof memory.getCalendarModuleState = (...args) =>
+  repo.getCalendarModuleState(...args);
+export const getCalendarModuleDisableSummary: typeof memory.getCalendarModuleDisableSummary = (...args) =>
+  repo.getCalendarModuleDisableSummary(...args);
+export const setCalendarModuleState: typeof memory.setCalendarModuleState = (...args) =>
+  repo.setCalendarModuleState(...args);
 export const createTenantAccount: typeof memory.createTenantAccount = (...args) =>
   repo.createTenantAccount(...args);
 export const createClosedBetaTenantAccount: typeof memory.createClosedBetaTenantAccount = (...args) =>
@@ -615,6 +621,11 @@ export type {
   TenantCapabilityPreset,
   TenantMembershipStatus,
   TenantStatus,
+  CalendarModuleDisableSummary,
+  CalendarModuleState,
+  CalendarModuleStateAction,
+  SetCalendarModuleStateInput,
+  SetCalendarModuleStateResult,
   ClosedBetaDemoResult,
   Property,
   RecentPropertyActivity,

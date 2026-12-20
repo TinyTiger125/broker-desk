@@ -53,6 +53,7 @@
 | TASK-051 | — | 租户资料分级保护与平台账户管理 | In Review | 本地隔离验证 | [TASK-051](docs/tasks/TASK-051.md) | BD-1213-SECURE |
 | TASK-052 | — | 平台账号管理单一入口 | In Review | TASK-051 | [TASK-052](docs/tasks/TASK-052.md) | BD-1215-ACCOUNTS；Neo 已授权纳入单运营者正式发布候选，当前只准备代码，不写远端 |
 | TASK-053 | — | 客户运营管理 | In Review | TASK-052 | [TASK-053](docs/tasks/TASK-053.md) | BD-1215-OPS-PM03：本地试用限定范围通过；UI/安全/workflow/邀请静态门与独立构建通过，QA3 核心浏览器证据通过；Neo 允许单运营者发布候选，三项已知并发问题延期，完整验收结论仍不改写 |
+| TASK-056 | P0 | BD-CAL-MODULE v1.0：按机构启停业务日历 | In Progress | `a971af48` 日历 Stage 1 + 现有平台账户入口 | [TASK-056](docs/tasks/TASK-056.md) | RC4 本地候选基于正式 `main=a971af4`，纳入 R2/R3.1/R4.1 业务与合同检查；双机构独立复核仍是发布前置，不标 Ready/Done，不推送、不部署、不执行迁移 |
 | TASK-003 | P0 | Close the input-material merge completion loop | Proposed | TASK-002 | [TASK-003](docs/tasks/TASK-003.md) | Selection, confirmation, result, failure, and refresh evidence |
 | TASK-004 | P0 | Consolidate template-library and official-template boundaries | Proposed | TASK-002 | [TASK-004](docs/tasks/TASK-004.md) | Role-aware entry, visibility, and installation evidence |
 | TASK-005 | P0 | Separate official template draft and publish states | Proposed | TASK-004 | [TASK-005](docs/tasks/TASK-005.md) | Independent draft save, publish, immutable version, and failure evidence |

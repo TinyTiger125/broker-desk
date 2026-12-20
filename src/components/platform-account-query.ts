@@ -24,6 +24,21 @@ export type PlatformAccountHistoryEntry = {
   end?: string;
 };
 
+export type PlatformAccountCalendarModule = {
+  tenantId: string;
+  module: "calendar";
+  enabled: boolean;
+  version: number;
+  updatedAt: string;
+  updatedBy: string | null;
+  disableSummary: {
+    activeAppointmentCount: number;
+    pendingResultCount: number;
+    scheduledReminderCount: number;
+  } | null;
+  readStatus: "ready" | "unavailable";
+};
+
 export type PlatformAccountRecord = {
   id: string;
   name: string;
@@ -48,6 +63,7 @@ export type PlatformAccountRecord = {
   ownerMembers: PlatformAccountMember[];
   history: PlatformAccountHistoryEntry[];
   recentLoginAt?: string | null;
+  calendarModule: PlatformAccountCalendarModule;
 };
 
 export type PlatformAccountSort = "name_asc" | "service_end_asc" | "service_end_desc" | "seat_usage_desc" | "updated_desc";

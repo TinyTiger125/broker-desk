@@ -13,6 +13,8 @@ import { getClientDetailForContext } from "@/lib/data";
 import { getLocale } from "@/lib/locale";
 import { getTenantCapability, requireTenantSession } from "@/lib/tenant-session";
 import { CalendarRecordPanel } from "@/components/calendar-record-panel";
+import type { CalendarModuleUiState } from "@/components/calendar-contract";
+import { getCalendarModuleState } from "@/lib/calendar/module-state";
 import { capabilityHasTenantPermission } from "@/lib/tenant-permissions";
 import { createRequestContext } from "@/lib/visibility-resolver";
 import { listObjectArchiveAttachments } from "@/lib/object-attachments";
@@ -271,6 +273,12 @@ export default async function ClientDetailPage({ params, searchParams }: ClientD
     getLocale(),
     requireTenantSession({ permission: "record.read" }),
   ]);
+  let calendarModuleState: CalendarModuleUiState = "unavailable";
+  try {
+    calendarModuleState = (await getCalendarModuleState(session.tenant.id)).enabled ? "enabled" : "disabled";
+  } catch {
+    calendarModuleState = "unavailable";
+  }
   const text = texts[locale];
 
   const purposeLabel = getPurposeLabel(locale);
@@ -393,7 +401,7 @@ export default async function ClientDetailPage({ params, searchParams }: ClientD
         </div>
       </header>
 
-      <CalendarRecordPanel locale={locale} scope={{ clientId: client.id }} sourceHref={`/calendar?create=1&clientId=${encodeURIComponent(client.id)}`} />
+      <CalendarRecordPanel locale={locale} moduleState={calendarModuleState} scope={{ clientId: client.id }} sourceHref={`/calendar?create=1&clientId=${encodeURIComponent(client.id)}`} />
 
       <section className="grid min-w-0 gap-4 2xl:grid-cols-[minmax(0,2fr)_minmax(18rem,1fr)]">
         <div className="min-w-0 space-y-4">

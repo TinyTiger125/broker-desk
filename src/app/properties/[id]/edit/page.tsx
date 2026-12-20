@@ -24,6 +24,8 @@ import { buildObjectVersionFingerprint } from "@/lib/object-import-contract";
 import { buildEntryDraftKey } from "@/lib/entry-draft-key";
 import { buildPropertyRelationshipHref } from "@/lib/relationship-navigation";
 import { CalendarRecordPanel } from "@/components/calendar-record-panel";
+import type { CalendarModuleUiState } from "@/components/calendar-contract";
+import { getCalendarModuleState } from "@/lib/calendar/module-state";
 
 export const dynamic = "force-dynamic";
 export const maxDuration = 300;
@@ -175,6 +177,12 @@ export default async function EditPropertyPage({ params, searchParams }: EditPro
     getLocale(),
     requireTenantSession({ permission: "record.read" }),
   ]);
+  let calendarModuleState: CalendarModuleUiState = "unavailable";
+  try {
+    calendarModuleState = (await getCalendarModuleState(session.tenant.id)).enabled ? "enabled" : "disabled";
+  } catch {
+    calendarModuleState = "unavailable";
+  }
   const { id } = await params;
   const context = createRequestContext(session);
   const visible = await getPropertyDetailForContext({ context, propertyId: id });
@@ -283,7 +291,7 @@ export default async function EditPropertyPage({ params, searchParams }: EditPro
       </>}><div className="space-y-4">
       <PageFlashBanner message={flashMessage} />
       {query.createAuditWarning === "1" ? <PageFlashBanner tone="info" message={locale === "zh" ? "档案已创建，但创建事件记录未能保存。请在此继续，不要重复新建。" : locale === "ko" ? "기록은 생성되었지만 생성 이력을 저장하지 못했습니다. 여기에서 계속하고 새로 만들지 마세요." : "記録は作成済みですが、作成履歴を保存できませんでした。この画面で続けてください。再作成は不要です。"} /> : null}
-      <CalendarRecordPanel locale={locale} scope={{ propertyId: property.id }} sourceHref={`/calendar?create=1&propertyId=${encodeURIComponent(property.id)}`} />
+      <CalendarRecordPanel locale={locale} moduleState={calendarModuleState} scope={{ propertyId: property.id }} sourceHref={`/calendar?create=1&propertyId=${encodeURIComponent(property.id)}`} />
       <PropertyObjectImportSection
         locale={locale}
         propertyId={property.id}

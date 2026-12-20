@@ -21,16 +21,18 @@ import { getPlatformOwnerSession } from "@/lib/platform-session";
 import { capabilityHasTenantPermission } from "@/lib/tenant-permissions";
 import { getTenantCapability, getTenantSessionForNavigation } from "@/lib/tenant-session";
 import { isTenantServiceOperational } from "@/lib/tenant-service";
+import { getCalendarModuleState } from "@/lib/calendar/module-state";
 
-function getLinks(locale: Locale) {
+function getLinks(locale: Locale, calendarEnabled: boolean) {
   const organizeLabel = locale === "zh" ? "整理信息" : locale === "ko" ? "정보 정리" : "情報整理";
-  return [
+  const links = [
     { href: "/", label: t(locale, "nav.link.dashboard") },
     { href: "/calendar", label: locale === "zh" ? "日历" : locale === "ko" ? "일정" : "予定" },
     { href: "/import-center", label: t(locale, "nav.link.importCenter") },
     { href: "/organize-center", label: organizeLabel },
     { href: "/output-center", label: t(locale, "nav.link.outputCenter") },
   ];
+  return calendarEnabled ? links : links.filter((link) => link.href !== "/calendar");
 }
 
 function getAdminLinks(locale: Locale) {
@@ -99,8 +101,16 @@ export async function AppNav() {
     getPlatformOwnerSession(),
   ]);
   const serviceOperational = Boolean(tenantSession && isTenantServiceOperational(tenantSession.serviceState));
+  let calendarEnabled = false;
+  if (tenantSession && serviceOperational) {
+    try {
+      calendarEnabled = (await getCalendarModuleState(tenantSession.tenant.id)).enabled;
+    } catch {
+      calendarEnabled = false;
+    }
+  }
   const links = serviceOperational
-    ? getLinks(locale)
+    ? getLinks(locale, calendarEnabled)
     : [{ href: "/service-status", label: locale === "zh" ? "服务状态" : locale === "ko" ? "서비스 상태" : "サービス状態" }];
   // The page and shell share one request-scoped tenant resolution, avoiding a
   // second remote database round trip on every protected navigation.

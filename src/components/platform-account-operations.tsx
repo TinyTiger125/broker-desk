@@ -1,6 +1,6 @@
 "use client";
 
-import { useActionState, useEffect, useMemo, useRef, useState, type FormEvent, type MouseEvent } from "react";
+import { useActionState, useEffect, useMemo, useRef, useState, useSyncExternalStore, type FormEvent, type MouseEvent } from "react";
 import { Tag } from "antd";
 import type { PlatformAccountUpdateActionState } from "@/app/actions";
 import { FocusDialog } from "@/components/case-association-draft";
@@ -15,6 +15,7 @@ import {
   getPlatformAccountPage,
   getPlatformAccountQuickCounts,
   type PlatformAccountFilters,
+  type PlatformAccountCalendarModule,
   type PlatformAccountMember,
   type PlatformAccountQuickFilter,
   type PlatformAccountRecord,
@@ -24,7 +25,24 @@ import {
 
 type ServerAction = (formData: FormData) => void | Promise<void>;
 type UpdateServerAction = (previousState: PlatformAccountUpdateActionState, formData: FormData) => Promise<PlatformAccountUpdateActionState>;
+type CalendarModuleActionInput = {
+  tenantId: string;
+  action: "enable" | "disable";
+  expectedVersion: number;
+};
+type CalendarModuleActionResponse =
+  | {
+      ok: true;
+      state: Pick<PlatformAccountCalendarModule, "tenantId" | "module" | "enabled" | "version" | "updatedAt" | "updatedBy">;
+      summary?: PlatformAccountCalendarModule["disableSummary"];
+    }
+  | { ok: false; code: "calendar_module_forbidden" | "calendar_module_not_found" | "calendar_module_conflict" | "calendar_module_invalid"; error: string };
+type CalendarModuleAction = (input: CalendarModuleActionInput) => Promise<CalendarModuleActionResponse>;
 type InitialFilters = Partial<Record<keyof PlatformAccountFilters, string>>;
+
+const noHydrationSubscription = () => () => {};
+const clientInteractiveSnapshot = () => true;
+const serverInteractiveSnapshot = () => false;
 
 type Props = {
   accounts: PlatformAccountRecord[];
@@ -33,6 +51,7 @@ type Props = {
   initialFilters?: InitialFilters;
   updateAction: UpdateServerAction;
   sendInvitationAction: ServerAction;
+  calendarModuleAction: CalendarModuleAction;
 };
 
 const PAGE_SIZE = 20;
@@ -51,11 +70,12 @@ const copy = {
     resultCount: (count: number) => count + " 家匹配", total: "全部机构", service: "服务中", trial: "试用中", expiring7: "7天内到期", expired: "已过期", dueToday: "今日到期", pendingOwner: "待激活负责人",
     allDetail: "包含内部与待分类", serviceDetail: "正式 + 试用；未过期（含临近到期）", trialDetail: "试用客户且服务未过期", expiring7Detail: "正式 + 试用；含今天", expiredDetail: "正式 + 试用",
     dueTodayReminder: (count: number) => "今日到期 " + count + " 家", pendingOwnerReminder: (count: number) => "待激活负责人 " + count + " 家",
-    pageCount: (page: number, total: number) => "第 " + page + " / " + total + " 页", previous: "上一页", next: "下一页", clear: "清除筛选", open: "查看详情", close: "关闭详情", detail: "机构详情",
+    pageCount: (page: number, total: number) => "第 " + page + " / " + total + " 页", previous: "上一页", next: "下一页", clear: "清除筛选", open: "查看详情", loadingDetails: "加载中…", close: "关闭详情", detail: "机构详情",
     accountId: "机构编号", slug: "登录标识", accountType: "账号形态", individual: "个人经纪人", company: "公司/组织", servicePeriod: "服务期", serviceStart: "开始", serviceEnd: "结束", remaining: "剩余天数", noServicePeriod: "未设期限", notSet: "未设置", updatedAt: "最近更新（东京）", tokyoTime: "东京时间",
     seats: "席位", used: "已用", invited: "邀请中", suspended: "已暂停", available: "剩余", seatAvailable: "可用", seatFull: "已满", owner: "负责人", noOwner: "暂无负责人", members: "成员名册", recentLogin: "最近登录（东京）",
     operationsNote: "平台私有备注", noNote: "未填写", noLoginData: "无可用登录来源", bound: "已绑定外部身份", unbound: "尚未绑定外部身份", resendInvite: "重发邀请", sendingInvite: "发送中…", noMatches: "没有符合当前筛选的机构。",
     accountAndService: "账号与服务", save: "保存变更", renewal: "续期", renewalHint: "从东京日期的今天、原到期日、服务开始日中最晚者起算；月末按目标月份截短。",
+    calendar: "业务日历", calendarEnabled: "启用", calendarDisabled: "停用", calendarUnavailable: "状态暂不可用", disableCalendar: "停用业务日历", enableCalendar: "启用业务日历", calendarStatusHint: "按机构控制日历入口和服务；预约、关联、历史与审计记录会保留。", calendarDisableTitle: "确认停用业务日历", calendarDisableImpact: "停用后该机构的首页、导航和客户/物件/案件入口将隐藏，日历读取、写入、AI 与提醒处理会被服务端拒绝。记录不会删除，重新启用后仍可见。", activeAppointments: "未完成预约", pendingResults: "待登记结果", scheduledReminders: "已计划提醒", calendarCancel: "取消", calendarConfirmDisable: "确认停用", calendarConfirmEnable: "确认启用", calendarEnableSuccess: "业务日历已启用。", calendarDisableSuccess: "业务日历已停用；既有记录已保留。", calendarActionFailed: "业务日历状态未更新。请刷新后重试。", calendarConflict: "业务日历状态已被其他操作更新。请刷新后重试。", calendarUnavailableHint: "未能确认当前状态，已禁止变更，避免把故障当作默认启用。",
     monthChoice: (months: number) => "加 " + months + " 个月", preview: "预览", renewalPreview: (date: string) => "续期后服务结束日：" + date,
     lifecycleWarning: "冻结或注销会改变账号可用性；下调席位不得低于当前已用席位。提交前请确认。",
     confirmLifecycle: (status: string) => "确定将账号状态改为“" + status + "”吗？这会改变机构的可用性。", history: "最近服务记录", noHistory: "暂无可显示的服务记录。",
@@ -79,11 +99,12 @@ const copy = {
     resultCount: (count: number) => count + " 件", total: "全組織", service: "利用中", trial: "試用中", expiring7: "7日以内に終了", expired: "期間終了", dueToday: "本日終了", pendingOwner: "オーナー有効化待ち",
     allDetail: "内部・未分類を含む", serviceDetail: "正式 + 試用；期間内（終了間近を含む）", trialDetail: "試用顧客かつ期間内", expiring7Detail: "正式 + 試用；本日を含む", expiredDetail: "正式 + 試用",
     dueTodayReminder: (count: number) => "本日終了 " + count + " 件", pendingOwnerReminder: (count: number) => "オーナー有効化待ち " + count + " 件",
-    pageCount: (page: number, total: number) => page + " / " + total + " ページ", previous: "前へ", next: "次へ", clear: "条件をクリア", open: "詳細を開く", close: "詳細を閉じる", detail: "組織詳細",
+    pageCount: (page: number, total: number) => page + " / " + total + " ページ", previous: "前へ", next: "次へ", clear: "条件をクリア", open: "詳細を開く", loadingDetails: "読み込み中…", close: "詳細を閉じる", detail: "組織詳細",
     accountId: "組織 ID", slug: "slug", accountType: "アカウント形態", individual: "個人仲介担当者", company: "会社・組織", servicePeriod: "サービス期間", serviceStart: "開始", serviceEnd: "終了", remaining: "残日数", noServicePeriod: "期間未設定", notSet: "未設定", updatedAt: "最終更新（東京）", tokyoTime: "東京時間",
     seats: "席数", used: "使用中", invited: "招待中", suspended: "停止中", available: "残り", seatAvailable: "空き", seatFull: "満席", owner: "オーナー", noOwner: "オーナーなし", members: "メンバー名簿", recentLogin: "最終ログイン（東京）",
     operationsNote: "プラットフォーム非公開メモ", noNote: "未入力", noLoginData: "利用可能なログイン情報なし", bound: "外部 ID 連携済み", unbound: "外部 ID 未連携", resendInvite: "招待を再送", sendingInvite: "送信中…", noMatches: "条件に一致する組織はありません。",
     accountAndService: "アカウントとサービス", save: "変更を保存", renewal: "更新", renewalHint: "東京の日付で、今日・元の終了日・開始日のうち最も遅い日を基準にします。月末は対象月に合わせて短縮します。",
+    calendar: "業務カレンダー", calendarEnabled: "有効", calendarDisabled: "停止", calendarUnavailable: "状態を確認できません", disableCalendar: "業務カレンダーを停止", enableCalendar: "業務カレンダーを再開", calendarStatusHint: "組織単位でカレンダーの入口とサービスを制御します。予定・関連・履歴・監査記録は保持されます。", calendarDisableTitle: "業務カレンダーを停止しますか", calendarDisableImpact: "停止すると、この組織のホーム、ナビゲーション、顧客・物件・案件の入口が隠れ、カレンダーの読取・書込・AI・通知処理はサーバーで拒否されます。記録は削除されず、再開後に表示できます。", activeAppointments: "未完了の予定", pendingResults: "未入力の結果", scheduledReminders: "予定済み通知", calendarCancel: "キャンセル", calendarConfirmDisable: "停止を確定", calendarConfirmEnable: "再開を確定", calendarEnableSuccess: "業務カレンダーを再開しました。", calendarDisableSuccess: "業務カレンダーを停止しました。既存の記録は保持されています。", calendarActionFailed: "業務カレンダーの状態を更新できませんでした。再読み込みして再試行してください。", calendarConflict: "業務カレンダーの状態が別の操作で更新されました。再読み込みして再試行してください。", calendarUnavailableHint: "現在の状態を確認できないため、誤って有効化しないよう変更を停止しています。",
     monthChoice: (months: number) => months + "か月延長", preview: "プレビュー", renewalPreview: (date: string) => "更新後の終了日：" + date,
     lifecycleWarning: "停止または解約は利用可否を変更します。席数は使用中の数を下回れません。送信前に確認してください。",
     confirmLifecycle: (status: string) => "アカウント状態を「" + status + "」に変更しますか。組織の利用可否が変わります。", history: "最近のサービス記録", noHistory: "表示できるサービス記録はありません。",
@@ -107,11 +128,12 @@ const copy = {
     resultCount: (count: number) => count + "개", total: "전체 기관", service: "서비스 중", trial: "체험 중", expiring7: "7일 이내 종료", expired: "기간 만료", dueToday: "오늘 종료", pendingOwner: "책임자 활성화 대기",
     allDetail: "내부·미분류 포함", serviceDetail: "정식 + 체험; 만료 전(종료 임박 포함)", trialDetail: "체험 고객이며 기간 내", expiring7Detail: "정식 + 체험; 오늘 포함", expiredDetail: "정식 + 체험",
     dueTodayReminder: (count: number) => "오늘 종료 " + count + "개", pendingOwnerReminder: (count: number) => "책임자 활성화 대기 " + count + "개",
-    pageCount: (page: number, total: number) => page + " / " + total + "페이지", previous: "이전", next: "다음", clear: "필터 지우기", open: "상세 보기", close: "상세 닫기", detail: "기관 상세",
+    pageCount: (page: number, total: number) => page + " / " + total + "페이지", previous: "이전", next: "다음", clear: "필터 지우기", open: "상세 보기", loadingDetails: "로드 중…", close: "상세 닫기", detail: "기관 상세",
     accountId: "기관 ID", slug: "slug", accountType: "계정 형태", individual: "개인 중개인", company: "회사·조직", servicePeriod: "서비스 기간", serviceStart: "시작", serviceEnd: "종료", remaining: "남은 일수", noServicePeriod: "기간 미설정", notSet: "미설정", updatedAt: "최근 업데이트(도쿄)", tokyoTime: "도쿄 시간",
     seats: "좌석", used: "사용", invited: "초대 중", suspended: "중지", available: "잔여", seatAvailable: "잔여", seatFull: "가득 참", owner: "책임자", noOwner: "책임자 없음", members: "멤버 명부", recentLogin: "최근 로그인(도쿄)",
     operationsNote: "플랫폼 비공개 메모", noNote: "입력 없음", noLoginData: "사용 가능한 로그인 정보 없음", bound: "외부 ID 연결됨", unbound: "외부 ID 미연결", resendInvite: "초대 재전송", sendingInvite: "전송 중…", noMatches: "현재 필터와 일치하는 기관이 없습니다.",
     accountAndService: "계정 및 서비스", save: "변경 저장", renewal: "갱신", renewalHint: "도쿄 날짜 기준 오늘·기존 종료일·시작일 중 가장 늦은 날부터 계산합니다. 월말은 대상 월에 맞춰 줄입니다.",
+    calendar: "업무 캘린더", calendarEnabled: "사용", calendarDisabled: "중지", calendarUnavailable: "상태를 확인할 수 없음", disableCalendar: "업무 캘린더 중지", enableCalendar: "업무 캘린더 다시 사용", calendarStatusHint: "기관 단위로 캘린더 진입점과 서비스를 제어합니다. 일정·연결·이력·감사 기록은 보존됩니다.", calendarDisableTitle: "업무 캘린더를 중지할까요", calendarDisableImpact: "중지하면 이 기관의 홈, 내비게이션, 고객·매물·안건 진입점이 숨겨지고 캘린더 읽기·쓰기·AI·알림 처리가 서버에서 거부됩니다. 기록은 삭제되지 않으며 다시 사용하면 볼 수 있습니다.", activeAppointments: "미완료 일정", pendingResults: "미입력 결과", scheduledReminders: "예약된 알림", calendarCancel: "취소", calendarConfirmDisable: "중지 확정", calendarConfirmEnable: "다시 사용 확정", calendarEnableSuccess: "업무 캘린더를 다시 사용합니다.", calendarDisableSuccess: "업무 캘린더를 중지했습니다. 기존 기록은 보존됩니다.", calendarActionFailed: "업무 캘린더 상태를 업데이트하지 못했습니다. 새로 고친 뒤 다시 시도하세요.", calendarConflict: "업무 캘린더 상태가 다른 작업으로 먼저 바뀌었습니다. 새로 고친 뒤 다시 시도하세요.", calendarUnavailableHint: "현재 상태를 확인할 수 없어 기본 사용으로 처리하지 않고 변경을 막았습니다.",
     monthChoice: (months: number) => months + "개월 추가", preview: "미리 보기", renewalPreview: (date: string) => "갱신 후 종료일: " + date,
     lifecycleWarning: "중지 또는 해지는 사용 가능성을 바꿉니다. 좌석은 현재 사용 수보다 낮출 수 없습니다. 제출 전 확인하세요.",
     confirmLifecycle: (status: string) => "계정 상태를 '" + status + "'로 변경할까요? 기관 사용 가능성이 바뀝니다.", history: "최근 서비스 기록", noHistory: "표시할 서비스 기록이 없습니다.",
@@ -221,6 +243,116 @@ function servicePeriodLabel(account: PlatformAccountRecord, text: { noServicePer
 function seatSummary(account: PlatformAccountRecord, text: { seats: string; seatAvailable: string; seatFull: string }): string {
   const usage = `${account.usedSeatCount} / ${account.purchasedSeatCount}`;
   return account.availableSeatCount > 0 ? `${usage} · ${text.seatAvailable} ${account.availableSeatCount}` : `${usage} · ${text.seatFull}`;
+}
+
+function calendarModuleLabel(module: PlatformAccountCalendarModule, text: { calendarEnabled: string; calendarDisabled: string; calendarUnavailable: string }): string {
+  if (module.readStatus !== "ready") return text.calendarUnavailable;
+  return module.enabled ? text.calendarEnabled : text.calendarDisabled;
+}
+
+function calendarModuleTone(module: PlatformAccountCalendarModule): string {
+  if (module.readStatus !== "ready") return "default";
+  return module.enabled ? "green" : "red";
+}
+
+function CalendarModuleControl({ account, text, locale, calendarModuleAction }: {
+  account: PlatformAccountRecord;
+  text: PlatformAccountText;
+  locale: Locale;
+  calendarModuleAction: CalendarModuleAction;
+}) {
+  const [module, setModule] = useState(() => account.calendarModule);
+  const [confirming, setConfirming] = useState<"enable" | "disable" | null>(null);
+  const [pending, setPending] = useState(false);
+  const [feedback, setFeedback] = useState<{ tone: "success" | "error"; message: string } | null>(null);
+  const summary = module.disableSummary;
+  const canDisable = module.readStatus === "ready" && Boolean(summary);
+
+  async function commit(action: "enable" | "disable") {
+    if (pending || module.readStatus !== "ready" || (action === "disable" && !summary)) return;
+    setPending(true);
+    setFeedback(null);
+    try {
+      const result = await calendarModuleAction({ tenantId: account.id, action, expectedVersion: module.version });
+      if (!result.ok) {
+        setFeedback({ tone: "error", message: result.code === "calendar_module_conflict" ? text.calendarConflict : result.error || text.calendarActionFailed });
+        return;
+      }
+      setModule((current) => ({
+        ...current,
+        ...result.state,
+        readStatus: "ready",
+        disableSummary: result.summary
+          ? {
+              activeAppointmentCount: result.summary.activeAppointmentCount,
+              pendingResultCount: result.summary.pendingResultCount,
+              scheduledReminderCount: result.summary.scheduledReminderCount,
+            }
+          : current.disableSummary,
+      }));
+      setConfirming(null);
+      setFeedback({ tone: "success", message: action === "disable" ? text.calendarDisableSuccess : text.calendarEnableSuccess });
+    } catch {
+      setFeedback({ tone: "error", message: text.calendarActionFailed });
+    } finally {
+      setPending(false);
+    }
+  }
+
+  return (
+    <section className="space-y-3 rounded-md border border-slate-200 bg-white p-3" aria-labelledby={`calendar-module-${account.id}`}>
+      <div className="flex flex-wrap items-start justify-between gap-3">
+        <div className="min-w-0">
+          <div className="flex flex-wrap items-center gap-2">
+            <h3 id={`calendar-module-${account.id}`} className="text-sm font-black text-slate-950">{text.calendar}</h3>
+            <Tag color={calendarModuleTone(module)}>{calendarModuleLabel(module, text)}</Tag>
+          </div>
+          <p className="mt-1 text-xs leading-5 text-slate-600">{text.calendarStatusHint}</p>
+        </div>
+        {module.readStatus === "ready" ? (
+          <Button
+            type="button"
+            tone={module.enabled ? "quiet" : "primary"}
+            controlSize="compact"
+            disabled={pending}
+            onClick={() => {
+              setFeedback(null);
+              if (module.enabled) setConfirming("disable");
+              else void commit("enable");
+            }}
+          >
+            {module.enabled ? text.disableCalendar : text.enableCalendar}
+          </Button>
+        ) : null}
+      </div>
+      {module.readStatus !== "ready" ? <p className="rounded-md border border-amber-200 bg-amber-50 px-3 py-2 text-xs font-semibold leading-5 text-amber-900" role="status">{text.calendarUnavailableHint}</p> : null}
+      {feedback ? <p className={`rounded-md border px-3 py-2 text-xs font-semibold leading-5 ${feedback.tone === "success" ? "border-emerald-200 bg-emerald-50 text-emerald-800" : "border-rose-200 bg-rose-50 text-rose-900"}`} role={feedback.tone === "error" ? "alert" : "status"}>{feedback.message}</p> : null}
+      {confirming ? (
+        <div className="space-y-3 rounded-md border border-amber-300 bg-amber-50 p-3" role="alertdialog" aria-modal="true" aria-labelledby={`calendar-module-confirm-${account.id}`}>
+          <div>
+            <h4 id={`calendar-module-confirm-${account.id}`} className="text-sm font-black text-amber-950">{confirming === "disable" ? text.calendarDisableTitle : text.calendar}</h4>
+            <p className="mt-1 text-xs font-bold text-amber-900">{account.name}</p>
+          </div>
+          {confirming === "disable" ? (
+            <>
+              <p className="text-xs leading-5 text-amber-950">{text.calendarDisableImpact}</p>
+              {summary ? <dl className="grid gap-2 text-xs sm:grid-cols-3">
+                <div className="rounded border border-amber-200 bg-white/70 p-2"><dt className="font-semibold text-amber-800">{text.activeAppointments}</dt><dd className="mt-1 text-lg font-black tabular-nums text-amber-950">{summary.activeAppointmentCount}</dd></div>
+                <div className="rounded border border-amber-200 bg-white/70 p-2"><dt className="font-semibold text-amber-800">{text.pendingResults}</dt><dd className="mt-1 text-lg font-black tabular-nums text-amber-950">{summary.pendingResultCount}</dd></div>
+                <div className="rounded border border-amber-200 bg-white/70 p-2"><dt className="font-semibold text-amber-800">{text.scheduledReminders}</dt><dd className="mt-1 text-lg font-black tabular-nums text-amber-950">{summary.scheduledReminderCount}</dd></div>
+              </dl> : null}
+            {!canDisable ? <p className="text-xs font-bold text-rose-800">{text.calendarUnavailableHint}</p> : null}
+          </>
+        ) : <p className="text-xs leading-5 text-amber-950">{text.calendarStatusHint}</p>}
+          <div className="flex flex-wrap justify-end gap-2">
+            <Button type="button" tone="quiet" controlSize="compact" disabled={pending} onClick={() => setConfirming(null)}>{text.calendarCancel}</Button>
+            <Button type="button" tone={confirming === "disable" ? "danger" : "primary"} controlSize="compact" disabled={pending || (confirming === "disable" && !canDisable)} onClick={() => void commit(confirming)}>{pending ? text.saving : confirming === "disable" ? text.calendarConfirmDisable : text.calendarConfirmEnable}</Button>
+          </div>
+        </div>
+      ) : null}
+      <p className="text-[11px] font-medium text-slate-500">{module.readStatus === "ready" && module.updatedAt ? `${text.updatedAt}: ${formatTokyoDateTime(module.updatedAt, locale)}` : text.calendarUnavailable}</p>
+    </section>
+  );
 }
 
 type DetailSection = "overview" | "members" | "service" | "history";
@@ -342,7 +474,7 @@ function PlatformAccountLifecycleForm({
   );
 }
 
-export function PlatformAccountOperations({ accounts, locale, today, initialFilters, updateAction, sendInvitationAction }: Props) {
+export function PlatformAccountOperations({ accounts, locale, today, initialFilters, updateAction, sendInvitationAction, calendarModuleAction }: Props) {
   const text = copy[locale];
   const [query, setQuery] = useState("");
   const [customerKind, setCustomerKind] = useState<PlatformAccountFilters["customerKind"]>(enumValue(initialFilters?.customerKind, ["all", ...customerKinds] as const, "all"));
@@ -356,6 +488,7 @@ export function PlatformAccountOperations({ accounts, locale, today, initialFilt
   const [moreFiltersOpen, setMoreFiltersOpen] = useState(() => [initialFilters?.accountStatus, initialFilters?.serviceStatus, initialFilters?.memberStatus, initialFilters?.seatStatus].some((value) => value && value !== "all"));
   const [selectedId, setSelectedId] = useState<string | null>(null);
   const [detailSection, setDetailSection] = useState<DetailSection>("service");
+  const interactiveReady = useSyncExternalStore(noHydrationSubscription, clientInteractiveSnapshot, serverInteractiveSnapshot);
   const returnFocusRef = useRef<HTMLElement | null>(null);
   const filters = useMemo<PlatformAccountFilters>(() => ({
     query, customerKind, accountStatus, serviceStatus, memberStatus, seatStatus, quickFilter, sort, page, pageSize: PAGE_SIZE, today,
@@ -369,10 +502,29 @@ export function PlatformAccountOperations({ accounts, locale, today, initialFilt
     setPage(Math.max(1, next));
   }
 
-  function openDetails(event: MouseEvent<HTMLButtonElement>, accountId: string) {
-    returnFocusRef.current = event.currentTarget;
+  function selectAccount(target: HTMLElement, accountId: string) {
+    returnFocusRef.current = target;
     setDetailSection("service");
     setSelectedId(accountId);
+  }
+
+  function openDetails(event: MouseEvent<HTMLElement>, accountId: string) {
+    if (!interactiveReady) return;
+    selectAccount(event.currentTarget, accountId);
+  }
+
+  function isRowInteractiveTarget(target: EventTarget | null): boolean {
+    return target instanceof HTMLElement && Boolean(target.closest("button, a, input, select, textarea, [role=button], [contenteditable=true]"));
+  }
+
+  function hasTextSelection(): boolean {
+    const selection = window.getSelection();
+    return Boolean(selection && !selection.isCollapsed && selection.toString().trim());
+  }
+
+  function openDetailsFromRow(event: MouseEvent<HTMLTableRowElement>, accountId: string) {
+    if (!interactiveReady || isRowInteractiveTarget(event.target) || hasTextSelection()) return;
+    selectAccount(event.currentTarget, accountId);
   }
 
   function resetFilters() {
@@ -424,19 +576,27 @@ export function PlatformAccountOperations({ accounts, locale, today, initialFilt
         results={(
           <div className="overflow-x-auto">
             <table className="min-w-[1120px] w-full border-collapse text-left">
-              <thead className="bg-slate-50"><tr className="border-b border-slate-200 text-[11px] font-black text-slate-500"><th scope="col" className="px-4 py-2.5">{text.report}</th><th scope="col" className="px-3 py-2.5">{text.customerKind}</th><th scope="col" className="px-3 py-2.5">{text.accountStatus}</th><th scope="col" className="px-3 py-2.5">{text.serviceStatus}</th><th scope="col" className="px-3 py-2.5">{text.servicePeriod}</th><th scope="col" className="px-3 py-2.5">{text.seats}</th><th scope="col" className="px-3 py-2.5">{text.owner}</th><th scope="col" className="px-3 py-2.5">{text.recentLogin}</th><th scope="col" className="px-3 py-2.5 text-right">{text.open}</th></tr></thead>
+              <thead className="bg-slate-50"><tr className="border-b border-slate-200 text-[11px] font-black text-slate-500"><th scope="col" className="px-4 py-2.5">{text.report}</th><th scope="col" className="px-3 py-2.5">{text.customerKind}</th><th scope="col" className="px-3 py-2.5">{text.accountStatus}</th><th scope="col" className="px-3 py-2.5">{text.serviceStatus}</th><th scope="col" className="px-3 py-2.5">{text.calendar}</th><th scope="col" className="px-3 py-2.5">{text.servicePeriod}</th><th scope="col" className="px-3 py-2.5">{text.seats}</th><th scope="col" className="px-3 py-2.5">{text.owner}</th><th scope="col" className="px-3 py-2.5">{text.recentLogin}</th><th scope="col" className="px-3 py-2.5 text-right">{text.open}</th></tr></thead>
               <tbody className="divide-y divide-slate-100">{visible.items.map((account) => {
                 const owner = account.members.find((member) => member.role === "tenant_owner") ?? account.members[0];
-                return <tr key={account.id} className="align-top hover:bg-blue-50/40">
-                  <td className="max-w-[18rem] px-4 py-3"><button type="button" aria-expanded={selectedId === account.id} onClick={(event) => openDetails(event, account.id)} className="block min-w-0 text-left focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#0046ad]"><span className="block truncate text-sm font-black text-slate-950 hover:text-[#0046ad]">{account.name}</span><span className="mt-1 block truncate text-xs font-medium text-slate-500">{account.id}</span></button></td>
+                return <tr
+                  key={account.id}
+                  data-platform-account-row={account.id}
+                  data-platform-account-interactive={interactiveReady ? "ready" : "loading"}
+                  aria-busy={!interactiveReady}
+                  onClick={(event) => openDetailsFromRow(event, account.id)}
+                  className={`group ${interactiveReady ? "cursor-pointer" : "cursor-wait"} align-top outline-offset-[-2px] hover:bg-blue-50/40 focus-within:bg-blue-50/60 focus-within:outline focus-within:outline-2 focus-within:outline-[#0046ad]`}
+                >
+                  <td className="max-w-[18rem] px-4 py-3"><button type="button" aria-expanded={selectedId === account.id} disabled={!interactiveReady} onClick={(event) => openDetails(event, account.id)} className="block min-w-0 text-left focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#0046ad]"><span className="block truncate text-sm font-black text-slate-950 hover:text-[#0046ad]">{account.name}</span><span className="mt-1 block truncate text-xs font-medium text-slate-500">{account.id}</span></button></td>
                   <td className="whitespace-nowrap px-3 py-3 text-xs font-bold text-slate-700">{text.customerKindLabels[account.customerKind]}</td>
                   <td className="whitespace-nowrap px-3 py-3 text-xs font-semibold text-slate-700">{accountStatusLabel(account, text)}</td>
                   <td className="whitespace-nowrap px-3 py-3"><Tag color={statusTone(account.serviceStatus)}>{account.serviceStatusLabel}</Tag></td>
+                  <td className="whitespace-nowrap px-3 py-3"><Tag color={calendarModuleTone(account.calendarModule)}>{calendarModuleLabel(account.calendarModule, text)}</Tag></td>
                   <td className="whitespace-nowrap px-3 py-3 text-xs font-semibold text-slate-600">{servicePeriodLabel(account, text)}{account.remainingDays != null ? <span className={account.remainingDays <= 7 ? "ml-2 font-black text-amber-700" : "ml-2 text-slate-500"}>{account.remainingDays}d</span> : null}</td>
                   <td className="whitespace-nowrap px-3 py-3 text-xs font-bold tabular-nums"><span className={account.availableSeatCount === 0 ? "text-amber-700" : "text-emerald-700"}>{seatSummary(account, text)}</span></td>
                   <td className="max-w-[14rem] px-3 py-3 text-xs"><span className="block truncate font-bold text-slate-800">{owner?.name ?? text.noOwner}</span><span className="block truncate text-slate-500">{owner?.email ?? "—"}</span></td>
                   <td className="whitespace-nowrap px-3 py-3 text-xs font-semibold text-slate-600">{account.recentLoginAt ? formatTokyoDateTime(account.recentLoginAt, locale) : text.noLoginData}</td>
-                  <td className="px-3 py-3 text-right"><Button type="button" tone="quiet" controlSize="compact" onClick={(event) => openDetails(event, account.id)}>{text.open}</Button></td>
+                  <td className="px-3 py-3 text-right"><Button type="button" tone="quiet" controlSize="compact" className="min-w-[7rem]" disabled={!interactiveReady} onClick={(event) => openDetails(event, account.id)}>{interactiveReady ? text.open : text.loadingDetails}</Button></td>
                 </tr>;
               })}</tbody>
             </table>
@@ -458,6 +618,7 @@ export function PlatformAccountOperations({ accounts, locale, today, initialFilt
             <div><p className="text-[11px] font-black text-slate-500">{text.customerKind}</p><p className="mt-1 font-bold text-slate-900">{text.customerKindLabels[selected.customerKind]}</p></div>
             <div><p className="text-[11px] font-black text-slate-500">{text.accountType}</p><p className="mt-1 font-bold text-slate-900">{selected.accountType === "company" ? text.company : text.individual}</p></div>
             <div><p className="text-[11px] font-black text-slate-500">{text.serviceStatus}</p><p className="mt-1"><Tag color={statusTone(selected.serviceStatus)}>{selected.serviceStatusLabel}</Tag></p></div>
+            <div><p className="text-[11px] font-black text-slate-500">{text.calendar}</p><p className="mt-1"><Tag color={calendarModuleTone(selected.calendarModule)}>{calendarModuleLabel(selected.calendarModule, text)}</Tag></p></div>
             <div><p className="text-[11px] font-black text-slate-500">{text.recentLogin}</p><p className="mt-1 font-bold text-slate-900">{selected.recentLoginAt ? formatTokyoDateTime(selected.recentLoginAt, locale) : text.noLoginData}</p></div>
           </section>
           <section id="platform-account-detail-members" role="tabpanel" hidden={detailSection !== "members"} className="space-y-2">
@@ -466,8 +627,16 @@ export function PlatformAccountOperations({ accounts, locale, today, initialFilt
             {selected.members.map((member) => <div key={member.id} className="rounded-md border border-slate-200 p-3"><div className="flex flex-wrap items-start justify-between gap-2"><div className="min-w-0"><p className="truncate text-sm font-black text-slate-900">{member.name || "—"} <span className="ml-1 text-[11px] font-bold text-slate-500">· {roleLabel(member.role, text)}</span></p><p className="break-all text-xs font-semibold text-slate-600">{member.email || "—"}</p></div><div className="flex flex-wrap justify-end gap-1"><Tag color={member.status === "active" ? "green" : member.status === "invited" ? "blue" : member.status === "suspended" ? "gold" : "default"}>{safeLabel(text.memberStatusLabels, member.status, text.unknownStatus)}</Tag><Tag color={invitationTone(member.invitationStatus)}>{safeLabel(text.invitationLabels, member.invitationStatus, text.unknownInvitation)}</Tag><Tag color={member.isBoundToExternalAuth ? "green" : "default"}>{member.isBoundToExternalAuth ? text.bound : text.unbound}</Tag></div></div><div className="mt-2 flex flex-wrap items-center justify-between gap-2 text-xs font-semibold text-slate-600"><span>{safeLabel(text.deliveryLabels, member.invitationDeliveryState, text.unknownDelivery)} · {text.recentLogin}: {member.lastLoginAt ? formatTokyoDateTime(member.lastLoginAt, locale) : text.noLoginData}</span>{member.status !== "removed" && !member.isBoundToExternalAuth && member.invitationDeliveryState !== "sending" && member.invitationDeliveryState !== "unknown" && member.invitationStatus !== "accepted" ? <form action={sendInvitationAction}><input type="hidden" name="tenantId" value={selected.id} /><input type="hidden" name="membershipId" value={member.id} /><input type="hidden" name="returnTo" value={safeReturnTo} /><InvitationSubmitButton label={text.resendInvite} pendingLabel={text.sendingInvite} className="rounded-md px-3 py-1.5 text-xs font-bold" /></form> : null}</div></div>)}
           </section>
           <section id="platform-account-detail-service" role="tabpanel" hidden={detailSection !== "service"}>
+            <CalendarModuleControl
+              key={`calendar-${selected.id}`}
+              account={selected}
+              text={text}
+              locale={locale}
+              calendarModuleAction={calendarModuleAction}
+            />
+            <div className="my-4 border-t border-slate-200" />
             <PlatformAccountLifecycleForm
-              key={selected.id}
+              key={`lifecycle-${selected.id}`}
               account={selected}
               text={text}
               locale={locale}

@@ -2,7 +2,7 @@
 
 import Link from "next/link";
 import { useEffect, useState } from "react";
-import { CALENDAR_KIND_LABELS, CALENDAR_STATUS_LABELS, type CalendarOption, type CalendarResponse, type CalendarAppointment } from "@/components/calendar-contract";
+import { CALENDAR_KIND_LABELS, CALENDAR_STATUS_LABELS, isCalendarDisabledError, type CalendarOption, type CalendarResponse, type CalendarAppointment, type CalendarModuleUiState } from "@/components/calendar-contract";
 import { addWallDays, appointmentOverlapsDate, formatDateTime, formatDayLabel, todayInTokyo } from "@/components/calendar-utils";
 import styles from "@/components/calendar-workspace.module.css";
 
@@ -43,21 +43,26 @@ function nowInTokyoWallClock(): string {
   return `${values.year}-${values.month}-${values.day}T${values.hour === "24" ? "00" : values.hour}:${values.minute}`;
 }
 
-export function CalendarHomePanel({ locale }: { locale: CalendarLocale }) {
+export function CalendarHomePanel({ locale, moduleState = "enabled" }: { locale: CalendarLocale; moduleState?: CalendarModuleUiState }) {
   const text = copy[locale];
   const [data, setData] = useState<CalendarResponse | null>(null);
   const [error, setError] = useState(false);
+  const [disabled, setDisabled] = useState(moduleState === "disabled");
   const [selectedDate, setSelectedDate] = useState(() => todayInTokyo());
 
   useEffect(() => {
+    if (moduleState !== "enabled") return;
     const controller = new AbortController();
     const from = todayInTokyo();
     const params = new URLSearchParams({ view: "list", from, to: addWallDays(from, 7), timezone: "Asia/Tokyo" });
     fetch(`/api/calendar?${params.toString()}`, { cache: "no-store", signal: controller.signal })
-      .then(async (response) => { const body = await response.json().catch(() => null); if (!response.ok) throw new Error("calendar"); setData(body as CalendarResponse); })
+      .then(async (response) => { const body = await response.json().catch(() => null); if (!response.ok) { if (isCalendarDisabledError(body)) { setDisabled(true); return; } throw new Error("calendar"); } setData(body as CalendarResponse); })
       .catch((cause) => { if (!(cause instanceof DOMException && cause.name === "AbortError")) setError(true); });
     return () => controller.abort();
-  }, []);
+  }, [moduleState]);
+
+  if (moduleState !== "enabled" || disabled) return null;
+  if (error) return <section className="min-w-0 rounded-lg border border-amber-200 bg-amber-50 p-5" aria-labelledby="calendar-home-panel-title"><h2 id="calendar-home-panel-title" className="text-xl font-black text-amber-950">{text.title}</h2><p className={`${styles.message} ${styles.errorMessage} mt-4`}>{text.error}</p></section>;
 
   const today = todayInTokyo();
   const dateOptions = Array.from({ length: 7 }, (_, index) => addWallDays(today, index));

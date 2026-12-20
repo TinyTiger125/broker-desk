@@ -1,5 +1,6 @@
 import {
   createTenantAccountAction,
+  setCalendarModuleStateAction,
   sendPlatformTenantMemberInvitationAction,
   updateTenantAccountLifecycleAction,
 } from "@/app/actions";
@@ -7,8 +8,9 @@ import { AntFormSelect } from "@/components/native-form-select";
 import { EntryInput, SubmitControl } from "@/components/entry-controls";
 import { Alert, Card } from "antd";
 import { PlatformAccountOperations } from "@/components/platform-account-operations";
-import type { PlatformAccountMember, PlatformAccountRecord } from "@/components/platform-account-query";
+import type { PlatformAccountCalendarModule, PlatformAccountMember, PlatformAccountRecord } from "@/components/platform-account-query";
 import { listPlatformDirectory, listPlatformTenantAccounts, type TenantStatus } from "@/lib/data";
+import { getCalendarModuleDisableSummary, getCalendarModuleState } from "@/lib/calendar/module-state";
 import { getLocale, type Locale } from "@/lib/locale";
 import { PlatformSessionError, requirePlatformOwnerSession } from "@/lib/platform-session";
 import { customerKinds } from "@/lib/platform-operations";
@@ -192,6 +194,41 @@ function copy(locale: Locale) {
   };
 }
 
+async function readCalendarModuleForAccount(tenantId: string): Promise<PlatformAccountCalendarModule> {
+  const unavailable: PlatformAccountCalendarModule = {
+    tenantId,
+    module: "calendar",
+    enabled: false,
+    version: 0,
+    updatedAt: "",
+    updatedBy: null,
+    disableSummary: null,
+    readStatus: "unavailable",
+  };
+  try {
+    const [state, summary] = await Promise.all([
+      getCalendarModuleState(tenantId),
+      getCalendarModuleDisableSummary(tenantId),
+    ]);
+    return {
+      tenantId: state.tenantId,
+      module: "calendar",
+      enabled: state.enabled,
+      version: state.version,
+      updatedAt: state.updatedAt,
+      updatedBy: state.updatedBy,
+      disableSummary: {
+        activeAppointmentCount: summary.activeAppointmentCount,
+        pendingResultCount: summary.pendingResultCount,
+        scheduledReminderCount: summary.scheduledReminderCount,
+      },
+      readStatus: "ready",
+    };
+  } catch {
+    return unavailable;
+  }
+}
+
 export default async function PlatformAccountsPage({ searchParams }: PlatformAccountsPageProps) {
   const locale = await getLocale();
   const params = searchParams ? await searchParams : undefined;
@@ -217,6 +254,8 @@ export default async function PlatformAccountsPage({ searchParams }: PlatformAcc
     listPlatformTenantAccounts(),
     listPlatformDirectory(session.user.id),
   ]);
+  const calendarModules = await Promise.all(accounts.map((account) => readCalendarModuleForAccount(account.id)));
+  const calendarModuleByTenantId = new Map(calendarModules.map((module) => [module.tenantId, module]));
   const directoryById = new Map(directory.map((record) => [record.id, record]));
   const platformAccounts: PlatformAccountRecord[] = accounts.map((account) => {
     const serviceState = deriveTenantServiceState(account);
@@ -264,6 +303,16 @@ export default async function PlatformAccountsPage({ searchParams }: PlatformAcc
       ownerMembers: ownerMembers.length > 0 ? ownerMembers : members,
       history: directoryRecord?.history ?? [],
       recentLoginAt,
+      calendarModule: calendarModuleByTenantId.get(account.id) ?? {
+        tenantId: account.id,
+        module: "calendar",
+        enabled: false,
+        version: 0,
+        updatedAt: "",
+        updatedBy: null,
+        disableSummary: null,
+        readStatus: "unavailable",
+      },
     };
   });
 
@@ -340,6 +389,7 @@ export default async function PlatformAccountsPage({ searchParams }: PlatformAcc
         }}
         updateAction={updateTenantAccountLifecycleAction}
         sendInvitationAction={sendPlatformTenantMemberInvitationAction}
+        calendarModuleAction={setCalendarModuleStateAction}
       />
     </div>
   );

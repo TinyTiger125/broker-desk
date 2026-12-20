@@ -60,6 +60,8 @@ import { getCaseWorkflowTypeLabel } from "@/lib/options";
 import { CaseSourceNavigation } from "@/components/case-source-navigation";
 import { buildPropertyEditHref, buildPropertyRelationshipHref, normalizeRelationshipReturnTo } from "@/lib/relationship-navigation";
 import { CalendarRecordPanel } from "@/components/calendar-record-panel";
+import type { CalendarModuleUiState } from "@/components/calendar-contract";
+import { getCalendarModuleState } from "@/lib/calendar/module-state";
 
 export const dynamic = "force-dynamic";
 
@@ -574,6 +576,12 @@ export default async function CasePage({ params, searchParams }: CasePageProps) 
   const session = await requireTenantSession({ permission: "case.read_assigned" });
   const user = session.user;
   const tenantId = session.tenant.id;
+  let calendarModuleState: CalendarModuleUiState = "unavailable";
+  try {
+    calendarModuleState = (await getCalendarModuleState(tenantId)).enabled ? "enabled" : "disabled";
+  } catch {
+    calendarModuleState = "unavailable";
+  }
   const requestContext = createRequestContext(session);
 
   const [{ id }, query] = await Promise.all([
@@ -1325,7 +1333,9 @@ export default async function CasePage({ params, searchParams }: CasePageProps) 
     : downloadGate && downloadGate.blockedReasons.length > 0
       ? "quick"
       : "overview";
-  const calendarAnchor = <Link href="#calendar-record-panel" className="inline-flex w-fit items-center rounded-lg border border-blue-200 bg-blue-50 px-3 py-2 text-sm font-black text-blue-800 underline-offset-4 hover:bg-blue-100 hover:underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-300">{tr(locale, { ja: "予定・対応履歴", zh: "预约与处理历史", ko: "일정·처리 이력" })}</Link>;
+  const calendarAnchor = calendarModuleState === "enabled"
+    ? <Link href="#calendar-record-panel" className="inline-flex w-fit items-center rounded-lg border border-blue-200 bg-blue-50 px-3 py-2 text-sm font-black text-blue-800 underline-offset-4 hover:bg-blue-100 hover:underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-300">{tr(locale, { ja: "予定・対応履歴", zh: "预约与处理历史", ko: "일정·처리 이력" })}</Link>
+    : null;
   const parsedScrollTop = query?.scrollTop ? Number(query.scrollTop) : Number.NaN;
   const initialScrollTop = Number.isSafeInteger(parsedScrollTop) && parsedScrollTop >= 0 ? parsedScrollTop : undefined;
   const initialFieldKey = query?.field && allWorkbenchFields.some((field) => field.fieldKey === query.field) ? query.field : undefined;
@@ -1421,7 +1431,7 @@ export default async function CasePage({ params, searchParams }: CasePageProps) 
           flash={<PageFlashBanner message={flashMessage} tone={flashTone} action={archiveRecoveryAction} />}
           calendarAnchor={calendarAnchor}
         />
-        <CalendarRecordPanel locale={locale} scope={{ caseId: brokerageCase.id }} sourceHref={`/calendar?create=1&caseId=${encodeURIComponent(brokerageCase.id)}`} />
+        <CalendarRecordPanel locale={locale} moduleState={calendarModuleState} scope={{ caseId: brokerageCase.id }} sourceHref={`/calendar?create=1&caseId=${encodeURIComponent(brokerageCase.id)}`} />
       </div>
     );
   }
@@ -1466,7 +1476,7 @@ export default async function CasePage({ params, searchParams }: CasePageProps) 
           resumeGroupEditing={Boolean(initialFieldKey && (["case_required_field_missing", "case_field_invalid"].includes(query?.flash ?? "") || (query?.flash === "case_workbench_saved" && query?.edit === "1")))}
           resumeSavedReadOnly={Boolean(initialFieldKey && query?.flash === "case_workbench_saved" && query?.edit !== "1")}
         />
-        <CalendarRecordPanel locale={locale} scope={{ caseId: brokerageCase.id }} sourceHref={`/calendar?create=1&caseId=${encodeURIComponent(brokerageCase.id)}`} />
+        <CalendarRecordPanel locale={locale} moduleState={calendarModuleState} scope={{ caseId: brokerageCase.id }} sourceHref={`/calendar?create=1&caseId=${encodeURIComponent(brokerageCase.id)}`} />
       </div>
     );
   }
@@ -1519,7 +1529,7 @@ export default async function CasePage({ params, searchParams }: CasePageProps) 
         feedback={<PageFlashBanner message={flashMessage} tone={flashTone} action={archiveRecoveryAction} />}
       >
         {quickAssociationPanel}
-        <CalendarRecordPanel locale={locale} scope={{ caseId: brokerageCase.id }} sourceHref={`/calendar?create=1&caseId=${encodeURIComponent(brokerageCase.id)}`} />
+        <CalendarRecordPanel locale={locale} moduleState={calendarModuleState} scope={{ caseId: brokerageCase.id }} sourceHref={`/calendar?create=1&caseId=${encodeURIComponent(brokerageCase.id)}`} />
 
         {selectedWorkbenchField ? (
           <section className="rounded-lg border border-amber-200 bg-amber-50/70 p-3 sm:hidden" aria-label={tr(locale, { ja: "次の対応項目", zh: "下一项任务", ko: "다음 처리 항목" })}>

@@ -1,6 +1,8 @@
 import { CalendarWorkspace } from "@/components/calendar-workspace";
 import { getLocale } from "@/lib/locale";
-import type { CalendarView } from "@/components/calendar-contract";
+import type { CalendarModuleUiState, CalendarView } from "@/components/calendar-contract";
+import { getCalendarModuleState } from "@/lib/calendar/module-state";
+import { requireCalendarTenantSession } from "@/lib/calendar/session";
 
 export const dynamic = "force-dynamic";
 
@@ -23,6 +25,13 @@ function parseView(value: string | undefined): CalendarView | undefined {
 }
 export default async function CalendarPage({ searchParams }: CalendarPageProps) {
   const [locale, params] = await Promise.all([getLocale(), searchParams ?? Promise.resolve({} as CalendarQuery)]);
+  let moduleState: CalendarModuleUiState = "unavailable";
+  try {
+    const session = await requireCalendarTenantSession({ permission: "record.read" });
+    moduleState = (await getCalendarModuleState(session.tenant.id)).enabled ? "enabled" : "disabled";
+  } catch {
+    moduleState = "unavailable";
+  }
   return <CalendarWorkspace
     locale={locale}
     initialView={parseView(params.view)}
@@ -30,5 +39,6 @@ export default async function CalendarPage({ searchParams }: CalendarPageProps) 
     initialAppointmentId={params.appointmentId}
     initialCreate={params.create === "1"}
     initialScope={{ clientId: params.clientId, propertyId: params.propertyId, caseId: params.caseId }}
+    moduleState={moduleState}
   />;
 }

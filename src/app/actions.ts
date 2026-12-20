@@ -155,6 +155,13 @@ import {
 import { createRequestContext } from "@/lib/visibility-resolver";
 import { ACTIVE_TENANT_COOKIE_NAME } from "@/lib/tenant-permissions";
 import { PlatformSessionError, requirePlatformOwnerSession } from "@/lib/platform-session";
+import {
+  CalendarModuleStateError,
+  setCalendarModuleState,
+  type CalendarModuleDisableSummary,
+  type CalendarModuleState,
+  type CalendarModuleStateAction,
+} from "@/lib/calendar/module-state";
 import { isLifecycleStatus, type LifecycleStatus } from "@/lib/record-lifecycle";
 import { FORBIDDEN_RECORD_INPUT_FIELDS } from "@/lib/record-input-guard";
 import { deriveTenantServiceState, isTenantServiceOperational, validateTenantServicePeriod } from "@/lib/tenant-service";
@@ -3705,6 +3712,57 @@ export async function updateTenantAccountLifecycleAction(
   const returnTo = safePlatformAccountsReturnTo(formData.get("returnTo"));
   if (returnTo === PLATFORM_ACCOUNTS_RETURN_PATH) redirect("/platform/accounts?flash=tenant_updated");
   redirect(withFlash(returnTo, "tenant_updated"));
+}
+
+export type CalendarModuleActionInput = {
+  tenantId: string;
+  action: CalendarModuleStateAction;
+  expectedVersion: number;
+};
+
+export type CalendarModuleActionResponse =
+  | { ok: true; state: CalendarModuleState; summary?: CalendarModuleDisableSummary }
+  | {
+    ok: false;
+    code: "calendar_module_forbidden" | "calendar_module_not_found" | "calendar_module_conflict" | "calendar_module_invalid";
+    error: string;
+  };
+
+export async function setCalendarModuleStateAction(input: CalendarModuleActionInput): Promise<CalendarModuleActionResponse> {
+  const session = await requirePlatformOwnerSession();
+  if (
+    !input
+    || !input.tenantId?.trim()
+    || !["enable", "disable"].includes(input.action)
+    || !Number.isInteger(input.expectedVersion)
+    || input.expectedVersion < 1
+  ) {
+    return { ok: false, code: "calendar_module_invalid", error: "业务日历状态参数无效。" };
+  }
+
+  try {
+    const result = await setCalendarModuleState({
+      tenantId: input.tenantId.trim(),
+      action: input.action,
+      expectedVersion: input.expectedVersion,
+      actorUserId: session.user.id,
+    });
+    revalidatePath("/platform/accounts");
+    revalidatePath("/", "layout");
+    return result;
+  } catch (error) {
+    if (error instanceof CalendarModuleStateError) {
+      if (
+        error.code === "calendar_module_forbidden"
+        || error.code === "calendar_module_not_found"
+        || error.code === "calendar_module_conflict"
+        || error.code === "calendar_module_invalid"
+      ) {
+        return { ok: false, code: error.code, error: error.message };
+      }
+    }
+    throw error;
+  }
 }
 
 export async function sendPlatformTenantMemberInvitationAction(formData: FormData) {

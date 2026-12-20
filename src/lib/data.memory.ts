@@ -149,6 +149,39 @@ export type Tenant = {
   updatedAt: Date;
 };
 
+export const CALENDAR_MODULE_KEY = "calendar" as const;
+export type CalendarModuleStateAction = "enable" | "disable";
+
+export type CalendarModuleState = {
+  tenantId: string;
+  module: typeof CALENDAR_MODULE_KEY;
+  enabled: boolean;
+  version: number;
+  updatedAt: string;
+  updatedBy: string | null;
+};
+
+export type CalendarModuleDisableSummary = {
+  tenantId: string;
+  module: typeof CALENDAR_MODULE_KEY;
+  activeAppointmentCount: number;
+  pendingResultCount: number;
+  scheduledReminderCount: number;
+};
+
+export type SetCalendarModuleStateInput = {
+  tenantId: string;
+  action: CalendarModuleStateAction;
+  expectedVersion: number;
+  actorUserId: string;
+};
+
+export type SetCalendarModuleStateResult = {
+  ok: true;
+  state: CalendarModuleState;
+  summary?: CalendarModuleDisableSummary;
+};
+
 export type TenantMembership = {
   id: string;
   tenantId: string;
@@ -872,6 +905,7 @@ type DB = {
   tenants: Tenant[];
   tenantMemberships: TenantMembership[];
   tenantCreationRequests: TenantCreationRequest[];
+  calendarModuleStates: CalendarModuleState[];
   memberVisibilityDefaults: MemberVisibilityDefault[];
   clients: Client[];
   properties: Property[];
@@ -1440,6 +1474,7 @@ function withDefaultTenantScope(input: Record<string, unknown>): DB {
   const scopedDb = input as DB;
   scopedDb.caseWorkbenchFieldRules = scopedDb.caseWorkbenchFieldRules ?? [];
   scopedDb.memberVisibilityDefaults = scopedDb.memberVisibilityDefaults ?? [];
+  scopedDb.calendarModuleStates = scopedDb.calendarModuleStates ?? [];
   scopedDb.tenants.forEach(ensureTenantDefaults);
   scopedDb.tenantMemberships.forEach(ensureTenantMembershipDefaults);
   backfillTenantScope(scopedDb);
@@ -1503,6 +1538,7 @@ function cloneDb(input: DB): DB {
     disclosureGrants: cloneCollection(input.disclosureGrants ?? []),
     tenantMemberships: cloneCollection(input.tenantMemberships),
     tenantCreationRequests: cloneCollection(input.tenantCreationRequests),
+    calendarModuleStates: cloneCollection(input.calendarModuleStates ?? []),
     memberVisibilityDefaults: cloneCollection(input.memberVisibilityDefaults),
     clients: cloneCollection(input.clients),
     properties: cloneCollection(input.properties),
@@ -1545,6 +1581,7 @@ function qaBusinessDataCounts(): QaBusinessDataCounts {
     disclosureGrants: db.disclosureGrants?.length ?? 0,
     tenantMemberships: db.tenantMemberships.length,
     tenantCreationRequests: db.tenantCreationRequests.length,
+    calendarModuleStates: db.calendarModuleStates.length,
     memberVisibilityDefaults: db.memberVisibilityDefaults.length,
     clients: db.clients.length,
     properties: db.properties.length,
@@ -1664,6 +1701,7 @@ const _freshDb: DB = withDefaultTenantScope({
     },
   ],
   tenantCreationRequests: [],
+  calendarModuleStates: [],
   properties: [
     {
       id: "prop_minato_tower",
@@ -2149,6 +2187,7 @@ db.tenants.forEach(ensureTenantDefaults);
 if (!db.tenantMemberships) db.tenantMemberships = cloneCollection(_freshDb.tenantMemberships);
 if (!db.memberVisibilityDefaults) db.memberVisibilityDefaults = cloneCollection(_freshDb.memberVisibilityDefaults);
 if (!db.tenantCreationRequests) db.tenantCreationRequests = [];
+if (!db.calendarModuleStates) db.calendarModuleStates = [];
 db.tenantMemberships.forEach(ensureTenantMembershipDefaults);
 if (!db.guaranteeApplicationDrafts) db.guaranteeApplicationDrafts = cloneCollection(_freshDb.guaranteeApplicationDrafts);
 if (!db.correctionEvents) db.correctionEvents = [];
@@ -2222,6 +2261,7 @@ export function resetBusinessDataForQa(): QaBusinessDataCounts {
   db.tenantMemberships = cloneCollection(_freshDb.tenantMemberships);
   db.memberVisibilityDefaults = cloneCollection(_freshDb.memberVisibilityDefaults);
   db.tenantCreationRequests = [];
+  db.calendarModuleStates = [];
   db.clients = [];
   db.properties = [];
   db.quotations = [];
@@ -2954,6 +2994,105 @@ export async function listPlatformTenantAccounts(): Promise<TenantAccountSummary
     .slice()
     .sort((a, b) => a.createdAt.getTime() - b.createdAt.getTime())
     .map(toTenantAccountSummary);
+}
+
+function defaultCalendarModuleState(tenant: Tenant): CalendarModuleState {
+  return {
+    tenantId: tenant.id,
+    module: CALENDAR_MODULE_KEY,
+    enabled: true,
+    version: 1,
+    updatedAt: tenant.updatedAt.toISOString(),
+    updatedBy: null,
+  };
+}
+
+function calendarModuleStateForTenant(tenant: Tenant): CalendarModuleState {
+  const stored = db.calendarModuleStates.find(
+    (item) => item.tenantId === tenant.id && item.module === CALENDAR_MODULE_KEY,
+  );
+  return stored ? { ...stored } : defaultCalendarModuleState(tenant);
+}
+
+function emptyCalendarModuleDisableSummary(tenantId: string): CalendarModuleDisableSummary {
+  return {
+    tenantId,
+    module: CALENDAR_MODULE_KEY,
+    // The memory adapter has no appointment repository. Keep the contract
+    // explicit and zero-valued; real appointment aggregation is PostgreSQL-only.
+    activeAppointmentCount: 0,
+    pendingResultCount: 0,
+    scheduledReminderCount: 0,
+  };
+}
+
+export async function getCalendarModuleState(tenantId: string): Promise<CalendarModuleState | null> {
+  const tenant = db.tenants.find((item) => item.id === tenantId.trim());
+  return tenant ? calendarModuleStateForTenant(tenant) : null;
+}
+
+export async function getCalendarModuleDisableSummary(tenantId: string): Promise<CalendarModuleDisableSummary | null> {
+  const tenant = db.tenants.find((item) => item.id === tenantId.trim());
+  return tenant ? emptyCalendarModuleDisableSummary(tenant.id) : null;
+}
+
+export async function setCalendarModuleState(input: SetCalendarModuleStateInput): Promise<SetCalendarModuleStateResult | null> {
+  const tenantId = input.tenantId.trim();
+  const actorUserId = input.actorUserId.trim();
+  if (!tenantId || !actorUserId || !Number.isInteger(input.expectedVersion) || input.expectedVersion < 1 || !["enable", "disable"].includes(input.action)) {
+    throw new Error("calendar_module_invalid");
+  }
+
+  const nextDb = cloneDb(db);
+  assertActivePlatformOwnerActor(nextDb, actorUserId);
+  const tenant = nextDb.tenants.find((item) => item.id === tenantId);
+  if (!tenant) return null;
+
+  const existing = nextDb.calendarModuleStates.find(
+    (item) => item.tenantId === tenantId && item.module === CALENDAR_MODULE_KEY,
+  );
+  const current = existing ? { ...existing } : defaultCalendarModuleState(tenant);
+  if (current.version !== input.expectedVersion) throw new Error("calendar_module_conflict");
+  const enabled = input.action === "enable";
+  const summary = !enabled ? emptyCalendarModuleDisableSummary(tenantId) : undefined;
+  if (current.enabled === enabled) return { ok: true, state: current, ...(summary ? { summary } : {}) };
+
+  const changedAt = new Date();
+  const nextState: CalendarModuleState = {
+    tenantId,
+    module: CALENDAR_MODULE_KEY,
+    enabled,
+    version: current.version + 1,
+    updatedAt: changedAt.toISOString(),
+    updatedBy: actorUserId,
+  };
+  nextDb.calendarModuleStates = nextDb.calendarModuleStates.filter(
+    (item) => item.tenantId !== tenantId || item.module !== CALENDAR_MODULE_KEY,
+  );
+  nextDb.calendarModuleStates.push(nextState);
+  nextDb.auditLogs.unshift({
+    id: makeId("audit"),
+    tenantId,
+    userId: actorUserId,
+    actorId: actorUserId,
+    action: enabled ? "calendar_module_enabled" : "calendar_module_disabled",
+    targetType: "tenant",
+    targetId: tenantId,
+    message: enabled ? "业务日历已重新启用。" : "业务日历已停用，预约资料、关联、历史和审计保留。",
+    context: {
+      module: CALENDAR_MODULE_KEY,
+      enabled,
+      version: nextState.version,
+      ...(summary ? {
+        activeAppointmentCount: summary.activeAppointmentCount,
+        pendingResultCount: summary.pendingResultCount,
+        scheduledReminderCount: summary.scheduledReminderCount,
+      } : {}),
+    },
+    createdAt: changedAt,
+  });
+  _g.__brokerDb = nextDb;
+  return { ok: true, state: nextState, ...(summary ? { summary } : {}) };
 }
 
 function slugifyTenantName(value: string): string {

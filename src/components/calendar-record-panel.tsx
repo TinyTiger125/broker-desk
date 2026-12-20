@@ -2,7 +2,7 @@
 
 import Link from "next/link";
 import { useEffect, useState } from "react";
-import { CALENDAR_KIND_LABELS, CALENDAR_STATUS_LABELS, type CalendarOption, type CalendarResponse, type CalendarScope } from "@/components/calendar-contract";
+import { CALENDAR_KIND_LABELS, CALENDAR_STATUS_LABELS, isCalendarDisabledError, type CalendarModuleUiState, type CalendarOption, type CalendarResponse, type CalendarScope } from "@/components/calendar-contract";
 import { addWallDays, formatDateTime, todayInTokyo } from "@/components/calendar-utils";
 import styles from "@/components/calendar-workspace.module.css";
 
@@ -23,12 +23,14 @@ function optionHref(option: CalendarOption, type: "clients" | "properties" | "ca
   if (type === "properties") return `/properties/${encodeURIComponent(option.id)}/edit`;
   return option.href;
 }
-export function CalendarRecordPanel({ locale, scope, sourceHref }: { locale: CalendarLocale; scope: CalendarScope; sourceHref: string }) {
+export function CalendarRecordPanel({ locale, scope, sourceHref, moduleState = "enabled" }: { locale: CalendarLocale; scope: CalendarScope; sourceHref: string; moduleState?: CalendarModuleUiState }) {
   const text = copy[locale];
   const { caseId, clientId, propertyId } = scope;
   const [data, setData] = useState<CalendarResponse | null>(null);
   const [error, setError] = useState(false);
+  const [disabled, setDisabled] = useState(moduleState === "disabled");
   useEffect(() => {
+    if (moduleState !== "enabled") return;
     const controller = new AbortController();
     const from = addWallDays(todayInTokyo(), -90);
     const to = addWallDays(todayInTokyo(), 180);
@@ -36,12 +38,12 @@ export function CalendarRecordPanel({ locale, scope, sourceHref }: { locale: Cal
     fetch(`/api/calendar?${params.toString()}`, { cache: "no-store", signal: controller.signal })
       .then(async (response) => {
         const body = await response.json().catch(() => null);
-        if (!response.ok) throw new Error("calendar");
+        if (!response.ok) { if (isCalendarDisabledError(body)) { setDisabled(true); return; } throw new Error("calendar"); }
         setData(body as CalendarResponse);
       })
       .catch((cause) => { if (!(cause instanceof DOMException && cause.name === "AbortError")) setError(true); });
     return () => controller.abort();
-  }, [caseId, clientId, propertyId]);
+  }, [caseId, clientId, moduleState, propertyId]);
 
   useEffect(() => {
     const scrollToPanel = () => {
@@ -64,5 +66,7 @@ export function CalendarRecordPanel({ locale, scope, sourceHref }: { locale: Cal
     const dateQuery = `date=${encodeURIComponent(appointment.start.slice(0, 10))}&view=day`;
     return <li key={appointment.id} className={styles.compactItem}><div className={styles.compactItemHeader}><div className="min-w-0 flex-1"><Link href={`/calendar?appointmentId=${encodeURIComponent(appointment.id)}&${dateQuery}`} className="break-words font-bold text-slate-900 underline-offset-4 hover:text-[#173b9f] hover:underline">{formatDateTime(appointment.start, locale)} · {CALENDAR_KIND_LABELS[appointment.kind][locale]}</Link><p className={`${styles.compactAssociation} mt-1 text-xs text-slate-500`}>{client ? <Link href={optionHref(client, "clients")} className="hover:text-[#173b9f] hover:underline">{client.label}</Link> : "—"}{caseOption ? <> · <Link href={optionHref(caseOption, "cases")} className="hover:text-[#173b9f] hover:underline">{caseOption.label}</Link></> : null}{appointment.location ? ` · ${appointment.location}` : ""}</p>{propertyOptions.length ? <p className={`${styles.compactAssociation} mt-1 flex flex-wrap gap-x-2 gap-y-1 text-xs text-slate-500`}>{propertyOptions.map((option) => <Link key={option.id} href={optionHref(option, "properties")} className="break-words hover:text-[#173b9f] hover:underline">{option.label}</Link>)}</p> : null}</div><span className={`${styles.status} shrink-0`}>{CALENDAR_STATUS_LABELS[appointment.status][locale]}</span></div></li>;
   };
-  return <section id="calendar-record-panel" className={`${styles.recordPanel} scroll-mt-24 rounded-lg border border-slate-200 bg-white p-5`} aria-labelledby="calendar-record-panel-title"><div className={styles.panelHeader}><div className="min-w-0"><h2 id="calendar-record-panel-title" className="break-words text-lg font-black text-slate-950">{text.title}</h2><p className="mt-1 break-words text-sm text-slate-500">{text.subtitle}</p></div><div className="flex min-w-0 max-w-full flex-wrap gap-2"><Link href={sourceHref} className={`${styles.button} ${styles.buttonSubtle}`}>{text.create}</Link><Link href="/calendar" className={styles.button}>{text.open}</Link></div></div>{error ? <p className={`${styles.message} ${styles.errorMessage} mt-4`}>{text.error}</p> : !data ? <p className="mt-4 text-sm text-slate-500">{text.loading}</p> : <div className="mt-5 grid min-w-0 gap-5 lg:grid-cols-2"><div className="min-w-0"><h3 className="text-sm font-black text-slate-800">{text.upcoming}</h3>{upcoming.length ? <ul className={`${styles.compactList} mt-3`}>{upcoming.map(renderItem)}</ul> : <p className="mt-3 text-sm text-slate-500">{text.empty}</p>}</div><div className="min-w-0"><h3 className="text-sm font-black text-slate-800">{text.past}</h3>{past.length ? <ul className={`${styles.compactList} mt-3`}>{past.map(renderItem)}</ul> : <p className="mt-3 text-sm text-slate-500">{text.empty}</p>}</div></div>}</section>;
+  if (moduleState === "disabled" || disabled) return null;
+  if (moduleState === "unavailable" || error) return <section id="calendar-record-panel" className={`${styles.recordPanel} scroll-mt-24 rounded-lg border border-amber-200 bg-amber-50 p-5`} aria-labelledby="calendar-record-panel-title"><h2 id="calendar-record-panel-title" className="break-words text-lg font-black text-amber-950">{text.title}</h2><p className={`${styles.message} ${styles.errorMessage} mt-4`}>{text.error}</p></section>;
+  return <section id="calendar-record-panel" className={`${styles.recordPanel} scroll-mt-24 rounded-lg border border-slate-200 bg-white p-5`} aria-labelledby="calendar-record-panel-title"><div className={styles.panelHeader}><div className="min-w-0"><h2 id="calendar-record-panel-title" className="break-words text-lg font-black text-slate-950">{text.title}</h2><p className="mt-1 break-words text-sm text-slate-500">{text.subtitle}</p></div><div className="flex min-w-0 max-w-full flex-wrap gap-2"><Link href={sourceHref} className={`${styles.button} ${styles.buttonSubtle}`}>{text.create}</Link><Link href="/calendar" className={styles.button}>{text.open}</Link></div></div>{!data ? <p className="mt-4 text-sm text-slate-500">{text.loading}</p> : <div className="mt-5 grid min-w-0 gap-5 lg:grid-cols-2"><div className="min-w-0"><h3 className="text-sm font-black text-slate-800">{text.upcoming}</h3>{upcoming.length ? <ul className={`${styles.compactList} mt-3`}>{upcoming.map(renderItem)}</ul> : <p className="mt-3 text-sm text-slate-500">{text.empty}</p>}</div><div className="min-w-0"><h3 className="text-sm font-black text-slate-800">{text.past}</h3>{past.length ? <ul className={`${styles.compactList} mt-3`}>{past.map(renderItem)}</ul> : <p className="mt-3 text-sm text-slate-500">{text.empty}</p>}</div></div>}</section>;
 }

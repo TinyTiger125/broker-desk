@@ -125,6 +125,10 @@ import type {
   EntryRequestClaimResult,
   EntryPreviewReviewGraphInput,
   EntryPreviewReviewGraphResult,
+  CalendarModuleDisableSummary,
+  CalendarModuleState,
+  SetCalendarModuleStateInput,
+  SetCalendarModuleStateResult,
 } from "@/lib/data.memory";
 import { normalizeInvitationDeliveryState } from "@/lib/invitation-delivery-state";
 import type { VisibleBrokerageCase, VisibleProperty } from "@/lib/data.memory";
@@ -711,6 +715,27 @@ function mapTenant(row: Record<string, unknown>): Tenant {
     serviceEndAt: toCalendarDate(row.service_end_at),
     createdAt: toDate(row.created_at) ?? new Date(),
     updatedAt: toDate(row.updated_at) ?? new Date(),
+  };
+}
+
+function mapCalendarModuleState(row: Record<string, unknown>): CalendarModuleState {
+  return {
+    tenantId: String(row.tenant_id),
+    module: "calendar",
+    enabled: Boolean(row.enabled),
+    version: Number(row.version ?? 1),
+    updatedAt: (toDate(row.updated_at) ?? new Date()).toISOString(),
+    updatedBy: row.updated_by_id == null ? null : String(row.updated_by_id),
+  };
+}
+
+function mapCalendarModuleDisableSummary(row: Record<string, unknown>): CalendarModuleDisableSummary {
+  return {
+    tenantId: String(row.tenant_id),
+    module: "calendar",
+    activeAppointmentCount: Number(row.active_appointment_count ?? 0),
+    pendingResultCount: Number(row.pending_result_count ?? 0),
+    scheduledReminderCount: Number(row.scheduled_reminder_count ?? 0),
   };
 }
 
@@ -2703,6 +2728,49 @@ export async function listPlatformTenantAccounts(): Promise<TenantAccountSummary
     "SELECT * FROM brokerdesk_private.list_platform_tenant_accounts()",
   );
   return result.rows.map(mapPlatformTenantAccountFunctionRow);
+}
+
+export async function getCalendarModuleState(tenantId: string): Promise<CalendarModuleState | null> {
+  await ensureSchema();
+  const result = await getPool().query(
+    "SELECT * FROM brokerdesk_private.get_calendar_module_state($1)",
+    [tenantId.trim()],
+  );
+  return result.rows[0] ? mapCalendarModuleState(result.rows[0]) : null;
+}
+
+export async function getCalendarModuleDisableSummary(tenantId: string): Promise<CalendarModuleDisableSummary | null> {
+  await ensureSchema();
+  const result = await getPool().query(
+    "SELECT * FROM brokerdesk_private.get_calendar_module_disable_summary($1)",
+    [tenantId.trim()],
+  );
+  return result.rows[0] ? mapCalendarModuleDisableSummary(result.rows[0]) : null;
+}
+
+export async function setCalendarModuleState(input: SetCalendarModuleStateInput): Promise<SetCalendarModuleStateResult | null> {
+  await ensureSchema();
+  if (!input.tenantId.trim() || !input.actorUserId.trim() || !Number.isInteger(input.expectedVersion) || input.expectedVersion < 1 || !["enable", "disable"].includes(input.action)) {
+    throw new Error("calendar_module_invalid");
+  }
+  return withTransaction(async (client) => {
+    const result = await client.query(
+      `SELECT *
+       FROM brokerdesk_private.set_calendar_module_state($1, $2, $3, $4)`,
+      [input.tenantId.trim(), input.action, input.expectedVersion, input.actorUserId.trim()],
+    );
+    if (!result.rows[0]) return null;
+    const row = result.rows[0] as Record<string, unknown>;
+    const state = mapCalendarModuleState(row);
+    const hasSummary = row.active_appointment_count != null
+      || row.pending_result_count != null
+      || row.scheduled_reminder_count != null;
+    return {
+      ok: true,
+      state,
+      ...(hasSummary ? { summary: mapCalendarModuleDisableSummary(row) } : {}),
+    };
+  });
 }
 
 function slugifyTenantName(value: string): string {

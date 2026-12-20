@@ -24,6 +24,7 @@ import { capabilityHasTenantPermission } from "@/lib/tenant-permissions";
 import { getTenantCapability, type TenantSession } from "@/lib/tenant-session";
 import type { RequestContext, VisibilityResolution } from "@/lib/visibility-resolver";
 import { CalendarStoreError } from "@/lib/calendar/postgres-store";
+import { assertCalendarModuleEnabled, CalendarModuleStateError } from "@/lib/calendar/module-state";
 
 const ACTIVE_STATUSES = new Set<CalendarStatus>(["tentative", "confirmed", "ongoing"]);
 const MIN_DURATION_MINUTES = 5;
@@ -45,6 +46,17 @@ type ResourceBundle = {
   clients: CalendarOption[]; properties: CalendarOption[]; cases: CalendarOption[];
   clientLabels: Map<string, string>; propertyLabels: Map<string, string>; caseLabels: Map<string, string>;
 };
+
+async function requireCalendarModuleEnabled(tenantId: string): Promise<void> {
+  try {
+    await assertCalendarModuleEnabled(tenantId);
+  } catch (error) {
+    if (error instanceof CalendarModuleStateError && error.code === "calendar_disabled") {
+      throw new CalendarServiceError("calendar_disabled", "业务日历已停用。", 403);
+    }
+    throw error;
+  }
+}
 
 function normalizeId(value: unknown, label: string, required = false): string | undefined {
   if (value === undefined || value === null || value === "") {
@@ -195,6 +207,7 @@ function rangeBoundary(value: string | null, label: string): string | undefined 
 }
 
 export async function listCalendar(input: CalendarRequest & { url: URL }): Promise<CalendarListResponse> {
+  await requireCalendarModuleEnabled(input.context.tenantId);
   const resourcesValue = await resources(input.context);
   const query = input.url.searchParams; const fallback = defaultRange();
   const from = rangeBoundary(query.get("from"), "起始范围") ?? fallback.from;
@@ -273,6 +286,7 @@ function humanSource(value: unknown): CalendarCommandSource {
 }
 
 export async function executeCalendarCommand(input: CalendarRequest & { command: CalendarCommandRequest }): Promise<CalendarCommandResult> {
+  await requireCalendarModuleEnabled(input.context.tenantId);
   const command = input.command;
   if (!command || !CALENDAR_COMMANDS.includes(command.type)) throw new CalendarServiceError("invalid_command", "操作类型无效。");
   const source = humanSource(command.source); void source;
