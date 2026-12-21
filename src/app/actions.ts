@@ -3724,7 +3724,7 @@ export type CalendarModuleActionResponse =
   | { ok: true; state: CalendarModuleState; summary?: CalendarModuleDisableSummary }
   | {
     ok: false;
-    code: "calendar_module_forbidden" | "calendar_module_not_found" | "calendar_module_conflict" | "calendar_module_invalid";
+    code: "calendar_module_forbidden" | "calendar_module_not_found" | "calendar_module_conflict" | "calendar_module_invalid" | "calendar_module_unavailable";
     error: string;
   };
 
@@ -3757,6 +3757,7 @@ export async function setCalendarModuleStateAction(input: CalendarModuleActionIn
         || error.code === "calendar_module_not_found"
         || error.code === "calendar_module_conflict"
         || error.code === "calendar_module_invalid"
+        || error.code === "calendar_module_unavailable"
       ) {
         return { ok: false, code: error.code, error: error.message };
       }

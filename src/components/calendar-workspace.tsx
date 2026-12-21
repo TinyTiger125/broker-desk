@@ -1,5 +1,6 @@
 "use client";
 
+import Link from "next/link";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import {
   CALENDAR_KIND_LABELS,
@@ -87,6 +88,7 @@ type CalendarPopoverAnchor = {
 const copy = {
   ja: {
     title: "予定",
+    home: "ホームへ戻る",
     subtitle: "来店・内見・契約対応を、顧客・物件・案件と同じ履歴で管理します。",
     newAppointment: "予定を作成",
     today: "今日",
@@ -182,6 +184,7 @@ const copy = {
   },
   zh: {
     title: "日历",
+    home: "返回首页",
     subtitle: "把来店、内见、合同处理与客户、物件、案件放入同一份历史。",
     newAppointment: "新建预约",
     today: "今天",
@@ -277,6 +280,7 @@ const copy = {
   },
   ko: {
     title: "일정",
+    home: "홈으로 돌아가기",
     subtitle: "방문, 매물 확인, 계약 처리를 고객·매물·안건의 같은 이력으로 관리합니다.",
     newAppointment: "일정 만들기",
     today: "오늘",
@@ -920,7 +924,7 @@ export function CalendarWorkspace({ locale, initialView, initialDate, initialApp
     const message = moduleState === "unavailable"
       ? locale === "zh" ? "业务日历状态暂时不可用，当前不显示日历内容。" : locale === "ko" ? "업무 캘린더 상태를 확인할 수 없어 캘린더 내용을 표시하지 않습니다." : "業務カレンダーの状態を確認できないため、内容を表示していません。"
       : locale === "zh" ? "业务日历已停用。请联系平台运营者重新启用。" : locale === "ko" ? "업무 캘린더가 중지되었습니다. 플랫폼 운영자에게 다시 사용하도록 요청하세요." : "業務カレンダーは停止中です。プラットフォーム運用者に再開を依頼してください。";
-    return <div className={`${styles.shell} space-y-4`}><section className="rounded-lg border border-slate-200 bg-slate-50 p-6" role="status"><h1 className="text-2xl font-black text-slate-950">{text.title}</h1><p className="mt-3 text-sm font-semibold leading-6 text-slate-700">{message}</p></section></div>;
+    return <div className={`${styles.shell} space-y-4`}><section className="rounded-lg border border-slate-200 bg-slate-50 p-5 sm:p-6" role="status"><h1 className="text-2xl font-black text-slate-950">{text.title}</h1><p className="mt-3 text-sm font-semibold leading-6 text-slate-700">{message}</p><Link href="/" className="mt-4 inline-flex min-h-10 items-center justify-center rounded-md border border-slate-300 bg-white px-3 text-sm font-black text-slate-800 hover:border-[#002FA7] hover:text-[#002FA7] focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#002FA7]">{text.home}</Link></section></div>;
   }
 
   const days = view === "day" ? [cursor] : view === "month" ? monthGridDates(cursor) : datesBetween(range.from, range.to);

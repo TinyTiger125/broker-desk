@@ -19,6 +19,8 @@ const SAFE_APPLICATION_ERROR_CODES = new Set([
   "production_document_reader_endpoint_invalid",
   "production_document_reader_endpoint_not_allowed",
   "production_migrations_required",
+  "production_database_unavailable",
+  "production_database_query_failed",
   "production_tenant_scope_required",
   "production_database_role_unsafe",
   "production_admin_database_required",

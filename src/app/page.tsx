@@ -107,12 +107,19 @@ export default async function HomePage({ searchParams }: HomePageProps) {
       ? { button: "홈 표시 조정", title: "홈 모듈", description: "자주 쓰지 않는 모듈을 숨기고 순서를 바꿀 수 있습니다. 내비게이션은 항상 남고 기본값으로 되돌릴 수 있습니다.", hide: "숨기기", show: "표시", moveUp: "위로", moveDown: "아래로", restore: "기본값 복원", empty: "홈 모듈을 모두 숨겼습니다. 위 설정에서 다시 표시하세요." }
       : { button: "ホーム表示を調整", title: "ホームの表示項目", description: "使わない項目を非表示にし、順番を変更できます。ナビゲーションは常に残り、いつでも初期状態に戻せます。", hide: "隠す", show: "表示", moveUp: "上へ", moveDown: "下へ", restore: "初期状態に戻す", empty: "ホームの表示項目をすべて隠しています。上の設定から表示を戻してください。" };
   const calendarUnavailableText = locale === "zh" ? "业务日历暂时不可用。当前未确认启用状态，因此不会显示入口。" : locale === "ko" ? "업무 캘린더를 일시적으로 사용할 수 없습니다. 사용 상태를 확인하지 못해 진입점을 표시하지 않습니다." : "業務カレンダーの状態を確認できないため、入口を表示していません。";
+  const homeSubtitle = calendarModuleStatus === "enabled"
+    ? copy.subtitle
+    : locale === "zh"
+      ? "在一个页面查看今日重点和等待跟进的项目。"
+      : locale === "ko"
+        ? "오늘의 주요 업무와 후속 연락 대상을 한곳에서 확인합니다."
+        : "今日の優先事項と確認待ちの案件をひとつの画面で確認します。";
   const calendarPanel = calendarModuleStatus === "enabled"
     ? <CalendarHomePanel locale={locale} />
     : calendarModuleStatus === "unavailable"
       ? <div className="rounded-lg border border-amber-200 bg-amber-50 px-5 py-4 text-sm font-semibold text-amber-900" role="status">{calendarUnavailableText}</div>
       : null;
-  return <main className="bd-page bd-home-page space-y-6"><header className="bd-page-header px-6 py-6 sm:px-8"><div className="min-w-0"><p className="text-xs font-black text-[#002FA7]">{copy.tenant}: {session.tenant.name}</p><h1 className="mt-2 text-3xl font-black leading-tight tracking-normal text-slate-950 sm:text-4xl">{copy.title}</h1><p className="mt-3 max-w-3xl text-sm font-semibold leading-6 text-slate-600">{copy.subtitle}</p></div><form action="/" className="mt-5 grid min-w-0 gap-2 sm:grid-cols-[minmax(0,1fr)_auto]"><label className="sr-only" htmlFor="home-search">{copy.search}</label><Input id="home-search" name="q" size="large" defaultValue={searchQuery} placeholder={copy.searchPlaceholder} /><Button size="large" htmlType="submit">{copy.search}</Button>{searchQuery ? <Button href="/" size="large" className="sm:col-span-2">{copy.clear}</Button> : null}</form></header>{demoSeedError ? <Alert type="warning" showIcon title={copy.demoSeedRecovery} /> : null}{model.truncated || importJobs.length > 8 ? <Alert type="warning" showIcon title={model.truncated ? copy.more : copy.limited} /> : null}{calendarPanel}<HomeModulePreferences
+  return <main className="bd-page bd-home-page space-y-6"><header className="bd-page-header px-6 py-6 sm:px-8"><div className="min-w-0"><p className="text-xs font-black text-[#002FA7]">{copy.tenant}: {session.tenant.name}</p><h1 className="mt-2 text-3xl font-black leading-tight tracking-normal text-slate-950 sm:text-4xl">{copy.title}</h1><p className="mt-3 max-w-3xl text-sm font-semibold leading-6 text-slate-600">{homeSubtitle}</p></div><form action="/" className="mt-5 grid min-w-0 gap-2 sm:grid-cols-[minmax(0,1fr)_auto]"><label className="sr-only" htmlFor="home-search">{copy.search}</label><Input id="home-search" name="q" size="large" defaultValue={searchQuery} placeholder={copy.searchPlaceholder} /><Button size="large" htmlType="submit">{copy.search}</Button>{searchQuery ? <Button href="/" size="large" className="sm:col-span-2">{copy.clear}</Button> : null}</form></header>{demoSeedError ? <Alert type="warning" showIcon title={copy.demoSeedRecovery} /> : null}{model.truncated || importJobs.length > 8 ? <Alert type="warning" showIcon title={model.truncated ? copy.more : copy.limited} /> : null}{calendarPanel}<HomeModulePreferences
           layoutId="home-module-layout"
           storageKey={`bd-home-preferences:${session.user.id}:${session.tenant.id}`}
           labels={homeModuleLabels}

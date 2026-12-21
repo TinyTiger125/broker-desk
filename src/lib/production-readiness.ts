@@ -11,6 +11,8 @@ type ProductionReadinessCode =
   | "production_document_reader_endpoint_invalid"
   | "production_document_reader_endpoint_not_allowed"
   | "production_migrations_required"
+  | "production_database_unavailable"
+  | "production_database_query_failed"
   | "production_tenant_scope_required"
   | "production_database_role_unsafe"
   | "production_admin_database_required"
@@ -25,6 +27,53 @@ export class ProductionReadinessError extends Error {
     this.name = "ProductionReadinessError";
     this.code = code;
   }
+}
+
+const DATABASE_AVAILABILITY_CODES = new Set([
+  "ECONNRESET",
+  "ECONNREFUSED",
+  "EHOSTUNREACH",
+  "ENETUNREACH",
+  "EPIPE",
+  "ETIMEDOUT",
+  "53300",
+  "57P01",
+  "57P02",
+  "57P03",
+  "EMAXCONNSESSION",
+  "pool_exhaustion",
+]);
+
+const KNOWN_SESSION_CAPACITY_ERROR = /(?:MaxClientsInSessionMode|too many connections|remaining connection slots|pool[_ -]?exhaustion)/iu;
+const KNOWN_CONNECTION_FAILURE_ERROR = /(?:handshake|connection terminated|timeout exceeded when trying to connect)/iu;
+
+export function isProductionDatabaseAvailabilityError(error: unknown): boolean {
+  const candidate = error as { code?: unknown; message?: unknown } | null;
+  const code = typeof candidate?.code === "string" ? candidate.code : "";
+  const message = typeof candidate?.message === "string" ? candidate.message : "";
+  // Schema SQLSTATEs must remain schema failures even when a driver or pooler
+  // appends unrelated text such as "handshake" to the message.
+  if (code === "42P01" || code === "3F000") return false;
+  if (/^08[A-Z0-9]{3}$/u.test(code)) return true;
+  if (DATABASE_AVAILABILITY_CODES.has(code)) return true;
+  if (code === "XX000") return KNOWN_SESSION_CAPACITY_ERROR.test(message);
+  return KNOWN_SESSION_CAPACITY_ERROR.test(`${code} ${message}`) || KNOWN_CONNECTION_FAILURE_ERROR.test(`${code} ${message}`);
+}
+
+export function isProductionMigrationSchemaError(error: unknown): boolean {
+  const code = typeof (error as { code?: unknown } | null)?.code === "string" ? (error as { code: string }).code : "";
+  return code === "42P01" || code === "3F000";
+}
+
+export function classifyProductionDatabaseError(
+  error: unknown,
+  options: { allowMigrationClassification?: boolean } = {},
+): Extract<ProductionReadinessCode, "production_database_unavailable" | "production_migrations_required" | "production_database_query_failed"> {
+  if (isProductionDatabaseAvailabilityError(error)) return "production_database_unavailable";
+  if (options.allowMigrationClassification && isProductionMigrationSchemaError(error)) {
+    return "production_migrations_required";
+  }
+  return "production_database_query_failed";
 }
 
 export function isProductionRuntime() {

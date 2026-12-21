@@ -21,6 +21,7 @@ import { isEmailOnStagingAllowlist, isStagingAllowlistEnforced } from "@/lib/sta
 import { headers } from "next/headers";
 import { cache } from "react";
 import { AsyncLocalStorage } from "node:async_hooks";
+import type { PoolClient } from "pg";
 
 export type TenantSessionLookup = {
   user: memory.User;
@@ -218,6 +219,8 @@ export const listUsers: typeof memory.listUsers = (...args) =>
   repo.listUsers(...args);
 export const getUserById: typeof memory.getUserById = (...args) =>
   repo.getUserById(...args);
+export const getUserByIdWithClient = (input: { client: PoolClient; userId: string }) =>
+  postgres.getUserByIdWithClient(input);
 export const getUserByExternalAuthSubject: typeof memory.getUserByExternalAuthSubject = (...args) =>
   repo.getUserByExternalAuthSubject(...args);
 export const ensureUserForExternalAuth: typeof memory.ensureUserForExternalAuth = (...args) =>
@@ -265,6 +268,8 @@ export const seedClosedBetaDemoData: typeof memory.seedClosedBetaDemoData = (...
   repo.seedClosedBetaDemoData(...args);
 export const getTenantMembership: typeof memory.getTenantMembership = (...args) =>
   repo.getTenantMembership(...args);
+export const getTenantMembershipWithClient = (input: { client: PoolClient; userId: string; tenantId: string }) =>
+  postgres.getTenantMembershipWithClient(input);
 export const listTenantsForUser: typeof memory.listTenantsForUser = (...args) =>
   repo.listTenantsForUser(...args);
 export const listTenantMembers: typeof memory.listTenantMembers = (...args) =>
@@ -277,10 +282,16 @@ export const setRecordVisibilityScope: typeof memory.setRecordVisibilityScope = 
   repo.setRecordVisibilityScope(...args);
 export const resolveClientVisibilityForContext: typeof memory.resolveClientVisibilityForContext = (...args) =>
   repo.resolveClientVisibilityForContext(...args);
+export const resolveClientVisibilityForContextWithClient = (input: Parameters<typeof postgres.resolveClientVisibilityForContextWithClient>[0]) =>
+  postgres.resolveClientVisibilityForContextWithClient(input);
 export const resolvePropertyVisibilityForContext: typeof memory.resolvePropertyVisibilityForContext = (...args) =>
   repo.resolvePropertyVisibilityForContext(...args);
+export const resolvePropertyVisibilityForContextWithClient = (input: Parameters<typeof postgres.resolvePropertyVisibilityForContextWithClient>[0]) =>
+  postgres.resolvePropertyVisibilityForContextWithClient(input);
 export const resolveCaseVisibilityForContext: typeof memory.resolveCaseVisibilityForContext = (...args) =>
   repo.resolveCaseVisibilityForContext(...args);
+export const resolveCaseVisibilityForContextWithClient = (input: Parameters<typeof postgres.resolveCaseVisibilityForContextWithClient>[0]) =>
+  postgres.resolveCaseVisibilityForContextWithClient(input);
 export const listClientsForContext: typeof memory.listClientsForContext = (...args) =>
   repo.listClientsForContext(...args);
 export const getWorkCenterSnapshotForContext: typeof memory.getWorkCenterSnapshotForContext = (...args) =>

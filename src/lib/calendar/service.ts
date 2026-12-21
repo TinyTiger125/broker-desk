@@ -16,10 +16,11 @@ import {
   updateAppointment, withCalendarRead, withCalendarTransaction,
 } from "@/lib/calendar/postgres-store";
 import {
-  getTenantMembership, getUserById, listBrokerageCasesForContext, listClientsForContext, listPropertiesForContext,
-  resolveCaseVisibilityForContext, resolveClientVisibilityForContext,
-  resolvePropertyVisibilityForContext,
+  getTenantMembershipWithClient, getUserByIdWithClient, listBrokerageCasesForContext, listClientsForContext, listPropertiesForContext,
+  resolveCaseVisibilityForContextWithClient, resolveClientVisibilityForContextWithClient,
+  resolvePropertyVisibilityForContextWithClient,
 } from "@/lib/data";
+import type { PoolClient } from "pg";
 import { capabilityHasTenantPermission } from "@/lib/tenant-permissions";
 import { getTenantCapability, type TenantSession } from "@/lib/tenant-session";
 import type { RequestContext, VisibilityResolution } from "@/lib/visibility-resolver";
@@ -185,17 +186,17 @@ async function resources(context: RequestContext): Promise<ResourceBundle> {
     caseLabels: new Map(cases.flatMap((item) => item.brokerageCase ? [[item.brokerageCase.id, item.brokerageCase.caseTitle || "共有案件"] as const] : [])),
   };
 }
-async function relationResolutions(context: RequestContext, appointment: CalendarAppointment): Promise<VisibilityResolution[]> {
+async function relationResolutions(context: RequestContext, appointment: CalendarAppointment, client: PoolClient): Promise<VisibilityResolution[]> {
   const result: VisibilityResolution[] = [];
-  if (appointment.clientId) result.push((await resolveClientVisibilityForContext({ context, clientId: appointment.clientId })).resolution);
-  for (const id of appointment.propertyIds) result.push((await resolvePropertyVisibilityForContext({ context, propertyId: id })).resolution);
-  if (appointment.caseId) result.push((await resolveCaseVisibilityForContext({ context, caseId: appointment.caseId })).resolution);
+  if (appointment.clientId) result.push((await resolveClientVisibilityForContextWithClient({ client, context, clientId: appointment.clientId })).resolution);
+  for (const id of appointment.propertyIds) result.push((await resolvePropertyVisibilityForContextWithClient({ client, context, propertyId: id })).resolution);
+  if (appointment.caseId) result.push((await resolveCaseVisibilityForContextWithClient({ client, context, caseId: appointment.caseId })).resolution);
   return result;
 }
-async function canRead(context: RequestContext, appointment: CalendarAppointment): Promise<boolean> {
+async function canRead(context: RequestContext, appointment: CalendarAppointment, client: PoolClient): Promise<boolean> {
   if (appointment.tenantId !== context.tenantId) return false;
   if (appointment.assigneeId === context.userId) return true;
-  return (await relationResolutions(context, appointment)).some((item) => item.canRead);
+  return (await relationResolutions(context, appointment, client)).some((item) => item.canRead);
 }
 function canWrite(context: RequestContext, appointment: CalendarAppointment): boolean { return appointment.tenantId === context.tenantId && appointment.assigneeId === context.userId; }
 function queryList(value: string | null): string[] { return (value ?? "").split(",").map((item) => item.trim()).filter(Boolean); }
@@ -222,7 +223,7 @@ export async function listCalendar(input: CalendarRequest & { url: URL }): Promi
       const rows = await listAppointments(client, input.context, { from, to, appointmentId: query.get("appointmentId") ?? undefined, kinds, statuses, clientId: query.get("clientId") ?? undefined, propertyId: query.get("propertyId") ?? undefined, caseId: query.get("caseId") ?? undefined, assigneeId: query.get("assigneeId") ?? undefined });
       const appointments: CalendarAppointment[] = [];
       for (const appointment of rows) {
-        if (!(await canRead(input.context, appointment))) continue;
+        if (!(await canRead(input.context, appointment, client))) continue;
         if (search) {
           const haystack = [appointment.id, appointment.kind, KIND_LABELS[appointment.kind], appointment.location, appointment.note,
             appointment.clientId ? resourcesValue.clientLabels.get(appointment.clientId) : "", appointment.caseId ? resourcesValue.caseLabels.get(appointment.caseId) : "",
@@ -246,20 +247,20 @@ export async function listCalendar(input: CalendarRequest & { url: URL }): Promi
   }
 }
 
-async function relationAccess(context: RequestContext, fields: CalendarAppointmentFields, requireClientWrite = false): Promise<void> {
+async function relationAccess(context: RequestContext, fields: CalendarAppointmentFields, client: PoolClient, requireClientWrite = false): Promise<void> {
   if (fields.clientId) {
-    const result = await resolveClientVisibilityForContext({ context, clientId: fields.clientId });
+    const result = await resolveClientVisibilityForContextWithClient({ client, context, clientId: fields.clientId });
     if (!result.resolution.canRead || (requireClientWrite && !result.resolution.canWrite)) throw new CalendarServiceError("relation_forbidden", "客户关联未经授权。", 403);
   }
-  for (const id of fields.propertyIds) if (!(await resolvePropertyVisibilityForContext({ context, propertyId: id })).resolution.canRead) throw new CalendarServiceError("relation_forbidden", "物件关联未经授权。", 403);
-  if (fields.caseId && !(await resolveCaseVisibilityForContext({ context, caseId: fields.caseId })).resolution.canRead) throw new CalendarServiceError("relation_forbidden", "案件关联未经授权。", 403);
+  for (const id of fields.propertyIds) if (!(await resolvePropertyVisibilityForContextWithClient({ client, context, propertyId: id })).resolution.canRead) throw new CalendarServiceError("relation_forbidden", "物件关联未经授权。", 403);
+  if (fields.caseId && !(await resolveCaseVisibilityForContextWithClient({ client, context, caseId: fields.caseId })).resolution.canRead) throw new CalendarServiceError("relation_forbidden", "案件关联未经授权。", 403);
 }
-async function assigneeAccess(input: CalendarRequest, assigneeId: string): Promise<string> {
-  const member = await getTenantMembership({ tenantId: input.session.tenant.id, userId: assigneeId });
+async function assigneeAccess(input: CalendarRequest, assigneeId: string, client: PoolClient): Promise<string> {
+  const member = await getTenantMembershipWithClient({ client, tenantId: input.context.tenantId, userId: assigneeId });
   if (!member || member.status !== "active") throw new CalendarServiceError("assignee_forbidden", "负责人不属于当前工作区。", 403);
   const mayAssign = capabilityHasTenantPermission(getTenantCapability(input.session.membership), "case.assign");
   if (assigneeId !== input.context.userId && !mayAssign) throw new CalendarServiceError("assignee_forbidden", "当前成员无权指定其他负责人。", 403);
-  const user = await getUserById(assigneeId); if (!user) throw new CalendarServiceError("assignee_forbidden", "负责人不存在。", 403);
+  const user = await getUserByIdWithClient({ client, userId: assigneeId }); if (!user) throw new CalendarServiceError("assignee_forbidden", "负责人不存在。", 403);
   return user.name;
 }
 function expectedVersion(appointment: CalendarAppointment, value: unknown): void {
@@ -308,7 +309,7 @@ export async function executeCalendarCommand(input: CalendarRequest & { command:
         if (command.id) throw new CalendarServiceError("invalid_input", "创建操作不应携带预约 ID。");
         const fields = normalizeFields({ ...payload, assigneeId: payload.assigneeId ?? input.context.userId });
         if (!capabilityHasTenantPermission(getTenantCapability(input.session.membership), "record.update")) throw new CalendarServiceError("permission_denied", "当前成员无权创建预约。", 403);
-        const assigneeName = await assigneeAccess(input, fields.assigneeId); await relationAccess(input.context, fields);
+        const assigneeName = await assigneeAccess(input, fields.assigneeId, client); await relationAccess(input.context, fields, client);
         const current = await loadConflictAppointments(client, input.context);
         warnings = assertNoConflict(current, { id: "__new__", tenantId: input.context.tenantId, assigneeId: fields.assigneeId, clientId: fields.clientId, propertyIds: fields.propertyIds, start: fields.start, end: fields.end });
         appointment = { id: `cal_${randomUUID()}`, tenantId: input.context.tenantId, version: 1, kind: fields.kind, start: fields.start, end: fields.end, clientId: fields.clientId, caseId: fields.caseId, propertyIds: [...fields.propertyIds], location: fields.location, note: fields.note, assigneeId: fields.assigneeId, assigneeName, status: "tentative", reminderMinutes: fields.reminderMinutes, createdAt: nowTokyoWallClock(), updatedAt: nowTokyoWallClock(), history: [] };
@@ -325,7 +326,7 @@ export async function executeCalendarCommand(input: CalendarRequest & { command:
             if (!capabilityHasTenantPermission(getTenantCapability(input.session.membership), "record.update")) throw new CalendarServiceError("permission_denied", "当前成员无权编辑预约。", 403);
             if (Object.prototype.hasOwnProperty.call(payload, "status")) throw new CalendarServiceError("invalid_status_change", "状态必须通过专用动作接口变更。");
             const fields = normalizeFields(payload, appointment); if (appointment.status === "confirmed" && (fields.start !== appointment.start || fields.end !== appointment.end)) throw new CalendarServiceError("confirmed_time_locked", "已确认预约不能直接修改时间，请使用改期提议。");
-            const assigneeName = await assigneeAccess(input, fields.assigneeId); await relationAccess(input.context, fields);
+            const assigneeName = await assigneeAccess(input, fields.assigneeId, client); await relationAccess(input.context, fields, client);
             warnings = assertNoConflict(current, { id: appointment.id, tenantId: appointment.tenantId, assigneeId: fields.assigneeId, clientId: fields.clientId, propertyIds: fields.propertyIds, start: fields.start, end: fields.end });
             Object.assign(appointment, fields, { propertyIds: [...fields.propertyIds], assigneeName, version: appointment.version + 1, updatedAt: nowTokyoWallClock() });
             addHistory(appointment, { operationId, actorId: input.context.userId, actorName: input.session.user.name, action: "update", summary: "编辑预约", before });
@@ -354,7 +355,7 @@ export async function executeCalendarCommand(input: CalendarRequest & { command:
           const normalized = Object.fromEntries(Object.entries(feedback).map(([id, value]) => [id, value.trim()])); if (Object.entries(normalized).some(([id, value]) => appointment.feedback?.[id] !== value)) { appointment.feedback = { ...(appointment.feedback ?? {}), ...normalized }; appointment.version += 1; appointment.updatedAt = nowTokyoWallClock(); addHistory(appointment, { operationId, actorId: input.context.userId, actorName: input.session.user.name, action: "feedback", summary: "保存分站反馈", before }); } else changed = false;
         } else if (command.type === "followup") {
           if (!appointment.clientId) throw new CalendarServiceError("client_required", "创建预约后跟进必须先关联客户。");
-          const clientVisibility = (await resolveClientVisibilityForContext({ context: input.context, clientId: appointment.clientId })).resolution; if (!clientVisibility.canWrite) throw new CalendarServiceError("relation_forbidden", "当前成员不能为该客户创建跟进。", 403);
+          const clientVisibility = (await resolveClientVisibilityForContextWithClient({ client, context: input.context, clientId: appointment.clientId })).resolution; if (!clientVisibility.canWrite) throw new CalendarServiceError("relation_forbidden", "当前成员不能为该客户创建跟进。", 403);
           if (appointment.followUpId) throw new CalendarServiceError("followup_exists", "该预约已创建跟进，不能重复创建。", 409);
           const follow = payload as CalendarFollowUpPayload; const nextAt = follow.nextFollowUpAt ? normalizeWallClock(follow.nextFollowUpAt, "跟进时间") : addTokyoWallClockDays(nowTokyoWallClock(), 1); const content = normalizeText(follow.content, "跟进内容", 1000, `预约后跟进：${KIND_LABELS[appointment.kind]}`); const appended = await appendFollowUpInTransaction(client, { context: input.context, clientId: appointment.clientId, type: appointment.kind === "call" ? "call" : "meeting", content, nextAction: normalizeText(follow.nextAction, "下一步", 500), nextFollowUpAt: new Date(`${nextAt}:00+09:00`) });
           appointment.followUpId = appended.id; appointment.version += 1; appointment.updatedAt = nowTokyoWallClock(); followUp = { id: appended.id, clientId: appointment.clientId, nextFollowUpAt: nextAt, content, nextAction: appended.nextAction }; addHistory(appointment, { operationId, actorId: input.context.userId, actorName: input.session.user.name, action: "followup", summary: `创建跟进，计划 ${nextAt}`, before });

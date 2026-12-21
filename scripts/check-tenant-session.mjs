@@ -7,11 +7,18 @@ import ts from "typescript";
 const tsModuleCache = new Map();
 
 function resolveProjectAlias(request) {
-  if (!request.startsWith("@/lib/")) return null;
-  const relative = request.slice("@/lib/".length);
+  if (request.startsWith("@/lib/")) {
+    const relative = request.slice("@/lib/".length);
+    const candidates = /\.(?:ts|mjs|js|cjs)$/.test(relative)
+      ? [path.resolve(`src/lib/${relative}`)]
+      : [".ts", ".tsx", ".mjs", ".js", ".cjs"].map((extension) => path.resolve(`src/lib/${relative}${extension}`));
+    return candidates.find((candidate) => fs.existsSync(candidate)) ?? candidates[0];
+  }
+  if (!request.startsWith(".")) return null;
+  const relative = path.resolve(path.dirname(this?.filename ?? process.cwd()), request);
   const candidates = /\.(?:ts|mjs|js|cjs)$/.test(relative)
-    ? [path.resolve(`src/lib/${relative}`)]
-    : [".ts", ".mjs", ".js", ".cjs"].map((extension) => path.resolve(`src/lib/${relative}${extension}`));
+    ? [relative]
+    : [".ts", ".tsx", ".mjs", ".js", ".cjs"].map((extension) => `${relative}${extension}`);
   return candidates.find((candidate) => fs.existsSync(candidate)) ?? candidates[0];
 }
 
@@ -33,7 +40,11 @@ function loadTsModule(sourcePath) {
   const originalRequire = mod.require.bind(mod);
   tsModuleCache.set(sourcePath, mod.exports);
   mod.require = (request) => {
-    const aliasPath = resolveProjectAlias(request);
+    const aliasPath = request.startsWith("@/lib/")
+      ? resolveProjectAlias.call(mod, request)
+      : request.startsWith(".")
+        ? resolveProjectAlias.call(mod, request)
+        : null;
     return aliasPath ? loadTsModule(aliasPath) : originalRequire(request);
   };
   mod._compile(js, sourcePath);

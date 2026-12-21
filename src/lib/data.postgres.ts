@@ -49,6 +49,7 @@ import {
 } from "@/lib/health-diagnostics";
 import {
   assertProductionDataStoreReady,
+  classifyProductionDatabaseError,
   isProductionRuntime,
   isPostgresDataStoreConfigured,
   ProductionReadinessError,
@@ -200,6 +201,18 @@ let schemaEnsurePromise: Promise<void> | null = brokerDeskGlobal.__brokerDeskPos
 const postgresRequestScope = new AsyncLocalStorage<PostgresRequestScope>();
 let productionRuntimeRoleCheck: Promise<void> | null = null;
 
+function wrapProductionDatabaseError(error: unknown, allowMigrationClassification = false): ProductionReadinessError {
+  const code = classifyProductionDatabaseError(error, { allowMigrationClassification });
+  const readinessError = new ProductionReadinessError(code);
+  Object.defineProperty(readinessError, "cause", {
+    value: buildHealthFailureCause(error, "ledger_query"),
+    enumerable: false,
+    configurable: false,
+    writable: false,
+  });
+  return readinessError;
+}
+
 const REQUIRED_PRODUCTION_MIGRATIONS = [
   "20260727_000_baseline_schema.sql",
   "20260727_001_tenant_rls.sql",
@@ -273,6 +286,7 @@ const STAGE_JA_LABEL: Record<ClientStage, string> = {
 };
 
 function getRawPool(): Pool {
+  pool = pool ?? brokerDeskGlobal.__brokerDeskPostgresPool ?? null;
   if (!pool) {
     // Local development uses the migration-owner connection so existing
     // fixtures and internal setup screens remain usable. Public runtimes must
@@ -286,7 +300,7 @@ function getRawPool(): Pool {
       // Neon connection setup is materially slower than a normal indexed read.
       // Keep a small number of authenticated sessions alive so each route does
       // not fan out into a new cold connection for every independent query.
-      max: getDatabasePoolMax(4),
+      max: getDatabasePoolMax(2),
       // Keep one development connection available while the local app is being
       // tested. Production can scale idle connections back to zero.
       min: process.env.NODE_ENV === "development" ? 1 : 0,
@@ -402,9 +416,10 @@ export function warmPostgresPool(): Promise<void> {
     // improving the first page render.
     poolWarmupPromise = getRawPool().query("SELECT 1")
       .then(() => undefined)
-      .catch(() => {
+      .catch((error) => {
         poolWarmupPromise = null;
         brokerDeskGlobal.__brokerDeskPostgresWarmup = null;
+        throw wrapProductionDatabaseError(error);
       });
     brokerDeskGlobal.__brokerDeskPostgresWarmup = poolWarmupPromise;
   }
@@ -1305,14 +1320,7 @@ async function assertProductionMigrationsApplied(db: Pool) {
     }
   } catch (error) {
     if (error instanceof ProductionReadinessError) throw error;
-    const readinessError = new ProductionReadinessError("production_migrations_required");
-    Object.defineProperty(readinessError, "cause", {
-      value: buildHealthFailureCause(error, "ledger_query"),
-      enumerable: false,
-      configurable: false,
-      writable: false,
-    });
-    throw readinessError;
+    throw wrapProductionDatabaseError(error, true);
   }
 }
 
@@ -1330,7 +1338,7 @@ async function assertProductionRuntimeRoleSafe(db: Pool) {
       .catch((error) => {
         productionRuntimeRoleCheck = null;
         if (error instanceof ProductionReadinessError) throw error;
-        throw new ProductionReadinessError("production_database_role_unsafe");
+        throw wrapProductionDatabaseError(error);
       });
   }
 
@@ -2434,6 +2442,12 @@ export async function getUserById(userId: string): Promise<User | null> {
   return result.rows[0] ? mapUser(result.rows[0]) : null;
 }
 
+/** Read a user on an already-held transaction client; never acquires or releases another connection. */
+export async function getUserByIdWithClient(input: { client: PoolClient; userId: string }): Promise<User | null> {
+  const result = await input.client.query("SELECT * FROM users WHERE id = $1 LIMIT 1", [input.userId]);
+  return result.rows[0] ? mapUser(result.rows[0]) : null;
+}
+
 export async function getUserByExternalAuthSubject(subject: string): Promise<User | null> {
   await ensureSchema();
   const normalized = subject.trim();
@@ -3277,6 +3291,15 @@ export const listTenantSessionLookupsByExternalAuthSubject = cache(async functio
 export async function getTenantMembership(input: { userId: string; tenantId: string }): Promise<TenantMembership | null> {
   await ensureSchema();
   const result = await getPool().query(
+    "SELECT * FROM tenant_memberships WHERE user_id = $1 AND tenant_id = $2 LIMIT 1",
+    [input.userId, input.tenantId],
+  );
+  return result.rows[0] ? mapTenantMembership(result.rows[0]) : null;
+}
+
+/** Read membership on an already-held transaction client; tenant scope stays explicit in SQL. */
+export async function getTenantMembershipWithClient(input: { client: PoolClient; userId: string; tenantId: string }): Promise<TenantMembership | null> {
+  const result = await input.client.query(
     "SELECT * FROM tenant_memberships WHERE user_id = $1 AND tenant_id = $2 LIMIT 1",
     [input.userId, input.tenantId],
   );
@@ -8360,12 +8383,55 @@ async function resolvePostgresVisibilityForContext<T extends VisibilityRecord>(i
   });
 }
 
+/**
+ * Resolve visibility without opening a nested transaction. The caller must
+ * pass the client held by the outer transaction; the trusted context remains
+ * explicit in both the request object and the tenant predicate.
+ */
+async function resolvePostgresVisibilityForContextWithClient<T extends VisibilityRecord>(input: {
+  client: PoolClient;
+  context: RequestContext;
+  sql: string;
+  values: unknown[];
+  map: (row: Record<string, unknown>) => T;
+}): Promise<VisibilityRecordResult<T>> {
+  if (!isRequestContext(input.context)) throw new ProductionReadinessError("production_tenant_scope_required");
+  const result = await input.client.query(input.sql, input.values);
+  const row = result.rows[0] as Record<string, unknown> | undefined;
+  const record = row
+    ? {
+        ...input.map(row),
+        tenantId: row.tenant_id == null ? null : String(row.tenant_id),
+        currentOwnerUserId: row.current_owner_user_id == null ? null : String(row.current_owner_user_id),
+        visibilityScope: row.visibility_scope,
+        ownerResolutionStatus: row.owner_resolution_status,
+      } as T
+    : null;
+  const resolution = resolveRecordVisibility(input.context, record);
+  return { resolution, record: resolution.canRead ? record : null };
+}
+
 /** Foundation-only probes; no page, list, search, export, attachment or PDF path uses these yet. */
 export async function resolveClientVisibilityForContext(input: {
   context: RequestContext;
   clientId: string;
 }): Promise<VisibilityRecordResult<Client>> {
   const found = await resolvePostgresVisibilityForContext({
+    context: input.context,
+    sql: "SELECT * FROM clients WHERE id = $1 AND tenant_id = $2 LIMIT 1",
+    values: [input.clientId, input.context.tenantId],
+    map: mapClient,
+  });
+  return found.record && !found.resolution.canWrite ? { ...found, record: clientSummary(found.record) } : found;
+}
+
+export async function resolveClientVisibilityForContextWithClient(input: {
+  client: PoolClient;
+  context: RequestContext;
+  clientId: string;
+}): Promise<VisibilityRecordResult<Client>> {
+  const found = await resolvePostgresVisibilityForContextWithClient({
+    client: input.client,
     context: input.context,
     sql: "SELECT * FROM clients WHERE id = $1 AND tenant_id = $2 LIMIT 1",
     values: [input.clientId, input.context.tenantId],
@@ -8386,11 +8452,39 @@ export async function resolvePropertyVisibilityForContext(input: {
   });
 }
 
+export async function resolvePropertyVisibilityForContextWithClient(input: {
+  client: PoolClient;
+  context: RequestContext;
+  propertyId: string;
+}): Promise<VisibilityRecordResult<Property>> {
+  return resolvePostgresVisibilityForContextWithClient({
+    client: input.client,
+    context: input.context,
+    sql: "SELECT * FROM properties WHERE id = $1 AND tenant_id = $2 LIMIT 1",
+    values: [input.propertyId, input.context.tenantId],
+    map: mapProperty,
+  });
+}
+
 export async function resolveCaseVisibilityForContext(input: {
   context: RequestContext;
   caseId: string;
 }): Promise<VisibilityRecordResult<BrokerageCase>> {
   return resolvePostgresVisibilityForContext({
+    context: input.context,
+    sql: "SELECT * FROM brokerage_cases WHERE id = $1 AND tenant_id = $2 LIMIT 1",
+    values: [input.caseId, input.context.tenantId],
+    map: mapBrokerageCase,
+  });
+}
+
+export async function resolveCaseVisibilityForContextWithClient(input: {
+  client: PoolClient;
+  context: RequestContext;
+  caseId: string;
+}): Promise<VisibilityRecordResult<BrokerageCase>> {
+  return resolvePostgresVisibilityForContextWithClient({
+    client: input.client,
     context: input.context,
     sql: "SELECT * FROM brokerage_cases WHERE id = $1 AND tenant_id = $2 LIMIT 1",
     values: [input.caseId, input.context.tenantId],

@@ -1,14 +1,29 @@
 import { Pool, type PoolClient, type QueryResultRow } from "pg";
 import { randomUUID } from "node:crypto";
 import { buildDatabasePoolConnectionConfig, getDatabasePoolMax } from "@/lib/database-connection";
-import { assertProductionDataStoreReady, isPostgresDataStoreConfigured, isProductionRuntime } from "@/lib/production-readiness";
-import type { RequestContext } from "@/lib/visibility-resolver";
+import { assertProductionDataStoreReady, isPostgresDataStoreConfigured, isProductionRuntime, ProductionReadinessError } from "@/lib/production-readiness";
+import { isRequestContext, type RequestContext } from "@/lib/visibility-resolver";
 import type { CalendarAppointment, CalendarHistoryEntry } from "@/lib/calendar/contract";
 
 const ACTIVE_STATUSES = ["tentative", "confirmed", "ongoing"] as const;
 const MAX_HISTORY = 100;
 
-let pool: Pool | null = null;
+type BrokerDeskGlobal = typeof globalThis & { __brokerDeskPostgresPool?: Pool };
+const brokerDeskGlobal = globalThis as BrokerDeskGlobal;
+let pool: Pool | null = brokerDeskGlobal.__brokerDeskPostgresPool ?? null;
+const CALENDAR_CONNECT_RETRY_LIMIT = 1;
+const TRANSIENT_CONNECTION_CODES = new Set([
+  "ECONNRESET",
+  "ECONNREFUSED",
+  "EHOSTUNREACH",
+  "ENETUNREACH",
+  "EPIPE",
+  "ETIMEDOUT",
+  "57P01",
+  "57P02",
+  "57P03",
+]);
+const NON_RETRYABLE_CONNECTION_CODES = new Set(["53300", "EMAXCONNSESSION", "pool_exhaustion"]);
 
 export class CalendarStoreError extends Error {
   constructor(public readonly code: string, message: string, public readonly status = 503) {
@@ -18,6 +33,7 @@ export class CalendarStoreError extends Error {
 }
 
 function getPool(): Pool {
+  pool = pool ?? brokerDeskGlobal.__brokerDeskPostgresPool ?? null;
   if (!pool) {
     if (!isPostgresDataStoreConfigured()) {
       throw new CalendarStoreError("calendar_postgres_required", "正式日历要求 PostgreSQL 数据存储，未配置数据库。", 503);
@@ -26,29 +42,77 @@ function getPool(): Pool {
     const raw = isProductionRuntime() ? process.env.DATABASE_URL : process.env.DATABASE_DEVELOPMENT_URL ?? process.env.DATABASE_URL;
     pool = new Pool({
       ...buildDatabasePoolConnectionConfig(raw),
-      max: getDatabasePoolMax(4),
+      max: getDatabasePoolMax(2),
       min: process.env.NODE_ENV === "development" ? 1 : 0,
       idleTimeoutMillis: process.env.NODE_ENV === "development" ? 15 * 60 * 1000 : 60 * 1000,
       connectionTimeoutMillis: 10_000,
     });
+    brokerDeskGlobal.__brokerDeskPostgresPool = pool;
     pool.on("error", () => undefined);
   }
   return pool;
 }
 
+function isCalendarConnectionError(error: unknown): boolean {
+  const candidate = error as { code?: unknown; message?: unknown } | null;
+  const code = typeof candidate?.code === "string" ? candidate.code : "";
+  const message = typeof candidate?.message === "string" ? candidate.message : "";
+  if (code === "3F000") return false;
+  if (/^08[A-Z0-9]{3}$/u.test(code)) return true;
+  if (TRANSIENT_CONNECTION_CODES.has(code)) return true;
+  if (NON_RETRYABLE_CONNECTION_CODES.has(code)) return true;
+  return /(?:handshake|connection terminated|timeout exceeded when trying to connect)/iu.test(message);
+}
+
+function isTransientCalendarConnectionError(error: unknown): boolean {
+  const candidate = error as { code?: unknown } | null;
+  const code = typeof candidate?.code === "string" ? candidate.code : "";
+  if (NON_RETRYABLE_CONNECTION_CODES.has(code)) return false;
+  return isCalendarConnectionError(error);
+}
+
+async function acquireCalendarClient(): Promise<PoolClient> {
+  let attempts = 0;
+  while (true) {
+    try {
+      return await getPool().connect();
+    } catch (error) {
+      if (attempts >= CALENDAR_CONNECT_RETRY_LIMIT || !isTransientCalendarConnectionError(error)) throw error;
+      attempts += 1;
+    }
+  }
+}
+
 export async function withCalendarTransaction<T>(context: RequestContext, operation: (client: PoolClient) => Promise<T>): Promise<T> {
-  const client = await getPool().connect();
+  let client: PoolClient | null = null;
+  let transactionStarted = false;
+  let releaseWithError = false;
   try {
+    client = await acquireCalendarClient();
     await client.query("BEGIN");
+    transactionStarted = true;
+    if (!isRequestContext(context)) throw new ProductionReadinessError("production_tenant_scope_required");
     await client.query("SELECT set_config('app.external_auth_subject', $1, true)", [context.externalAuthSubject]);
+    const scopeResult = await client.query("SELECT current_setting('app.external_auth_subject', true) AS external_auth_subject");
+    if (String(scopeResult.rows[0]?.external_auth_subject ?? "") !== context.externalAuthSubject) {
+      throw new ProductionReadinessError("production_tenant_scope_required");
+    }
     const result = await operation(client);
     await client.query("COMMIT");
+    transactionStarted = false;
     return result;
   } catch (error) {
-    await client.query("ROLLBACK").catch(() => undefined);
+    releaseWithError = true;
+    if (client && transactionStarted) await client.query("ROLLBACK").catch(() => undefined);
+    if (isCalendarConnectionError(error)) {
+      throw new CalendarStoreError("calendar_store_unavailable", "日历服务暂时不可用。", 503);
+    }
     throw error;
   } finally {
-    client.release();
+    if (client) {
+      if (transactionStarted) releaseWithError = true;
+      client.release(releaseWithError);
+    }
   }
 }
 
@@ -155,10 +219,15 @@ export async function listAppointments(
   context: RequestContext,
   input: { from: string; to: string; appointmentId?: string; kinds?: string[]; statuses?: string[]; clientId?: string; propertyId?: string; caseId?: string; assigneeId?: string },
 ): Promise<CalendarAppointment[]> {
-  const values: unknown[] = [context.tenantId, input.from, input.to];
+  const values: unknown[] = [context.tenantId];
   const clauses = ["a.tenant_id = $1"];
-  if (!input.appointmentId) clauses.push("a.start_at < $3::timestamp", "a.end_at > $2::timestamp");
-  if (input.appointmentId) { values.push(input.appointmentId); clauses.push(`a.id = $${values.length}`); }
+  if (input.appointmentId) {
+    values.push(input.appointmentId);
+    clauses.push(`a.id = $${values.length}`);
+  } else {
+    values.push(input.from, input.to);
+    clauses.push(`a.start_at < $${values.length}::timestamp`, `a.end_at > $${values.length - 1}::timestamp`);
+  }
   if (input.kinds?.length) { values.push(input.kinds); clauses.push(`a.kind = ANY($${values.length}::text[])`); }
   if (input.statuses?.length) { values.push(input.statuses); clauses.push(`a.status = ANY($${values.length}::text[])`); }
   if (input.clientId) { values.push(input.clientId); clauses.push(`a.client_id = $${values.length}`); }

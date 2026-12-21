@@ -12,11 +12,12 @@ import { existsSync, mkdtempSync, readFileSync, readdirSync, rmSync } from "node
 import Module from "node:module";
 import { tmpdir } from "node:os";
 import { dirname, join, resolve } from "node:path";
+import { fileURLToPath } from "node:url";
 import ts from "typescript";
 import { Client } from "pg";
 import { runPostgresMigrations } from "./run-postgres-migrations.mjs";
 
-const root = resolve(new URL("..", import.meta.url).pathname);
+const root = resolve(fileURLToPath(new URL("..", import.meta.url)));
 const read = (relative) => readFileSync(resolve(root, relative), "utf8");
 const service = read("src/lib/calendar/service.ts");
 const store = read("src/lib/calendar/postgres-store.ts");
