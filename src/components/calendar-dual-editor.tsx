@@ -56,6 +56,14 @@ const AUTO_SCROLL_STEP_PX = 18;
 
 type DaySwitchDirection = "previous" | "next";
 
+function localizeCalendarEditorError(cause: unknown, locale: CalendarAppointmentLocale, fallback: string): string {
+  const raw = cause instanceof Error ? cause.message.trim() : "";
+  if (!/failed to fetch|networkerror|load failed|fetch failed/iu.test(raw)) return raw || fallback;
+  if (locale === "ja") return "通信に失敗しました。接続を確認して、もう一度お試しください。";
+  if (locale === "ko") return "통신에 실패했습니다. 연결을 확인한 후 다시 시도해 주세요.";
+  return "通信失败。请检查本地服务或网络后重试。";
+}
+
 type TimeChange = {
   mode: "move" | "resize";
   originalStart: string;
@@ -405,13 +413,13 @@ export function CalendarDualEditor({
         if (controller.signal.aborted) return;
         setPreview(null);
         setPreviewForDate(null);
-        setPreviewError(cause instanceof Error ? cause.message : text.unavailable);
+        setPreviewError(localizeCalendarEditorError(cause, locale, text.unavailable));
       })
       .finally(() => {
         if (!controller.signal.aborted) setPreviewLoading(false);
       });
     return () => controller.abort();
-  }, [previewDate, text.unavailable]);
+  }, [locale, previewDate, text.unavailable]);
 
   useEffect(() => {
     const node = timelineRef.current;

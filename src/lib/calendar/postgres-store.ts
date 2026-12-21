@@ -7,6 +7,7 @@ import type { CalendarAppointment, CalendarHistoryEntry } from "@/lib/calendar/c
 
 const ACTIVE_STATUSES = ["tentative", "confirmed", "ongoing"] as const;
 const MAX_HISTORY = 100;
+const MAX_NOTIFICATION_HISTORY_LIMIT = 100;
 
 type BrokerDeskGlobal = typeof globalThis & { __brokerDeskPostgresPool?: Pool };
 const brokerDeskGlobal = globalThis as BrokerDeskGlobal;
@@ -193,6 +194,30 @@ const APPOINTMENT_SELECT = `
   JOIN public.users u ON u.id = a.assignee_id
 `;
 
+const NOTIFICATION_APPOINTMENT_COLUMNS = `
+    a.id,
+    a.tenant_id,
+    a.version,
+    a.kind,
+    to_char(a.start_at, 'YYYY-MM-DD"T"HH24:MI') AS start,
+    to_char(a.end_at, 'YYYY-MM-DD"T"HH24:MI') AS end,
+    a.client_id,
+    a.case_id,
+    a.property_ids,
+    a.location,
+    a.note,
+    a.assignee_id,
+    u.name AS assignee_name,
+    a.status,
+    a.reminder_minutes,
+    to_char(a.created_at AT TIME ZONE 'Asia/Tokyo', 'YYYY-MM-DD"T"HH24:MI:SS') AS created_at,
+    to_char(a.updated_at AT TIME ZONE 'Asia/Tokyo', 'YYYY-MM-DD"T"HH24:MI:SS') AS updated_at
+`;
+
+function notificationLimit(value: number): number {
+  return Math.max(1, Math.min(MAX_NOTIFICATION_HISTORY_LIMIT, Math.trunc(value)));
+}
+
 async function loadHistory(client: PoolClient, context: RequestContext, appointmentIds: string[]): Promise<Map<string, CalendarHistoryEntry[]>> {
   if (appointmentIds.length === 0) return new Map();
   const result = await client.query(
@@ -237,6 +262,134 @@ export async function listAppointments(
   const result = await client.query(`${APPOINTMENT_SELECT} WHERE ${clauses.join(" AND ")} ORDER BY a.start_at, a.id`, values);
   const history = await loadHistory(client, context, result.rows.map((row) => String(row.id)));
   return result.rows.map((row) => mapAppointment(row, history.get(String(row.id)) ?? []));
+}
+
+export async function listCalendarNotificationEvents(
+  client: PoolClient,
+  context: RequestContext,
+  input: { actorId: string; actions: string[]; limit?: number },
+): Promise<Array<{ appointment: CalendarAppointment; event: CalendarHistoryEntry }>> {
+  if (input.actions.length === 0) return [];
+  const result = await client.query(
+    `WITH selected_events AS (
+       SELECT e.id AS event_id,
+              e.operation_id AS event_operation_id,
+              e.actor_id AS event_actor_id,
+              e.action AS event_action,
+              e.summary AS event_summary,
+              e.before_json AS event_before_json,
+              e.after_json AS event_after_json,
+              e.created_at AS event_created_at,
+              e.appointment_id
+         FROM public.appointment_events e
+        WHERE e.tenant_id = $1
+          AND e.actor_id = $2
+          AND e.action = ANY($3::text[])
+        ORDER BY e.created_at DESC, e.id DESC
+        LIMIT $4
+     )
+     SELECT ${NOTIFICATION_APPOINTMENT_COLUMNS},
+            se.event_id,
+            se.event_operation_id,
+            se.event_actor_id,
+            event_actor.name AS event_actor_name,
+            se.event_action,
+            se.event_summary,
+            se.event_before_json,
+            se.event_after_json,
+            to_char(se.event_created_at AT TIME ZONE 'Asia/Tokyo', 'YYYY-MM-DD"T"HH24:MI:SS') AS event_at
+       FROM selected_events se
+       JOIN public.appointments a ON a.id = se.appointment_id AND a.tenant_id = $1
+       JOIN public.users u ON u.id = a.assignee_id
+       JOIN public.users event_actor ON event_actor.id = se.event_actor_id
+      WHERE a.tenant_id = $1
+      ORDER BY se.event_created_at DESC, se.event_id DESC`,
+    [context.tenantId, input.actorId, input.actions, notificationLimit(input.limit ?? 50)],
+  );
+  return result.rows.map((row) => ({
+    appointment: mapAppointment(row),
+    event: {
+      id: stringValue(row.event_id),
+      operationId: stringValue(row.event_operation_id),
+      at: stringValue(row.event_at),
+      actor: stringValue(row.event_actor_name, stringValue(row.event_actor_id)),
+      actorId: stringValue(row.event_actor_id),
+      action: stringValue(row.event_action),
+      summary: stringValue(row.event_summary),
+      before: snapshotValue(row.event_before_json),
+      after: snapshotValue(row.event_after_json),
+    },
+  }));
+}
+
+export async function listCalendarNotificationReadIds(
+  client: PoolClient,
+  context: RequestContext,
+  notificationIds: string[],
+): Promise<Set<string>> {
+  if (notificationIds.length === 0) return new Set();
+  const result = await client.query(
+    `SELECT notification_id
+       FROM public.calendar_notification_reads
+      WHERE tenant_id = $1
+        AND user_id = $2
+        AND notification_id = ANY($3::text[])`,
+    [context.tenantId, context.userId, notificationIds],
+  );
+  return new Set(result.rows.map((row) => stringValue(row.notification_id)).filter(Boolean));
+}
+
+export async function insertCalendarNotificationReads(
+  client: PoolClient,
+  context: RequestContext,
+  notificationIds: string[],
+): Promise<number> {
+  if (notificationIds.length === 0) return 0;
+  const result = await client.query(
+    `INSERT INTO public.calendar_notification_reads (tenant_id, user_id, notification_id)
+     SELECT $1, $2, notification_id
+       FROM unnest($3::text[]) AS notification_id
+     ON CONFLICT (tenant_id, user_id, notification_id) DO NOTHING`,
+    [context.tenantId, context.userId, notificationIds],
+  );
+  return result.rowCount ?? 0;
+}
+
+export async function listCalendarReminderAppointments(
+  client: PoolClient,
+  context: RequestContext,
+  now: string,
+  limit = 50,
+): Promise<CalendarAppointment[]> {
+  const result = await client.query(
+    `SELECT ${NOTIFICATION_APPOINTMENT_COLUMNS}
+       FROM public.appointments a
+       JOIN public.users u ON u.id = a.assignee_id
+      WHERE a.tenant_id = $1
+        AND a.status = ANY($2::text[])
+        AND a.reminder_minutes > 0
+        AND a.start_at - (a.reminder_minutes * INTERVAL '1 minute') <= $3::timestamp
+        AND a.end_at > $3::timestamp
+      ORDER BY a.start_at - (a.reminder_minutes * INTERVAL '1 minute'), a.id
+      LIMIT $4`,
+    [context.tenantId, ACTIVE_STATUSES, now, notificationLimit(limit)],
+  );
+  return result.rows.map((row) => mapAppointment(row));
+}
+
+export async function listCalendarPendingAppointments(client: PoolClient, context: RequestContext, now: string): Promise<CalendarAppointment[]> {
+  const result = await client.query(
+    `SELECT ${NOTIFICATION_APPOINTMENT_COLUMNS}
+       FROM public.appointments a
+       JOIN public.users u ON u.id = a.assignee_id
+      WHERE a.tenant_id = $1
+        AND a.assignee_id = $2
+        AND a.status = ANY($3::text[])
+        AND a.end_at < $4::timestamp
+      ORDER BY a.end_at DESC, a.id`,
+    [context.tenantId, context.userId, ACTIVE_STATUSES, now],
+  );
+  return result.rows.map((row) => mapAppointment(row));
 }
 
 export async function loadAppointment(client: PoolClient, context: RequestContext, id: string, forUpdate = false): Promise<CalendarAppointment | null> {

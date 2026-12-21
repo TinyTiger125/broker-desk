@@ -160,6 +160,33 @@ export type CalendarPendingResult = {
   clientLabel?: string;
 };
 
+export type CalendarNotificationRecord = {
+  id: string;
+  dedupeKey: string;
+  kind: "success" | "reminder";
+  source: "event";
+  message: string;
+  createdAt: number;
+  read: boolean;
+  target: {
+    module: "calendar";
+    appointmentId: string;
+    date: string;
+    start: string;
+    end: string;
+  };
+};
+
+export type CalendarNotificationSnapshot = {
+  records: CalendarNotificationRecord[];
+  pendingResults: CalendarPendingResult[];
+  calendarEnabled: true;
+};
+
+export type CalendarNotificationReadRequest =
+  | { action: "read"; notificationId: string }
+  | { action: "read_all" };
+
 export type CalendarListResponse = {
   appointments: CalendarAppointment[];
   pendingResults: CalendarPendingResult[];

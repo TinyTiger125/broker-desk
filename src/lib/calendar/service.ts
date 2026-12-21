@@ -8,11 +8,12 @@ import {
   type CalendarAppointment, type CalendarAppointmentFields, type CalendarCommandRequest,
   type CalendarCommandResult, type CalendarCommandSuccess, type CalendarCommandSource, type CalendarFeedbackPayload,
   type CalendarFollowUpPayload, type CalendarHistoryEntry, type CalendarKind, type CalendarListResponse,
+  type CalendarNotificationReadRequest, type CalendarNotificationSnapshot,
   type CalendarOption, type CalendarPendingResult, type CalendarReschedulePayload, type CalendarStatus,
 } from "@/lib/calendar/contract";
 import {
   appendFollowUpInTransaction, findIdempotency, insertAppointment,
-  insertEvent, insertIdempotency, listAppointments, loadActiveAppointments, loadAppointment, loadConflictAppointments,
+  insertCalendarNotificationReads, insertEvent, insertIdempotency, listAppointments, listCalendarNotificationEvents, listCalendarNotificationReadIds, listCalendarPendingAppointments, listCalendarReminderAppointments, loadActiveAppointments, loadAppointment, loadConflictAppointments,
   updateAppointment, withCalendarRead, withCalendarTransaction,
 } from "@/lib/calendar/postgres-store";
 import {
@@ -31,6 +32,9 @@ const ACTIVE_STATUSES = new Set<CalendarStatus>(["tentative", "confirmed", "ongo
 const MIN_DURATION_MINUTES = 5;
 const MAX_DURATION_MINUTES = 12 * 60;
 const TRAVEL_WARNING_MINUTES = 30;
+const CALENDAR_NOTIFICATION_ACTIONS = ["create", "update", "reschedule", "resize"] as const;
+const CALENDAR_NOTIFICATION_HISTORY_LIMIT = 50;
+const CALENDAR_NOTIFICATION_REMINDER_LIMIT = 50;
 const KIND_LABELS: Record<CalendarKind, string> = {
   viewing: "内见", visit: "来店", online: "オンライン面談", call: "電話", disclosure: "重要事項説明",
   signing: "契約", keys: "引き渡し", inspection: "現地対応", internal: "社内予定", other: "その他",
@@ -207,6 +211,19 @@ function rangeBoundary(value: string | null, label: string): string | undefined 
   return normalizeWallClock(normalized, label);
 }
 
+function tokyoEpoch(value: string): number | null {
+  const parsed = Date.parse(`${value}+09:00`);
+  return Number.isFinite(parsed) ? parsed : null;
+}
+
+function snapshotString(value: Record<string, unknown> | null | undefined, key: string, fallback: string): string {
+  return typeof value?.[key] === "string" && value[key].trim() ? value[key] as string : fallback;
+}
+
+function snapshotVersion(value: Record<string, unknown> | null | undefined, fallback: number): number {
+  return typeof value?.version === "number" && Number.isInteger(value.version) && value.version > 0 ? value.version : fallback;
+}
+
 export async function listCalendar(input: CalendarRequest & { url: URL }): Promise<CalendarListResponse> {
   await requireCalendarModuleEnabled(input.context.tenantId);
   const resourcesValue = await resources(input.context);
@@ -240,6 +257,121 @@ export async function listCalendar(input: CalendarRequest & { url: URL }): Promi
       }
       const overdue = appointments.filter((item) => item.end < now && active(item)).map((item) => `预约 ${item.start} 的${KIND_LABELS[item.kind]}尚未登记结果。`);
       return { appointments, pendingResults, clients: resourcesValue.clients, properties: resourcesValue.properties, cases: resourcesValue.cases, actorName: input.session.user.name, actorId: input.session.user.id, tenantId: input.session.tenant.id, timezone: "Asia/Tokyo", dataMode: "postgres", storage: "postgres", calendarEnabled: true, warnings: overdue.length ? overdue : undefined };
+    });
+  } catch (error) {
+    if (error instanceof CalendarStoreError) throw new CalendarServiceError(error.code, error.message, error.status);
+    throw error;
+  }
+}
+
+async function buildCalendarNotificationSnapshot(
+  client: PoolClient,
+  input: CalendarRequest,
+): Promise<CalendarNotificationSnapshot> {
+  const now = nowTokyoWallClock();
+  const [notificationEvents, reminderAppointments, pendingAppointments] = await Promise.all([
+    listCalendarNotificationEvents(client, input.context, { actorId: input.context.userId, actions: [...CALENDAR_NOTIFICATION_ACTIONS], limit: CALENDAR_NOTIFICATION_HISTORY_LIMIT }),
+    listCalendarReminderAppointments(client, input.context, now, CALENDAR_NOTIFICATION_REMINDER_LIMIT),
+    listCalendarPendingAppointments(client, input.context, now),
+  ]);
+  const records: CalendarNotificationSnapshot["records"] = [];
+  const readableCache = new Map<string, boolean>();
+  const canReadOnce = async (appointment: CalendarAppointment): Promise<boolean> => {
+    const cached = readableCache.get(appointment.id);
+    if (cached !== undefined) return cached;
+    const readable = await canRead(input.context, appointment, client);
+    readableCache.set(appointment.id, readable);
+    return readable;
+  };
+  for (const { appointment, event } of notificationEvents) {
+    if (event.actorId !== input.context.userId || !(CALENDAR_NOTIFICATION_ACTIONS as readonly string[]).includes(event.action) || !(await canReadOnce(appointment))) continue;
+    const createdAt = tokyoEpoch(event.at);
+    if (createdAt === null) continue;
+    const start = snapshotString(event.after, "start", appointment.start);
+    const end = snapshotString(event.after, "end", appointment.end);
+    const version = snapshotVersion(event.after, appointment.version);
+    records.push({
+      id: `calendar:event:${event.operationId || event.id}`,
+      dedupeKey: `calendar:${event.action}:${appointment.id}:${version}`,
+      kind: "success",
+      source: "event",
+      message: event.summary,
+      createdAt,
+      read: false,
+      target: { module: "calendar", appointmentId: appointment.id, date: start.slice(0, 10), start, end },
+    });
+  }
+  const nowEpoch = tokyoEpoch(now);
+  if (nowEpoch !== null) {
+    for (const appointment of reminderAppointments) {
+      if (appointment.reminderMinutes <= 0 || !(await canReadOnce(appointment))) continue;
+      const startEpoch = tokyoEpoch(appointment.start);
+      const endEpoch = tokyoEpoch(appointment.end);
+      if (startEpoch === null || endEpoch === null) continue;
+      const reminderAt = startEpoch - appointment.reminderMinutes * 60_000;
+      if (reminderAt > nowEpoch || nowEpoch >= endEpoch) continue;
+      const reminderInstance = `calendar:reminder:${appointment.id}:${appointment.start}:${appointment.end}:${appointment.reminderMinutes}`;
+      records.push({
+        id: reminderInstance,
+        dedupeKey: reminderInstance,
+        kind: "reminder",
+        source: "event",
+        message: "预约时间快到了。",
+        createdAt: reminderAt,
+        read: false,
+        target: { module: "calendar", appointmentId: appointment.id, date: appointment.start.slice(0, 10), start: appointment.start, end: appointment.end },
+      });
+    }
+  }
+  const pendingResults: CalendarPendingResult[] = pendingAppointments
+    .filter((appointment) => appointment.end < now && canWrite(input.context, appointment))
+    .map((appointment) => ({
+      appointmentId: appointment.id,
+      start: appointment.start,
+      end: appointment.end,
+      kind: appointment.kind,
+      status: appointment.status as CalendarPendingResult["status"],
+      clientId: appointment.clientId,
+    }));
+  records.sort((left, right) => right.createdAt - left.createdAt || right.id.localeCompare(left.id));
+  const visibleRecords = records.slice(0, 50);
+  const readIds = await listCalendarNotificationReadIds(client, input.context, visibleRecords.map((record) => record.id));
+  return {
+    records: visibleRecords.map((record) => ({ ...record, read: readIds.has(record.id) })),
+    pendingResults,
+    calendarEnabled: true,
+  };
+}
+
+export async function getCalendarNotificationSnapshot(input: CalendarRequest): Promise<CalendarNotificationSnapshot> {
+  await requireCalendarModuleEnabled(input.context.tenantId);
+  try {
+    return await withCalendarRead(input.context, (client) => buildCalendarNotificationSnapshot(client, input));
+  } catch (error) {
+    if (error instanceof CalendarStoreError) throw new CalendarServiceError(error.code, error.message, error.status);
+    throw error;
+  }
+}
+
+export async function markCalendarNotificationsRead(
+  input: CalendarRequest,
+  request: CalendarNotificationReadRequest,
+): Promise<{ ok: true; marked: number; inserted: number }> {
+  await requireCalendarModuleEnabled(input.context.tenantId);
+  try {
+    return await withCalendarTransaction(input.context, async (client) => {
+      const snapshot = await buildCalendarNotificationSnapshot(client, input);
+      const notificationIds = request.action === "read_all"
+        ? snapshot.records.map((record) => record.id)
+        : [request.notificationId.trim()];
+      if (notificationIds.some((notificationId) => notificationId.length === 0 || notificationId.length > 200)) {
+        throw new CalendarServiceError("invalid_notification", "通知标识无效。", 400);
+      }
+      if (request.action === "read" && !snapshot.records.some((record) => record.id === notificationIds[0])) {
+        throw new CalendarServiceError("notification_not_found", "通知不存在或当前成员不可见。", 404);
+      }
+      const inserted = await insertCalendarNotificationReads(client, input.context, notificationIds);
+      return { ok: true, marked: notificationIds.length, inserted };
     });
   } catch (error) {
     if (error instanceof CalendarStoreError) throw new CalendarServiceError(error.code, error.message, error.status);

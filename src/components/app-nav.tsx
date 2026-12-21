@@ -7,6 +7,7 @@ import { PropertyDesktopHeaderActions } from "@/components/property-desktop-head
 import { HeaderPopover } from "@/components/header-popover";
 import { LanguageSwitcher } from "@/components/language-switcher";
 import { MainNavLinks } from "@/components/main-nav-links";
+import { NotificationCenter } from "@/components/notification-center";
 import { RecentViewedMenu } from "@/components/recent-viewed-menu";
 import { UiIcon } from "@/components/ui-icon";
 import { isActorSwitchingEnabled } from "@/lib/actor";
@@ -102,11 +103,14 @@ export async function AppNav() {
   ]);
   const serviceOperational = Boolean(tenantSession && isTenantServiceOperational(tenantSession.serviceState));
   let calendarEnabled = false;
+  let calendarModuleStatus: "enabled" | "disabled" | "unknown" = "unknown";
   if (tenantSession && serviceOperational) {
     try {
-      calendarEnabled = (await getCalendarModuleState(tenantSession.tenant.id)).enabled;
+      calendarModuleStatus = (await getCalendarModuleState(tenantSession.tenant.id)).enabled ? "enabled" : "disabled";
+      calendarEnabled = calendarModuleStatus === "enabled";
     } catch {
       calendarEnabled = false;
+      calendarModuleStatus = "unknown";
     }
   }
   const links = serviceOperational
@@ -125,6 +129,9 @@ export async function AppNav() {
         tenantSession.membership.capability ?? "",
         tenantSession.membership.status,
       ].join(":")
+    : "anonymous";
+  const notificationScopeKey = tenantSession
+    ? [tenantSession.tenant.id, tenantSession.user.id].join(":")
     : "anonymous";
   const canCreateProperty = Boolean(
     tenantSession &&
@@ -209,16 +216,18 @@ export async function AppNav() {
               {appTitle}
             </Link>
 
-            <HeaderPopover
-              title={menuCopy.accountWorkspace}
-              panelClassName="app-header-menu-panel right-0 w-[min(24rem,calc(100vw-1rem))] p-3"
-              trigger={
-                <>
-                <UiIcon name="settings" className="text-[18px]" />
-                <span className="sr-only">{menuCopy.accountWorkspace}</span>
-                </>
-              }
-            >
+            <div className="flex items-center gap-2">
+              <span data-notification-center-slot="mobile" className="inline-flex items-center" />
+              <HeaderPopover
+                title={menuCopy.accountWorkspace}
+                panelClassName="app-header-menu-panel right-0 w-[min(24rem,calc(100vw-1rem))] p-3"
+                trigger={
+                  <>
+                  <UiIcon name="settings" className="text-[18px]" />
+                  <span className="sr-only">{menuCopy.accountWorkspace}</span>
+                  </>
+                }
+              >
                 <p className="px-2 pb-2 text-xs font-bold text-slate-900">{menuCopy.accountWorkspace}</p>
                 <p className="px-2 text-[11px] font-bold text-slate-500">{menuCopy.currentAccount}</p>
                 <p className="mt-1 truncate text-sm font-bold text-slate-900">{currentAccountLabel}</p>
@@ -247,7 +256,8 @@ export async function AppNav() {
                     </div>
                   ) : null}
                 </div>
-            </HeaderPopover>
+              </HeaderPopover>
+            </div>
           </div>
 
           <div className="app-mobile-primary-nav mt-3 border-t border-slate-100 pt-2">
@@ -256,7 +266,21 @@ export async function AppNav() {
         </div>
       </header>
 
-      <PropertyNativeShell settings={desktopSettings} title={appTitle} locale={locale} links={links} platformLinks={platformLinks} tools={<><RecentViewedMenu key={recentScopeKey} locale={locale} scopeKey={recentScopeKey}/><PropertyDesktopHeaderActions locale={locale} canCreate={canCreateProperty}/></>}/>
+      <PropertyNativeShell
+        settings={desktopSettings}
+        title={appTitle}
+        locale={locale}
+        links={links}
+        platformLinks={platformLinks}
+        tools={
+          <>
+            <RecentViewedMenu locale={locale} scopeKey={recentScopeKey}/>
+            <span data-notification-center-slot="desktop" className="inline-flex items-center" />
+            <PropertyDesktopHeaderActions locale={locale} canCreate={canCreateProperty}/>
+          </>
+        }
+      />
+      <NotificationCenter key={`${notificationScopeKey}:${calendarModuleStatus}:${locale}`} locale={locale} scopeKey={notificationScopeKey} moduleStatus={calendarModuleStatus} compact />
     </>
   );
 }

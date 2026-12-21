@@ -52,6 +52,7 @@
     "test:guarantee-preview-concurrency-postgres": "node scripts/test-guarantee-preview-concurrency-postgres.mjs",
     "test:guarantee-generation-route": "node scripts/test-guarantee-generation-route.mjs",
     "test:local-ui-flow": "node scripts/test-local-ui-flow.mjs",
+    "test:calendar-notification-read": "node scripts/test-calendar-notification-read-contract.mjs",
     "test:guarantee-application-recovery": "node scripts/test-guarantee-application-recovery.mjs",
     "test:case-field-catalog": "node scripts/check-case-field-catalog.mjs",
     "test:property-business-field-catalog": "node scripts/check-property-business-field-catalog.mjs",

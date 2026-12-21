@@ -1505,6 +1505,7 @@ export function CalendarGrid({ view, cursor, days, appointments, conflictAppoint
         className={className}
         style={eventStyle}
         data-calendar-appointment="true"
+        data-calendar-appointment-id={event.appointment.id}
         data-calendar-summary={ariaLabel}
         aria-label={ariaLabel}
         onPointerDown={(pointerEvent) => handleAppointmentPointerDown(pointerEvent, event, day)}
@@ -1635,6 +1636,7 @@ export function CalendarGrid({ view, cursor, days, appointments, conflictAppoint
                       type="button"
                       className={`${styles.monthItem} ${canMoveAppointment(event.appointment) && !event.isProposal ? styles.monthItemMovable : ""} ${event.isProposal ? styles.monthItemProposal : ""} ${event.isPast ? styles.monthItemPast : ""} ${movePreview?.appointmentId === event.appointment.id ? styles.monthItemMoveSource : ""}`}
                       data-calendar-appointment="true"
+                      data-calendar-appointment-id={event.appointment.id}
                       title={`${event.isProposal ? `${text.proposal} · ` : ""}${event.label} ${getTimeRange(event)}`}
                       onPointerDown={(pointerEvent) => beginMonthMoveDrag(pointerEvent, event)}
                       onKeyDown={clearMoveClickSuppression}

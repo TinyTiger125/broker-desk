@@ -26,8 +26,10 @@ function parseView(value: string | undefined): CalendarView | undefined {
 export default async function CalendarPage({ searchParams }: CalendarPageProps) {
   const [locale, params] = await Promise.all([getLocale(), searchParams ?? Promise.resolve({} as CalendarQuery)]);
   let moduleState: CalendarModuleUiState = "unavailable";
+  let notificationScopeKey: string | undefined;
   try {
     const session = await requireCalendarTenantSession({ permission: "record.read" });
+    notificationScopeKey = [session.tenant.id, session.user.id].join(":");
     moduleState = (await getCalendarModuleState(session.tenant.id)).enabled ? "enabled" : "disabled";
   } catch {
     moduleState = "unavailable";
@@ -40,5 +42,6 @@ export default async function CalendarPage({ searchParams }: CalendarPageProps) 
     initialCreate={params.create === "1"}
     initialScope={{ clientId: params.clientId, propertyId: params.propertyId, caseId: params.caseId }}
     moduleState={moduleState}
+    notificationScopeKey={notificationScopeKey}
   />;
 }
