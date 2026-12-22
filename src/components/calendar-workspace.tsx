@@ -51,6 +51,7 @@ type CalendarWorkspaceProps = {
   initialView?: CalendarView;
   initialDate?: string;
   initialAppointmentId?: string;
+  initialPendingResult?: boolean;
   initialCreate?: boolean;
   initialScope?: CalendarScope;
   moduleState?: CalendarModuleUiState;
@@ -97,6 +98,22 @@ function tokyoWallClockEpoch(value: string): number | null {
 
 function calendarSaveErrorId(type: string, commandId?: string): string {
   return `calendar:save-error:${type}:${commandId ?? "new"}`;
+}
+
+function calendarSaveCopy(locale: CalendarLocale, type: string): { title: string; message: string } {
+  const labels = locale === "ja"
+      ? { create: ["予定を登録", "予定を登録しました。"], update: ["予定を保存", "予定を保存しました。"], reschedule: ["予定の日時変更", "予定の日時を変更しました。"], resize: ["予定時間の変更", "予定時間を変更しました。"] }
+    : locale === "ko"
+      ? { create: ["일정 등록", "일정을 등록했습니다."], update: ["일정 저장", "일정을 저장했습니다."], reschedule: ["일정 변경", "일정을 변경했습니다."], resize: ["일정 시간 변경", "일정 시간을 변경했습니다."] }
+      : { create: ["创建预约", "已创建预约。"], update: ["保存预约", "已保存预约。"], reschedule: ["改期预约", "已改期预约。"], resize: ["调整预约时间", "已调整预约时间。"] };
+  const selected = labels[type as keyof typeof labels] ?? labels.update;
+  return { title: selected[0], message: selected[1] };
+}
+
+function calendarSaveErrorTitle(locale: CalendarLocale, type: string): string {
+  if (locale === "ja") return type === "reschedule" || type === "resize" ? "予定の変更エラー" : "予定の保存エラー";
+  if (locale === "ko") return type === "reschedule" || type === "resize" ? "일정 변경 오류" : "일정 저장 오류";
+  return type === "reschedule" || type === "resize" ? "预约变更错误" : "预约保存错误";
 }
 
 function calendarReminderId(appointmentId: string, start: string, end: string, reminderMinutes: number): string {
@@ -583,7 +600,7 @@ function moveObjectLabel(appointment: CalendarAppointment, data: CalendarRespons
   return [...details, `（${wholeAppointmentLabel}）`].join(" · ");
 }
 
-export function CalendarWorkspace({ locale, initialView, initialDate, initialAppointmentId, initialCreate = false, initialScope = {}, moduleState = "enabled", notificationScopeKey }: CalendarWorkspaceProps) {
+export function CalendarWorkspace({ locale, initialView, initialDate, initialAppointmentId, initialPendingResult = false, initialCreate = false, initialScope = {}, moduleState = "enabled", notificationScopeKey }: CalendarWorkspaceProps) {
   const text = copy[locale];
   const [view, setView] = useState<CalendarView>(initialView ?? "week");
   const [cursor, setCursor] = useState(safeDateCursor(initialDate));
@@ -837,10 +854,11 @@ export function CalendarWorkspace({ locale, initialView, initialDate, initialApp
       if (!anchor) return;
       initialOpenHandledRef.current = true;
       openAppointment(selected, { element: anchor });
+      if (initialPendingResult) setFullEditorOpen(true);
       return;
     }
     if (!draft) setDraft(draftFromAppointment(selected));
-  }, [cursor, draft, initialAppointmentId, openAppointment, selected, view]);
+  }, [cursor, draft, initialAppointmentId, initialPendingResult, openAppointment, selected, view]);
 
   useEffect(() => subscribeToBrokerDeskNotificationNavigation((event) => {
     if (event.detail.scopeKey !== notificationScopeKey || !draft) return;
@@ -975,6 +993,7 @@ export function CalendarWorkspace({ locale, initialView, initialDate, initialApp
     const target = calendarAppointmentTarget({ appointmentId: appointment.id, date: appointment.start.slice(0, 10), start: appointment.start, end: appointment.end, label: locale === "ja" ? "予定を見る" : locale === "ko" ? "일정 보기" : "查看预约" });
     const href = resolveBrokerDeskNotificationHref(target);
     const warnings = result.warnings?.filter(Boolean) ?? [];
+    const saveCopy = calendarSaveCopy(locale, type);
     clearBrokerDeskNotification({ scopeKey: notificationScopeKey, module: "calendar", id: calendarSaveErrorId(type, commandId) });
     emitBrokerDeskNotification({
       id: `calendar:event:${result.operationId}`,
@@ -982,9 +1001,10 @@ export function CalendarWorkspace({ locale, initialView, initialDate, initialApp
       scopeKey: notificationScopeKey,
       module: "calendar",
       moduleStatus: moduleState === "enabled" && !disabled ? "enabled" : "unknown",
-      kind: warnings.length > 0 ? "actionable" : "success",
-      title: locale === "ja" ? "予定" : locale === "ko" ? "일정" : "预约",
-      message: warnings.length > 0 ? warnings.join(" ") : locale === "ja" ? "予定を保存しました。" : locale === "ko" ? "일정을 저장했습니다." : "预约已保存。",
+      kind: "success",
+      title: saveCopy.title,
+      message: warnings.length > 0 ? `${saveCopy.message} ${warnings.join(" ")}` : saveCopy.message,
+      read: true,
       toast: true,
       target,
       action: { id: "open", label: target.label ?? "予定を見る", href },
@@ -1027,7 +1047,7 @@ export function CalendarWorkspace({ locale, initialView, initialDate, initialApp
       module: "calendar",
       moduleStatus: moduleState === "enabled" && !disabled ? "enabled" : "unknown",
       kind: "error",
-      title: locale === "ja" ? "予定の保存エラー" : locale === "ko" ? "일정 저장 오류" : "预约保存错误",
+      title: calendarSaveErrorTitle(locale, type),
       message: locale === "ja" ? "保存できませんでした。編集中の内容は保持されています。" : locale === "ko" ? "저장하지 못했습니다. 편집 중인 내용은 유지됩니다." : "保存失败，正在编辑的内容已保留。",
       toast: !fullEditorOpen,
       target,

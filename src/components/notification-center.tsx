@@ -21,20 +21,24 @@ import styles from "./notification-center.module.css";
 
 const MAX_RECORDS = 50;
 const TOAST_DURATION_MS = 3000;
+const BELL_MOTION_DURATION_MS = 420;
+const ATTENTION_COLLAPSE_DURATION_MS = 160;
 
 type RuntimeAction = { onRetry?: () => void };
 type ToastState = { record: BrokerDeskNotificationRecord; remainingMs: number; scopeKey: string };
 type NotificationModuleStatus = "enabled" | "disabled" | "unknown";
+type SnapshotLoadState = "loading" | "ready" | "error";
 
 function copyFor(locale: Locale) {
   if (locale === "zh") {
     return {
       label: "通知中心",
       attention: "需处理",
-      recent: "最近的通知",
-      emptyAttention: "没有需要处理的通知",
-      emptyRecent: "暂无通知记录",
-      markAll: "将通知标为已读",
+      recent: "消息",
+      emptyRecent: "暂无消息记录",
+      loading: "正在加载通知…",
+      markAll: "全部标为已读",
+      unread: "未读",
       open: "查看",
       retry: "重试",
       close: "关闭",
@@ -43,19 +47,21 @@ function copyFor(locale: Locale) {
       viewAppointment: "查看预约",
       error: "错误",
       reminder: "提醒",
-      actionable: "待处理",
-      success: "成功",
+      actionable: "需要确认",
+      success: "消息",
       calendar: "预约",
+      resultAction: "录入结果",
     };
   }
   if (locale === "ko") {
     return {
       label: "알림 센터",
       attention: "처리 필요",
-      recent: "최근 알림",
-      emptyAttention: "처리할 알림이 없습니다",
-      emptyRecent: "알림 기록이 없습니다",
-      markAll: "알림을 읽음으로 표시",
+      recent: "메시지",
+      emptyRecent: "메시지 기록이 없습니다",
+      loading: "알림을 불러오는 중…",
+      markAll: "모두 읽음으로 표시",
+      unread: "읽지 않음",
       open: "열기",
       retry: "다시 시도",
       close: "닫기",
@@ -64,18 +70,20 @@ function copyFor(locale: Locale) {
       viewAppointment: "일정 보기",
       error: "오류",
       reminder: "알림",
-      actionable: "처리 필요",
-      success: "성공",
+      actionable: "확인 필요",
+      success: "메시지",
       calendar: "일정",
+      resultAction: "결과 입력",
     };
   }
   return {
     label: "通知センター",
     attention: "要対応",
-    recent: "最近の通知",
-    emptyAttention: "対応が必要な通知はありません",
-    emptyRecent: "通知履歴はありません",
-    markAll: "通知を既読にする",
+    recent: "お知らせ",
+    emptyRecent: "お知らせの履歴はありません",
+    loading: "通知を読み込んでいます…",
+    markAll: "お知らせをすべて既読にする",
+    unread: "未読",
     open: "開く",
     retry: "再試行",
     close: "閉じる",
@@ -84,19 +92,24 @@ function copyFor(locale: Locale) {
     viewAppointment: "予定を見る",
     error: "エラー",
     reminder: "リマインダー",
-    actionable: "要対応",
-    success: "完了",
+    actionable: "要確認",
+    success: "お知らせ",
     calendar: "予定",
+    resultAction: "結果を入力",
   };
 }
 
 function persistedMessage(locale: Locale, record: BrokerDeskNotificationRecord): string {
   const copy = copyFor(locale);
   if (record.source === "pending-result") return locale === "ja" ? "終了した予定の結果を入力してください。" : locale === "ko" ? "종료된 일정의 결과를 입력하세요." : "请录入已结束预约的结果。";
+  if (record.actorName?.trim()) {
+    const actor = record.actorName.trim();
+    return locale === "ja" ? `${actor}さんが予定の日時を変更しました。` : locale === "ko" ? `${actor}님이 일정 시간을 변경했습니다.` : `${actor} 修改了预约时间。`;
+  }
   if (record.kind === "error") return locale === "ja" ? "操作に失敗しました。予定を開いて再試行してください。" : locale === "ko" ? "작업에 실패했습니다. 일정을 열어 다시 시도하세요." : "操作失败。请打开预约后重试。";
   if (record.kind === "reminder") return locale === "ja" ? "予定の時間が近づいています。" : locale === "ko" ? "일정 시간이 가까워졌습니다." : "预约时间快到了。";
   if (record.kind === "actionable") return locale === "ja" ? "対応が必要な予定があります。" : locale === "ko" ? "처리가 필요한 일정이 있습니다." : "有需要处理的预约。";
-  return copy.saved;
+  return record.message.trim() || copy.saved;
 }
 
 function toPersistedRecord(locale: Locale, record: BrokerDeskNotificationRecord): BrokerDeskNotificationRecord {
@@ -106,6 +119,7 @@ function toPersistedRecord(locale: Locale, record: BrokerDeskNotificationRecord)
         module: "calendar",
         appointmentId: record.target.appointmentId,
         date: record.target.date,
+        intent: record.target.intent,
         start: record.target.start,
         end: record.target.end,
       }
@@ -113,7 +127,6 @@ function toPersistedRecord(locale: Locale, record: BrokerDeskNotificationRecord)
   return {
     ...record,
     scopeKey: record.scopeKey,
-    title: record.module === "calendar" ? copy.calendar : undefined,
     message: persistedMessage(locale, record),
     toast: false,
     target,
@@ -153,10 +166,6 @@ function notificationDateTime(record: BrokerDeskNotificationRecord): string {
     : new Date(record.createdAt).toISOString();
 }
 
-function isAttention(record: BrokerDeskNotificationRecord) {
-  return record.source === "pending-result" || (record.kind !== "success" && !record.read);
-}
-
 function upsertRecord(current: BrokerDeskNotificationRecord[], next: BrokerDeskNotificationRecord) {
   const matching = (item: BrokerDeskNotificationRecord) => item.id === next.id || Boolean(next.dedupeKey && item.dedupeKey === next.dedupeKey);
   const existing = current.find(matching);
@@ -167,7 +176,7 @@ function pendingRecordsForSnapshot(locale: Locale, scopeKey: string, results: Ar
   return results
     .filter((item) => Boolean(item.appointmentId.trim()) && /^\d{4}-\d{2}-\d{2}$/u.test(item.start.slice(0, 10)))
     .map((item): BrokerDeskNotificationRecord => {
-      const target = { module: "calendar", appointmentId: item.appointmentId, date: item.start.slice(0, 10), start: item.start, end: item.end };
+      const target = { module: "calendar", appointmentId: item.appointmentId, date: item.start.slice(0, 10), intent: "pending-result" as const, start: item.start, end: item.end };
       return {
         id: `calendar:pending-result:${item.appointmentId}`,
         dedupeKey: `calendar:pending-result:${item.appointmentId}`,
@@ -182,7 +191,7 @@ function pendingRecordsForSnapshot(locale: Locale, scopeKey: string, results: Ar
         read: false,
         toast: false,
         target,
-        action: { id: "open", label: locale === "ja" ? "予定を見る" : locale === "ko" ? "일정 보기" : "查看预约" },
+        action: { id: "open", label: copyFor(locale).resultAction },
       };
     });
 }
@@ -200,11 +209,21 @@ function NotificationIcon() {
   );
 }
 
-function statusIcon(kind: BrokerDeskNotificationRecord["kind"]) {
-  if (kind === "error") return "!";
-  if (kind === "reminder") return "•";
-  if (kind === "actionable") return "✓";
-  return "✓";
+function StatusIcon({ kind }: { kind: BrokerDeskNotificationRecord["kind"] }) {
+  if (kind === "error") {
+    return <svg viewBox="0 0 24 24" aria-hidden="true" focusable="false"><circle cx="12" cy="12" r="8.5" /><path d="M12 8v5M12 16.5h.01" /></svg>;
+  }
+  if (kind === "reminder") {
+    return <svg viewBox="0 0 24 24" aria-hidden="true" focusable="false"><circle cx="12" cy="12" r="8.5" /><path d="M12 7.5V12l3 2" /></svg>;
+  }
+  if (kind === "actionable") {
+    return <svg viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M12 4.5v10M8.5 11l3.5 3.5 3.5-3.5M6 19.5h12" /></svg>;
+  }
+  return <svg viewBox="0 0 24 24" aria-hidden="true" focusable="false"><circle cx="12" cy="12" r="8.5" /><path d="m8.5 12.2 2.3 2.3 4.7-5" /></svg>;
+}
+
+function CloseIcon() {
+  return <svg viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="m7 7 10 10M17 7 7 17" /></svg>;
 }
 
 type NotificationCenterProps = {
@@ -227,32 +246,95 @@ function NotificationCenterRuntime({ locale, scopeKey, moduleStatus = "unknown",
   const toastTimerRef = useRef<number | null>(null);
   const toastDeadlineRef = useRef<number | null>(null);
   const toastRemainingRef = useRef(TOAST_DURATION_MS);
+  const bellMotionTimerRef = useRef<number | null>(null);
+  const attentionCollapseTimersRef = useRef(new Map<string, number>());
+  const restoredScopeKeyRef = useRef<string | null>(null);
+  const loadStatusRef = useRef<HTMLDivElement | null>(null);
+  const retryButtonRef = useRef<HTMLButtonElement | null>(null);
+  const retryFocusPendingRef = useRef(false);
   const seenKeysRef = useRef(new Set<string>());
   const readMutationIdsRef = useRef(new Set<string>());
   // Server-backed records are loaded after mount. Keep the server and first client
   // render identical and do not flash a previous tenant's records.
   const [records, setRecords] = useState<BrokerDeskNotificationRecord[]>([]);
   const [restoredScopeKey, setRestoredScopeKey] = useState<string | null>(null);
-  const [snapshotError, setSnapshotError] = useState(false);
+  const [snapshotLoadState, setSnapshotLoadState] = useState<SnapshotLoadState>("loading");
+  const [snapshotRetryToken, setSnapshotRetryToken] = useState(0);
   const [open, setOpen] = useState(false);
   const [toast, setToast] = useState<ToastState | null>(null);
   const [toastPaused, setToastPaused] = useState(false);
+  const [bellMotionActive, setBellMotionActive] = useState(false);
+  const [bellMotionVersion, setBellMotionVersion] = useState(0);
+  const [collapsingAttention, setCollapsingAttention] = useState<BrokerDeskNotificationRecord[]>([]);
 
   const persist = useCallback((next: BrokerDeskNotificationRecord[]) => next, []);
+
+  const triggerBellMotion = useCallback(() => {
+    setBellMotionActive(true);
+    setBellMotionVersion((value) => value + 1);
+    if (bellMotionTimerRef.current !== null) window.clearTimeout(bellMotionTimerRef.current);
+    bellMotionTimerRef.current = window.setTimeout(() => {
+      bellMotionTimerRef.current = null;
+      setBellMotionActive(false);
+    }, BELL_MOTION_DURATION_MS);
+  }, []);
+
+  const beginAttentionCollapse = useCallback((removed: BrokerDeskNotificationRecord[]) => {
+    const pending = removed.filter((record) => record.source === "pending-result");
+    if (pending.length === 0) return;
+    setCollapsingAttention((current) => {
+      const currentKeys = new Set(current.map(notificationIdentity));
+      return [...current, ...pending.filter((record) => !currentKeys.has(notificationIdentity(record)))];
+    });
+    pending.forEach((record) => {
+      const identity = notificationIdentity(record);
+      const previousTimer = attentionCollapseTimersRef.current.get(identity);
+      if (previousTimer !== undefined) window.clearTimeout(previousTimer);
+      const timer = window.setTimeout(() => {
+        attentionCollapseTimersRef.current.delete(identity);
+        setCollapsingAttention((current) => current.filter((item) => notificationIdentity(item) !== identity));
+      }, ATTENTION_COLLAPSE_DURATION_MS);
+      attentionCollapseTimersRef.current.set(identity, timer);
+    });
+  }, []);
+
+  const cancelAttentionCollapse = useCallback((active: BrokerDeskNotificationRecord[]) => {
+    const activeKeys = new Set(active.map(notificationIdentity));
+    if (activeKeys.size === 0) return;
+    activeKeys.forEach((identity) => {
+      const timer = attentionCollapseTimersRef.current.get(identity);
+      if (timer !== undefined) {
+        window.clearTimeout(timer);
+        attentionCollapseTimersRef.current.delete(identity);
+      }
+    });
+    setCollapsingAttention((current) => current.filter((record) => !activeKeys.has(notificationIdentity(record))));
+  }, []);
 
   useEffect(() => {
     let disposed = false;
     const controller = new AbortController();
+    const preserveCurrentScope = restoredScopeKeyRef.current === scopeKey;
+    restoredScopeKeyRef.current = null;
+    attentionCollapseTimersRef.current.forEach((timer) => window.clearTimeout(timer));
+    attentionCollapseTimersRef.current.clear();
     const resetFrame = window.requestAnimationFrame(() => {
       if (disposed) return;
-      setRecords([]);
-      setRestoredScopeKey(null);
-      setSnapshotError(false);
+      setSnapshotLoadState("loading");
+      if (!preserveCurrentScope) {
+        setRecords([]);
+        setCollapsingAttention([]);
+        setRestoredScopeKey(null);
+      }
     });
     runtimeActionsRef.current.clear();
     if (scopeKey === "anonymous" || moduleStatus !== "enabled") {
       const readyFrame = window.requestAnimationFrame(() => {
-        if (!disposed) setRestoredScopeKey(scopeKey);
+        if (!disposed) {
+          restoredScopeKeyRef.current = scopeKey;
+          setSnapshotLoadState("ready");
+          setRestoredScopeKey(scopeKey);
+        }
       });
       return () => {
         disposed = true;
@@ -287,13 +369,14 @@ function NotificationCenterRuntime({ locale, scopeKey, moduleStatus = "unknown",
           seenKeysRef.current = new Set(nextRecords.map(notificationIdentity));
           return nextRecords;
         });
+        restoredScopeKeyRef.current = scopeKey;
+        setSnapshotLoadState("ready");
         setRestoredScopeKey(scopeKey);
       })
       .catch((error) => {
         if (disposed || (error instanceof DOMException && error.name === "AbortError")) return;
-        setRecords([]);
-        seenKeysRef.current.clear();
-        setSnapshotError(true);
+        setSnapshotLoadState("error");
+        restoredScopeKeyRef.current = scopeKey;
         setRestoredScopeKey(scopeKey);
       });
     return () => {
@@ -301,18 +384,23 @@ function NotificationCenterRuntime({ locale, scopeKey, moduleStatus = "unknown",
       controller.abort();
       window.cancelAnimationFrame(resetFrame);
     };
-  }, [locale, moduleStatus, scopeKey]);
+  }, [locale, moduleStatus, scopeKey, snapshotRetryToken]);
 
   useEffect(() => {
     return subscribeToBrokerDeskNotifications((event: BrokerDeskNotificationEvent) => {
       if (event.scopeKey !== scopeKey || moduleStatus !== "enabled") return;
-      const next = toBrokerDeskNotificationRecord(event);
-      if (!next) return;
+      const parsed = toBrokerDeskNotificationRecord(event);
+      if (!parsed) return;
+      // Failure feedback remains actionable, but must not become a normal unread signal.
+      const next = parsed.kind === "error" ? { ...parsed, read: true } : parsed;
       if (event.onRetry) runtimeActionsRef.current.set(next.id, { onRetry: event.onRetry });
       const identity = notificationIdentity(next);
       const isDuplicate = seenKeysRef.current.has(identity);
       seenKeysRef.current.add(identity);
       setRecords((current) => persist(upsertRecord(current, next)));
+      if (!isDuplicate && restoredScopeKeyRef.current === scopeKey && next.source !== "pending-result" && next.read === false) {
+        triggerBellMotion();
+      }
       if (!isDuplicate && (next.toast || next.kind === "success")) {
         setToastPaused(false);
         toastRemainingRef.current = TOAST_DURATION_MS;
@@ -326,7 +414,7 @@ function NotificationCenterRuntime({ locale, scopeKey, moduleStatus = "unknown",
         setToast({ record: next, remainingMs: TOAST_DURATION_MS, scopeKey });
       }
     });
-  }, [moduleStatus, persist, scopeKey]);
+  }, [moduleStatus, persist, scopeKey, triggerBellMotion]);
 
   useEffect(() => {
     return subscribeToBrokerDeskPendingResults((snapshot: BrokerDeskPendingResultsSnapshot) => {
@@ -345,12 +433,16 @@ function NotificationCenterRuntime({ locale, scopeKey, moduleStatus = "unknown",
           status: "tentative" as const,
           clientId: undefined,
         })));
+        cancelAttentionCollapse(nextPending);
         const nextRecords = [...nextPending, ...withoutPending].slice(0, MAX_RECORDS);
+        beginAttentionCollapse(current.filter((record) => record.module === snapshot.module
+          && record.source === "pending-result"
+          && !nextPending.some((item) => notificationIdentity(item) === notificationIdentity(record))));
         seenKeysRef.current = new Set(nextRecords.map(notificationIdentity));
         return persist(nextRecords);
       });
     });
-  }, [locale, moduleStatus, persist, scopeKey]);
+  }, [beginAttentionCollapse, cancelAttentionCollapse, locale, moduleStatus, persist, scopeKey]);
 
   useEffect(() => subscribeToBrokerDeskNotificationClears((request) => {
     if (request.scopeKey !== scopeKey) return;
@@ -360,14 +452,22 @@ function NotificationCenterRuntime({ locale, scopeKey, moduleStatus = "unknown",
     setRecords((current) => {
       const next = current.filter((record) => !matches(record));
       if (next.length === current.length) return current;
-      current.filter(matches).forEach((record) => {
+      const removed = current.filter(matches);
+      beginAttentionCollapse(removed);
+      removed.forEach((record) => {
         seenKeysRef.current.delete(notificationIdentity(record));
         runtimeActionsRef.current.delete(record.id);
       });
       if (toast && current.some((record) => record.id === toast.record.id && matches(record))) setToast(null);
       return persist(next);
     });
-  }), [persist, scopeKey, toast]);
+  }), [beginAttentionCollapse, persist, scopeKey, toast]);
+
+  useEffect(() => {
+    if (snapshotLoadState !== "loading" || !retryFocusPendingRef.current) return;
+    retryFocusPendingRef.current = false;
+    loadStatusRef.current?.focus();
+  }, [snapshotLoadState]);
 
   useEffect(() => {
     if (!open) return;
@@ -396,6 +496,9 @@ function NotificationCenterRuntime({ locale, scopeKey, moduleStatus = "unknown",
 
   useEffect(() => () => {
     if (toastTimerRef.current !== null) window.clearTimeout(toastTimerRef.current);
+    if (bellMotionTimerRef.current !== null) window.clearTimeout(bellMotionTimerRef.current);
+    attentionCollapseTimersRef.current.forEach((timer) => window.clearTimeout(timer));
+    attentionCollapseTimersRef.current.clear();
   }, []);
 
   const scopeIsReady = restoredScopeKey === scopeKey;
@@ -403,11 +506,18 @@ function NotificationCenterRuntime({ locale, scopeKey, moduleStatus = "unknown",
     ? moduleStatus === "enabled" ? records : records.filter((record) => record.module !== "calendar")
     : [];
   const scopedToast = scopeIsReady && moduleStatus === "enabled" && toast?.scopeKey === scopeKey ? toast : null;
-  const attention = scopedRecords.filter(isAttention);
-  const recent = scopedRecords.filter((record) => !isAttention(record));
+  const attention = scopedRecords.filter((record) => record.source === "pending-result");
+  const activeAttentionKeys = new Set(attention.map(notificationIdentity));
+  const attentionRows = [
+    ...attention,
+    ...(scopeIsReady ? collapsingAttention.filter((record) => !activeAttentionKeys.has(notificationIdentity(record))) : []),
+  ];
+  const recent = scopedRecords.filter((record) => record.source !== "pending-result");
+  const unreadMessages = recent.filter((record) => record.read === false);
+  const unreadMessageSignals = unreadMessages.filter((record) => record.kind !== "error");
 
   const markRead = (record: BrokerDeskNotificationRecord) => {
-    if (record.source === "pending-result" || record.read) return;
+    if (record.source === "pending-result" || record.read !== false) return;
     const previousRead = record.read;
     setRecords((current) => persist(current.map((item) => item.id === record.id ? { ...item, read: true } : item)));
     if (record.kind === "error" || readMutationIdsRef.current.has(record.id)) return;
@@ -416,6 +526,7 @@ function NotificationCenterRuntime({ locale, scopeKey, moduleStatus = "unknown",
       method: "POST",
       headers: { "content-type": "application/json" },
       cache: "no-store",
+      keepalive: true,
       body: JSON.stringify({ action: "read", notificationId: record.id }),
     })
       .then((response) => {
@@ -423,7 +534,6 @@ function NotificationCenterRuntime({ locale, scopeKey, moduleStatus = "unknown",
       })
       .catch(() => {
         setRecords((current) => persist(current.map((item) => item.id === record.id ? { ...item, read: previousRead } : item)));
-        setSnapshotError(true);
       })
       .finally(() => readMutationIdsRef.current.delete(record.id));
   };
@@ -441,6 +551,7 @@ function NotificationCenterRuntime({ locale, scopeKey, moduleStatus = "unknown",
       method: "POST",
       headers: { "content-type": "application/json" },
       cache: "no-store",
+      keepalive: true,
       body: JSON.stringify({ action: "read_all" }),
     })
       .then((response) => {
@@ -448,8 +559,13 @@ function NotificationCenterRuntime({ locale, scopeKey, moduleStatus = "unknown",
       })
       .catch(() => {
         setRecords((current) => persist(current.map((record) => previousRead.has(record.id) ? { ...record, read: previousRead.get(record.id)! } : record)));
-        setSnapshotError(true);
       });
+  };
+
+  const retrySnapshot = () => {
+    if (snapshotLoadState === "loading") return;
+    retryFocusPendingRef.current = document.activeElement === retryButtonRef.current;
+    setSnapshotRetryToken((value) => value + 1);
   };
 
   const navigateTo = (record: BrokerDeskNotificationRecord) => {
@@ -464,8 +580,8 @@ function NotificationCenterRuntime({ locale, scopeKey, moduleStatus = "unknown",
   };
 
   const openRecord = (record: BrokerDeskNotificationRecord) => {
-    if (!navigateTo(record)) return;
     markRead(record);
+    if (!navigateTo(record)) return;
     setOpen(false);
   };
 
@@ -478,13 +594,13 @@ function NotificationCenterRuntime({ locale, scopeKey, moduleStatus = "unknown",
         retry();
         return;
       }
-      if (!navigateTo(record)) return;
       markRead(record);
+      if (!navigateTo(record)) return;
       setOpen(false);
       return;
     }
-    if (!navigateTo(record)) return;
     markRead(record);
+    if (!navigateTo(record)) return;
     setOpen(false);
   };
 
@@ -520,19 +636,30 @@ function NotificationCenterRuntime({ locale, scopeKey, moduleStatus = "unknown",
   };
 
   const hasToast = Boolean(scopedToast);
-  const renderRecord = (record: BrokerDeskNotificationRecord, index: number, group: "attention" | "recent") => {
+  const retryDisabled = snapshotLoadState === "loading";
+  const triggerLabel = [
+    copy.label,
+    attention.length > 0 ? `${copy.attention} ${attention.length > 99 ? "99+" : attention.length}` : null,
+    unreadMessageSignals.length > 0 ? `${copy.unread} ${unreadMessageSignals.length}` : null,
+  ].filter(Boolean).join("、");
+  const renderRecord = (record: BrokerDeskNotificationRecord, index: number, group: "attention" | "recent", collapsing = false) => {
+    const unread = record.source !== "pending-result" && record.read === false && record.kind !== "error";
     return (
-      <article key={record.id} className={styles.record} data-kind={record.kind} role={record.kind === "error" ? "alert" : undefined}>
+      <div key={record.id} className={styles.recordCollapse} data-collapsing={collapsing ? "true" : undefined}>
+        <article className={styles.record} data-kind={record.kind} data-unread={unread ? "true" : undefined} role={record.kind === "error" ? "alert" : undefined}>
         <button
           type="button"
           className={styles.recordMain}
           data-notification-focus={index === 0 && (group === "attention" || attention.length === 0) ? "true" : undefined}
           onClick={() => openRecord(record)}
         >
-          <span className={styles.statusIcon} aria-hidden="true">{statusIcon(record.kind)}</span>
+          <span className={styles.statusIcon}><StatusIcon kind={record.kind} /></span>
           <span className={styles.recordContent}>
             <span className={styles.recordTopline}>
-              <span className={styles.recordKind}>{notificationLabel(locale, record.kind)}</span>
+              <span className={styles.recordKindGroup}>
+                <span className={styles.recordKind}>{notificationLabel(locale, record.kind)}</span>
+                <span className={styles.unreadState} data-visible={unread ? "true" : "false"} aria-hidden={!unread}><span className={styles.unreadDot} data-visible={unread ? "true" : "false"} aria-hidden="true" />{copy.unread}</span>
+              </span>
               <time dateTime={notificationDateTime(record)}>{formatAppointmentSchedule(locale, record.target) ?? (record.module === "calendar" ? "—" : formatNotificationTime(locale, record.createdAt))}</time>
             </span>
             {record.title ? <span className={styles.recordTitle}>{record.title}</span> : null}
@@ -544,7 +671,8 @@ function NotificationCenterRuntime({ locale, scopeKey, moduleStatus = "unknown",
             {record.action.label || (record.action.id === "retry" ? copy.retry : copy.open)}
           </button>
         ) : null}
-      </article>
+        </article>
+      </div>
     );
   };
 
@@ -554,14 +682,16 @@ function NotificationCenterRuntime({ locale, scopeKey, moduleStatus = "unknown",
         ref={triggerRef}
         type="button"
         className={styles.trigger}
-        aria-label={`${copy.label}${attention.length > 0 ? ` ${attention.length}` : ""}`}
+        data-bell-motion={bellMotionActive ? "true" : undefined}
+        aria-label={triggerLabel}
           title={copy.label}
         aria-haspopup="dialog"
         aria-expanded={open}
         onClick={() => setOpen((current) => !current)}
       >
-        <NotificationIcon />
+        <NotificationIcon key={bellMotionVersion} />
         {attention.length > 0 ? <span className={styles.badge}>{attention.length > 99 ? "99+" : attention.length}</span> : null}
+        <span className={styles.unreadDot} data-visible={unreadMessageSignals.length > 0 ? "true" : "false"} aria-hidden="true" />
       </button>
 
       {scopedToast ? (
@@ -575,35 +705,43 @@ function NotificationCenterRuntime({ locale, scopeKey, moduleStatus = "unknown",
           onFocus={(event) => { if (event.currentTarget === event.target || !event.currentTarget.contains(event.relatedTarget)) pauseToast(); }}
           onBlur={(event) => { if (!event.currentTarget.contains(event.relatedTarget)) resumeToast(); }}
         >
-          <span className={styles.toastMark} aria-hidden="true">{statusIcon(scopedToast.record.kind)}</span>
+          <span className={styles.toastMark}><StatusIcon kind={scopedToast.record.kind} /></span>
           <span className={styles.toastMessage}>{scopedToast.record.message || copy.saved}</span>
           {scopedToast.record.action?.id === "open" || scopedToast.record.target ? (
-            <button type="button" className={styles.toastAction} onClick={() => { if (!navigateTo(scopedToast.record)) return; markRead(scopedToast.record); setToast(null); }}>
+            <button type="button" className={styles.toastAction} onClick={() => { markRead(scopedToast.record); if (!navigateTo(scopedToast.record)) return; setToast(null); }}>
               {scopedToast.record.action?.label || copy.viewAppointment}
             </button>
           ) : null}
-          <button type="button" className={styles.toastClose} aria-label={copy.close} onClick={() => setToast(null)}>×</button>
+          <button type="button" className={styles.toastClose} aria-label={copy.close} onClick={() => setToast(null)}><CloseIcon /></button>
         </div>
       ) : null}
 
       {open ? (
-        <div className={styles.panel} role="dialog" aria-modal="false" aria-labelledby={titleId}>
+        <div className={styles.panel} role="dialog" aria-modal="false" aria-labelledby={titleId} aria-busy={snapshotLoadState === "loading"} data-notification-state={snapshotLoadState}>
           <header className={styles.panelHeader}>
             <div>
               <h2 id={titleId}>{copy.label}</h2>
             </div>
             {attention.length > 0 ? <span className={styles.panelCount}>{attention.length > 99 ? "99+" : attention.length}</span> : null}
           </header>
-          <section className={styles.group} aria-labelledby={attentionId}>
-            <div className={styles.groupHeader}>
-              <h3 id={attentionId}>{copy.attention}</h3>
-              {attention.length > 0 ? <button type="button" className={styles.markAll} onClick={markAllRead}>{copy.markAll}</button> : null}
+          {snapshotLoadState === "loading" ? (
+            <div ref={loadStatusRef} className={styles.loadStatus} data-state="loading" role="status" aria-live="polite" tabIndex={-1}>
+              <span className={styles.loadingSkeleton} aria-hidden="true"><span /><span /></span>
+              <span>{copy.loading}</span>
             </div>
-            {attention.length > 0 ? <div className={styles.recordList}>{attention.map((record, index) => renderRecord(record, index, "attention"))}</div> : <p className={styles.empty}>{snapshotError ? copy.unavailable : copy.emptyAttention}</p>}
-          </section>
+          ) : snapshotLoadState === "error" ? (
+            <div className={styles.loadStatus} data-state="error" role="alert">
+              <span className={styles.loadStatusMessage}>{copy.unavailable}</span>
+              <button ref={retryButtonRef} type="button" className={styles.retryAction} onClick={retrySnapshot} disabled={retryDisabled}>{copy.retry}</button>
+            </div>
+          ) : null}
+          {attentionRows.length > 0 ? <section className={styles.group} aria-labelledby={attentionId}>
+            <div className={styles.groupHeader}><h3 id={attentionId}>{copy.attention}</h3></div>
+            <div className={styles.recordList}>{attentionRows.map((record, index) => renderRecord(record, index, "attention", !activeAttentionKeys.has(notificationIdentity(record))))}</div>
+          </section> : null}
           <section className={styles.group} aria-labelledby={recentId}>
-            <div className={styles.groupHeader}><h3 id={recentId}>{copy.recent}</h3></div>
-            {recent.length > 0 ? <div className={styles.recordList}>{recent.map((record, index) => renderRecord(record, index, "recent"))}</div> : <p className={styles.empty}>{snapshotError ? copy.unavailable : copy.emptyRecent}</p>}
+            <div className={styles.groupHeader}><h3 id={recentId}>{copy.recent}</h3>{unreadMessageSignals.length > 0 ? <button type="button" className={styles.markAll} onClick={markAllRead}>{copy.markAll}</button> : null}</div>
+            {recent.length > 0 ? <div className={styles.recordList}>{recent.map((record, index) => renderRecord(record, index, "recent"))}</div> : snapshotLoadState === "ready" ? <p className={styles.empty}>{copy.emptyRecent}</p> : null}
           </section>
         </div>
       ) : null}
@@ -627,5 +765,5 @@ export function NotificationCenter(props: NotificationCenterProps) {
     return () => media.removeEventListener("change", updateSlot);
   }, []);
 
-  return slot ? createPortal(<NotificationCenterRuntime {...props} />, slot) : null;
+  return props.moduleStatus === "enabled" && slot ? createPortal(<NotificationCenterRuntime {...props} />, slot) : null;
 }

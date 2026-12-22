@@ -11,6 +11,7 @@ export type BrokerDeskNotificationTarget = {
   module: string;
   href?: string;
   label?: string;
+  intent?: "pending-result";
   appointmentId?: string;
   date?: string;
   start?: string;
@@ -38,6 +39,7 @@ export type BrokerDeskNotificationEvent = {
   moduleStatus: "enabled" | "disabled" | "unknown";
   kind: BrokerDeskNotificationKind;
   message: string;
+  actorName?: string;
   title?: string;
   createdAt?: number;
   read?: boolean;
@@ -51,7 +53,8 @@ export type BrokerDeskNotificationEvent = {
 export type BrokerDeskNotificationRecord = Omit<BrokerDeskNotificationEvent, "moduleStatus" | "onRetry"> & {
   moduleStatus: "enabled";
   createdAt: number;
-  read: boolean;
+  /** Undefined means the producer did not provide a read receipt. It is not unread and not read. */
+  read?: boolean;
 };
 
 export type BrokerDeskPendingResult = {
@@ -94,6 +97,7 @@ export function calendarAppointmentTarget(input: {
   appointmentId: string;
   date?: string;
   label?: string;
+  intent?: "pending-result";
   start?: string;
   end?: string;
 }): BrokerDeskNotificationTarget {
@@ -102,6 +106,7 @@ export function calendarAppointmentTarget(input: {
     appointmentId: input.appointmentId,
     date: input.date,
     label: input.label,
+    intent: input.intent,
     start: input.start,
     end: input.end,
   };
@@ -118,6 +123,7 @@ export function resolveBrokerDeskNotificationHref(target?: BrokerDeskNotificatio
     params.set("date", target.date);
   }
   params.set("view", "day");
+  if (target.intent === "pending-result") params.set("pendingResult", "1");
   return `/calendar?${params.toString()}`;
 }
 
@@ -152,7 +158,9 @@ export function toBrokerDeskNotificationRecord(event: BrokerDeskNotificationEven
     message: event.message.trim(),
     title: event.title?.trim() || undefined,
     createdAt: Number.isFinite(event.createdAt) ? Math.max(0, event.createdAt as number) : Date.now(),
-    read: event.kind === "success" || event.read === true,
+    // The server owns durable read state. Preserve the producer's raw value:
+    // only an explicit false is an unread signal; absence must stay unknown.
+    read: event.read,
     toast: event.toast,
     target: event.target,
     action: event.action,

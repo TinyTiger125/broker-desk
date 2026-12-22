@@ -267,7 +267,7 @@ export async function listAppointments(
 export async function listCalendarNotificationEvents(
   client: PoolClient,
   context: RequestContext,
-  input: { actorId: string; actions: string[]; limit?: number },
+  input: { assigneeId: string; actions: string[]; limit?: number },
 ): Promise<Array<{ appointment: CalendarAppointment; event: CalendarHistoryEntry }>> {
   if (input.actions.length === 0) return [];
   const result = await client.query(
@@ -282,8 +282,11 @@ export async function listCalendarNotificationEvents(
               e.created_at AS event_created_at,
               e.appointment_id
          FROM public.appointment_events e
+         JOIN public.appointments a_filter
+           ON a_filter.id = e.appointment_id
+          AND a_filter.tenant_id = e.tenant_id
+          AND a_filter.assignee_id = $2
         WHERE e.tenant_id = $1
-          AND e.actor_id = $2
           AND e.action = ANY($3::text[])
         ORDER BY e.created_at DESC, e.id DESC
         LIMIT $4
@@ -299,12 +302,16 @@ export async function listCalendarNotificationEvents(
             se.event_after_json,
             to_char(se.event_created_at AT TIME ZONE 'Asia/Tokyo', 'YYYY-MM-DD"T"HH24:MI:SS') AS event_at
        FROM selected_events se
-       JOIN public.appointments a ON a.id = se.appointment_id AND a.tenant_id = $1
+       JOIN public.appointments a ON a.id = se.appointment_id AND a.tenant_id = $1 AND a.assignee_id = $2
        JOIN public.users u ON u.id = a.assignee_id
+       JOIN public.tenant_memberships event_actor_membership
+         ON event_actor_membership.tenant_id = $1
+        AND event_actor_membership.user_id = se.event_actor_id
+        AND event_actor_membership.status = 'active'
        JOIN public.users event_actor ON event_actor.id = se.event_actor_id
       WHERE a.tenant_id = $1
       ORDER BY se.event_created_at DESC, se.event_id DESC`,
-    [context.tenantId, input.actorId, input.actions, notificationLimit(input.limit ?? 50)],
+    [context.tenantId, input.assigneeId, input.actions, notificationLimit(input.limit ?? 50)],
   );
   return result.rows.map((row) => ({
     appointment: mapAppointment(row),

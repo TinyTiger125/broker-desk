@@ -165,6 +165,7 @@ export type CalendarNotificationRecord = {
   dedupeKey: string;
   kind: "success" | "reminder";
   source: "event";
+  actorName?: string;
   message: string;
   createdAt: number;
   read: boolean;

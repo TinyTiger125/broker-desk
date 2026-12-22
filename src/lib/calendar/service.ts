@@ -11,6 +11,7 @@ import {
   type CalendarNotificationReadRequest, type CalendarNotificationSnapshot,
   type CalendarOption, type CalendarPendingResult, type CalendarReschedulePayload, type CalendarStatus,
 } from "@/lib/calendar/contract";
+import { isExternalCalendarNotificationEvent } from "@/lib/calendar/notification";
 import {
   appendFollowUpInTransaction, findIdempotency, insertAppointment,
   insertCalendarNotificationReads, insertEvent, insertIdempotency, listAppointments, listCalendarNotificationEvents, listCalendarNotificationReadIds, listCalendarPendingAppointments, listCalendarReminderAppointments, loadActiveAppointments, loadAppointment, loadConflictAppointments,
@@ -270,7 +271,7 @@ async function buildCalendarNotificationSnapshot(
 ): Promise<CalendarNotificationSnapshot> {
   const now = nowTokyoWallClock();
   const [notificationEvents, reminderAppointments, pendingAppointments] = await Promise.all([
-    listCalendarNotificationEvents(client, input.context, { actorId: input.context.userId, actions: [...CALENDAR_NOTIFICATION_ACTIONS], limit: CALENDAR_NOTIFICATION_HISTORY_LIMIT }),
+    listCalendarNotificationEvents(client, input.context, { assigneeId: input.context.userId, actions: [...CALENDAR_NOTIFICATION_ACTIONS], limit: CALENDAR_NOTIFICATION_HISTORY_LIMIT }),
     listCalendarReminderAppointments(client, input.context, now, CALENDAR_NOTIFICATION_REMINDER_LIMIT),
     listCalendarPendingAppointments(client, input.context, now),
   ]);
@@ -284,7 +285,9 @@ async function buildCalendarNotificationSnapshot(
     return readable;
   };
   for (const { appointment, event } of notificationEvents) {
-    if (event.actorId !== input.context.userId || !(CALENDAR_NOTIFICATION_ACTIONS as readonly string[]).includes(event.action) || !(await canReadOnce(appointment))) continue;
+    if (!(await canReadOnce(appointment))) continue;
+    const ownEvent = event.actorId === input.context.userId;
+    if (!ownEvent && !isExternalCalendarNotificationEvent(event, input.context.userId)) continue;
     const createdAt = tokyoEpoch(event.at);
     if (createdAt === null) continue;
     const start = snapshotString(event.after, "start", appointment.start);
@@ -295,9 +298,10 @@ async function buildCalendarNotificationSnapshot(
       dedupeKey: `calendar:${event.action}:${appointment.id}:${version}`,
       kind: "success",
       source: "event",
-      message: event.summary,
+      actorName: ownEvent ? undefined : event.actor,
+      message: ownEvent ? event.summary : `${event.actor}：${event.summary}`,
       createdAt,
-      read: false,
+      read: ownEvent,
       target: { module: "calendar", appointmentId: appointment.id, date: start.slice(0, 10), start, end },
     });
   }
@@ -318,7 +322,7 @@ async function buildCalendarNotificationSnapshot(
         source: "event",
         message: "预约时间快到了。",
         createdAt: reminderAt,
-        read: false,
+        read: true,
         target: { module: "calendar", appointmentId: appointment.id, date: appointment.start.slice(0, 10), start: appointment.start, end: appointment.end },
       });
     }
@@ -337,7 +341,7 @@ async function buildCalendarNotificationSnapshot(
   const visibleRecords = records.slice(0, 50);
   const readIds = await listCalendarNotificationReadIds(client, input.context, visibleRecords.map((record) => record.id));
   return {
-    records: visibleRecords.map((record) => ({ ...record, read: readIds.has(record.id) })),
+    records: visibleRecords.map((record) => ({ ...record, read: record.read || readIds.has(record.id) })),
     pendingResults,
     calendarEnabled: true,
   };
@@ -500,7 +504,7 @@ export async function executeCalendarCommand(input: CalendarRequest & { command:
           appointment.status = status; appointment.version += 1; appointment.updatedAt = nowTokyoWallClock(); addHistory(appointment, { operationId, actorId: input.context.userId, actorName: input.session.user.name, action: command.type, summary: `状态变更为 ${status}`, before });
         }
         if (changed) await updateAppointment(client, appointment);
-        if (changed) await insertEvent(client, { appointment, operationId, actorId: input.context.userId, source, action: command.type, summary: command.type === "cancel" ? "取消预约并释放提醒" : command.type, before });
+        if (changed) await insertEvent(client, { appointment, operationId, actorId: input.context.userId, source, action: command.type, summary: appointment.history[0]?.summary ?? (command.type === "cancel" ? "取消预约并释放提醒" : command.type), before });
       }
       const result: CalendarCommandResult = { ok: true, appointment: publicAppointment(appointment, canWrite(input.context, appointment)), warnings: warnings.length ? warnings : undefined, operationId, ...(followUp ? { followUp } : {}) };
       await insertIdempotency(client, { context: input.context, key, commandType: command.type, payloadHash: hash, appointmentId: appointment.id, operationId, response: result });

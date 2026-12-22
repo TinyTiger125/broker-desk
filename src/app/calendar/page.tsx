@@ -14,6 +14,7 @@ type CalendarQuery = {
   view?: string;
   date?: string;
   appointmentId?: string;
+  pendingResult?: string;
   create?: string;
   clientId?: string;
   propertyId?: string;
@@ -39,6 +40,7 @@ export default async function CalendarPage({ searchParams }: CalendarPageProps) 
     initialView={parseView(params.view)}
     initialDate={params.date}
     initialAppointmentId={params.appointmentId}
+    initialPendingResult={params.pendingResult === "1"}
     initialCreate={params.create === "1"}
     initialScope={{ clientId: params.clientId, propertyId: params.propertyId, caseId: params.caseId }}
     moduleState={moduleState}
