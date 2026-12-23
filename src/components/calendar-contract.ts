@@ -24,7 +24,7 @@ export type CalendarScope = {
   caseId?: string;
 };
 
-export type CalendarModuleUiState = "enabled" | "disabled" | "unavailable";
+export type CalendarModuleUiState = "enabled" | "disabled" | "unavailable" | "unknown";
 
 export type CalendarDisabledErrorResponse = {
   ok: false;

@@ -828,6 +828,72 @@ button:disabled:not([class~="text-white"]):not([class~="!text-white"]) {
   animation: bd-route-loading-slide 900ms linear infinite;
 }
 
+.bd-route-loading-recovery {
+  width: min(34rem, calc(100vw - 4rem));
+  margin-top: 1rem;
+  padding: 1rem 1.125rem;
+  border: 1px solid var(--bd-line);
+  border-radius: 0.75rem;
+  background: var(--bd-surface);
+  color: var(--bd-ink);
+  text-align: center;
+  box-shadow: 0 0.5rem 1.5rem rgb(15 23 42 / 8%);
+}
+
+.bd-route-loading-recovery-title {
+  margin: 0;
+  font-size: 1rem;
+  font-weight: 800;
+}
+
+.bd-route-loading-recovery-description {
+  margin: 0.5rem 0 0;
+  color: var(--bd-muted);
+  font-size: 0.875rem;
+  line-height: 1.5;
+}
+
+.bd-route-loading-recovery-actions {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  gap: 0.625rem;
+  margin-top: 0.875rem;
+}
+
+.bd-route-loading-recovery-button {
+  min-height: 2.75rem;
+  padding: 0.625rem 0.875rem;
+  border: 1px solid var(--bd-line-strong);
+  border-radius: 0.5rem;
+  background: var(--bd-surface);
+  color: var(--bd-ink);
+  font-size: 0.875rem;
+  font-weight: 800;
+  cursor: pointer;
+}
+
+.bd-route-loading-recovery-button:hover {
+  border-color: var(--bd-accent);
+  color: var(--bd-accent);
+}
+
+.bd-route-loading-recovery-button:focus-visible {
+  outline: 2px solid var(--bd-accent);
+  outline-offset: 2px;
+}
+
+.bd-route-loading-recovery-button-primary {
+  border-color: var(--bd-accent);
+  background: var(--bd-accent);
+  color: white;
+}
+
+.bd-route-loading-recovery-button-primary:hover {
+  background: var(--bd-accent-strong, var(--bd-accent));
+  color: white;
+}
+
 @keyframes bd-route-loading-slide {
   from {
     left: -5rem;

@@ -30,13 +30,21 @@ assert.match(openPendingSource, /resolveCalendarTarget\(\{ appointmentId: item\.
 assert.doesNotMatch(openPendingSource, /setData\(exactBody\)/, "the exact target response must never replace the calendar list");
 assert.match(openPendingSource, /setData\(resolved\.body\)/, "target navigation must replace stale data only with the complete target range");
 
-const initialNavigationStart = source.indexOf("if (initialAppointmentId && !selected)");
+const initialNavigationGuard = "if (initialAppointmentId && !selected && navigationCoordinatorRef.current.initialTargetMayRetry())";
+const initialNavigationStart = source.indexOf(initialNavigationGuard);
+assert.notEqual(initialNavigationStart, -1, "initial deep-link navigation must be protected by initialTargetMayRetry()");
 const initialNavigationEnd = source.indexOf("useEffect(() => subscribeToBrokerDeskNotificationNavigation", initialNavigationStart);
+assert.notEqual(initialNavigationEnd, -1, "initial deep-link navigation block must have a stable end marker");
 const initialNavigationSource = source.slice(initialNavigationStart, initialNavigationEnd);
 assert.match(initialNavigationSource, /resolveCalendarTarget\(\{ appointmentId: initialAppointmentId/, "a deep link outside the initial date must recover by exact id before clearing navigation state");
 assert.doesNotMatch(initialNavigationSource, /if \(!loading && data\) \{\s*clearCalendarNavigationTarget\(\);/u, "a missing target must not be cleared before exact recovery");
 
 assert.match(source, /url\.searchParams\.delete\("appointmentId"\)/, "closing must consume the target id");
 assert.match(source, /url\.searchParams\.delete\("pendingResult"\)/, "closing must consume the pending-result marker");
-assert.match(source, /function closeDrawer\(\) \{\s*clearCalendarNavigationTarget\(\);/s, "closing the appointment must clear only navigation state");
+const closeDrawerStart = source.indexOf("function closeDrawer()");
+const closeDrawerEnd = source.indexOf("\n  function closeFullEditor", closeDrawerStart);
+assert.notEqual(closeDrawerStart, -1, "calendar workspace must define closeDrawer()");
+assert.notEqual(closeDrawerEnd, -1, "closeDrawer() must have a stable end marker");
+const closeDrawerSource = source.slice(closeDrawerStart, closeDrawerEnd);
+assert.match(closeDrawerSource, /clearCalendarNavigationTarget\(\);/, "closing the appointment must clear only navigation state");
 console.log(JSON.stringify({ targetId, targetDate, sameDayCount: sameDayAppointments.length, exactQueryCount: exactBody.appointments.length, status: "passed" }));
