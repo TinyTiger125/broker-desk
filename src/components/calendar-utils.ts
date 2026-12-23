@@ -52,6 +52,23 @@ export function rangeForView(cursor: string, view: CalendarView): { from: string
   return { from, to: wallDate(date) };
 }
 
+/**
+ * Fetch enough surrounding days for a calendar view without changing the
+ * visible cursor. The navigation target must never turn this into an
+ * appointment-id-only query: the selected appointment is a focus target, not
+ * a replacement for the user's date range.
+ */
+export function calendarFetchRangeFor(cursor: string, view: CalendarView): { from: string; to: string } {
+  const range = rangeForView(cursor, view);
+  if (view === "day") return { from: addWallDays(range.from, -1), to: addWallDays(range.to, 1) };
+  if (view === "week") return { from: addWallDays(range.from, -7), to: addWallDays(range.to, 7) };
+  if (view === "month") {
+    const grid = monthGridDates(cursor);
+    return { from: grid[0], to: addWallDays(grid[grid.length - 1], 1) };
+  }
+  return range;
+}
+
 export function datesBetween(from: string, to: string): string[] {
   const dates: string[] = [];
   const cursor = parseWallDate(from);

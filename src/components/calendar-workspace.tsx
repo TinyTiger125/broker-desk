@@ -26,6 +26,7 @@ import { CalendarGrid, type CalendarGridMoveRequest, type CalendarGridResizeRequ
 import { calendarAppointmentTarget, clearBrokerDeskNotification, emitBrokerDeskNotification, replaceBrokerDeskPendingResults, resolveBrokerDeskNotificationHref, subscribeToBrokerDeskNotificationNavigation } from "@/components/notification-events";
 import {
   addWallDays,
+  calendarFetchRangeFor,
   composeWallDateTime,
   datesBetween,
   formatDateTime,
@@ -79,6 +80,11 @@ type PendingCalendarChange = CalendarGridMoveRequest & {
   rescheduleKey: string;
   resizeKey: string;
   proposeKey: string;
+};
+
+type CalendarTargetResolution = {
+  body: CalendarResponse;
+  appointment: CalendarAppointment;
 };
 
 type CalendarPreviewDataStatus = "idle" | "loading" | "ready" | "error";
@@ -575,6 +581,14 @@ function syncCalendarUrl(date: string, view: CalendarView): void {
   window.history.replaceState(window.history.state, "", `${url.pathname}${url.search}${url.hash}`);
 }
 
+function clearCalendarNavigationTarget(): void {
+  if (typeof window === "undefined") return;
+  const url = new URL(window.location.href);
+  url.searchParams.delete("appointmentId");
+  url.searchParams.delete("pendingResult");
+  window.history.replaceState(window.history.state, "", `${url.pathname}${url.search}${url.hash}`);
+}
+
 function moveAppointmentLabel(appointment: CalendarAppointment, data: CalendarResponse, locale: CalendarLocale): string {
   const kind = labelsFor(locale, CALENDAR_KIND_LABELS[appointment.kind]);
   const client = optionLabel(data.clients, appointment.clientId);
@@ -630,7 +644,10 @@ export function CalendarWorkspace({ locale, initialView, initialDate, initialApp
   const interactionAnchorRef = useRef<CalendarPopoverAnchor | null>(null);
   const notificationButtonRef = useRef<HTMLButtonElement | null>(null);
   const initialOpenHandledRef = useRef(false);
+  const initialTargetResolutionRef = useRef<string | null>(null);
   const focusAppointmentIdRef = useRef<string | null>(null);
+  const navigationSequenceRef = useRef(0);
+  const navigationAbortRef = useRef<AbortController | null>(null);
   const draftRef = useRef<DraftAppointment | null>(null);
   const reminderSeenRef = useRef(new Set<string>());
   const reminderTimerRef = useRef<number | null>(null);
@@ -643,27 +660,43 @@ export function CalendarWorkspace({ locale, initialView, initialDate, initialApp
   }, [initialView]);
 
   const range = useMemo(() => rangeForView(cursor, view), [cursor, view]);
-  const calendarFetchRange = useMemo(() => {
-    if (view === "day") return { from: addWallDays(range.from, -1), to: addWallDays(range.to, 1) };
-    if (view === "week") return { from: addWallDays(range.from, -7), to: addWallDays(range.to, 7) };
-    if (view === "month") {
-      const grid = monthGridDates(cursor);
-      return { from: grid[0], to: addWallDays(grid[grid.length - 1], 1) };
-    }
-    return range;
-  }, [cursor, range, view]);
+  const calendarFetchRange = useMemo(() => calendarFetchRangeFor(cursor, view), [cursor, view]);
   const loadedCalendarDays = useMemo(() => datesBetween(calendarFetchRange.from, calendarFetchRange.to), [calendarFetchRange]);
+  const startNavigationRequest = useCallback(() => {
+    navigationAbortRef.current?.abort();
+    const controller = new AbortController();
+    const sequence = navigationSequenceRef.current + 1;
+    navigationSequenceRef.current = sequence;
+    navigationAbortRef.current = controller;
+    return { controller, sequence };
+  }, []);
+  const requestCalendarResponse = useCallback(async (input: { from: string; to: string; view: CalendarView; appointmentId?: string }, signal: AbortSignal): Promise<CalendarResponse> => {
+    const params = new URLSearchParams({ view: input.view, from: input.from, to: input.to, timezone: "Asia/Tokyo" });
+    if (input.appointmentId) params.set("appointmentId", input.appointmentId);
+    const response = await fetch(`/api/calendar?${params.toString()}`, { cache: "no-store", signal });
+    const body = await response.json().catch(() => null) as CalendarResponse | { error?: string } | null;
+    if (!response.ok || !body || !("appointments" in body)) {
+      if (isCalendarDisabledError(body)) setDisabled(true);
+      throw new Error(body && "error" in body && body.error ? body.error : text.loadError);
+    }
+    return body;
+  }, [text.loadError]);
+  const resolveCalendarTarget = useCallback(async (input: { appointmentId: string; hintDate: string; view: CalendarView; signal: AbortSignal }): Promise<CalendarTargetResolution | null> => {
+    const hintRange = calendarFetchRangeFor(input.hintDate, input.view);
+    const exactBody = await requestCalendarResponse({ ...hintRange, view: input.view, appointmentId: input.appointmentId }, input.signal);
+    const exactAppointment = exactBody.appointments.find((appointment) => appointment.id === input.appointmentId);
+    if (!exactAppointment) return null;
+    const targetRange = calendarFetchRangeFor(exactAppointment.start.slice(0, 10), input.view);
+    const completeBody = await requestCalendarResponse({ ...targetRange, view: input.view }, input.signal);
+    const appointment = completeBody.appointments.find((candidate) => candidate.id === input.appointmentId);
+    return appointment ? { body: completeBody, appointment } : null;
+  }, [requestCalendarResponse]);
   const loadData = useCallback(async (signal?: AbortSignal) => {
     if (moduleState !== "enabled") return;
     setLoading(true);
     setError(null);
     try {
-      const params = new URLSearchParams({ view, from: calendarFetchRange.from, to: calendarFetchRange.to, timezone: "Asia/Tokyo" });
-      if (initialAppointmentId) params.set("appointmentId", initialAppointmentId);
-      const response = await fetch(`/api/calendar?${params.toString()}`, { cache: "no-store", signal });
-      const body = await response.json().catch(() => null) as CalendarResponse | { error?: string } | null;
-      if (!response.ok) { if (isCalendarDisabledError(body)) setDisabled(true); throw new Error(body && "error" in body && body.error ? body.error : text.loadError); }
-      const calendarBody = body as CalendarResponse;
+      const calendarBody = await requestCalendarResponse({ view, from: calendarFetchRange.from, to: calendarFetchRange.to }, signal ?? new AbortController().signal);
       setData(calendarBody);
       if (notificationScopeKey) {
         replaceBrokerDeskPendingResults({
@@ -692,7 +725,7 @@ export function CalendarWorkspace({ locale, initialView, initialDate, initialApp
     } finally {
       setLoading(false);
     }
-  }, [calendarFetchRange.from, calendarFetchRange.to, initialAppointmentId, locale, moduleState, notificationScopeKey, text.loadError, view]);
+  }, [calendarFetchRange.from, calendarFetchRange.to, locale, moduleState, notificationScopeKey, requestCalendarResponse, text.loadError, view]);
 
   useEffect(() => {
     if (!notificationScopeKey || moduleState === "enabled") return;
@@ -704,6 +737,8 @@ export function CalendarWorkspace({ locale, initialView, initialDate, initialApp
     void loadData(controller.signal);
     return () => controller.abort();
   }, [loadData, reloadToken]);
+
+  useEffect(() => () => navigationAbortRef.current?.abort(), []);
 
   useEffect(() => {
     if (reminderTimerRef.current !== null) {
@@ -841,6 +876,38 @@ export function CalendarWorkspace({ locale, initialView, initialDate, initialApp
   }, [currentCalendarAnchor]);
 
   useEffect(() => {
+    if (initialAppointmentId && !selected) {
+      if (!loading && data) {
+        if (initialTargetResolutionRef.current !== initialAppointmentId) {
+          initialTargetResolutionRef.current = initialAppointmentId;
+          const requestView = view;
+          const request = startNavigationRequest();
+          void resolveCalendarTarget({ appointmentId: initialAppointmentId, hintDate: safeDateCursor(initialDate ?? cursor), view: requestView, signal: request.controller.signal })
+            .then((resolved) => {
+              if (navigationSequenceRef.current !== request.sequence || view !== requestView) return;
+              if (!resolved) {
+                clearCalendarNavigationTarget();
+                setSelectedId(undefined);
+                initialOpenHandledRef.current = true;
+                return;
+              }
+              const targetDate = resolved.appointment.start.slice(0, 10);
+              setPreviewCursor(null);
+              setCursor(targetDate);
+              syncCalendarUrl(targetDate, requestView);
+              setData(resolved.body);
+              setSelectedId(resolved.appointment.id);
+            })
+            .catch((cause) => {
+              if (cause instanceof DOMException && cause.name === "AbortError") return;
+              if (navigationSequenceRef.current !== request.sequence || view !== requestView) return;
+              initialOpenHandledRef.current = true;
+              setMessage({ tone: "error", text: cause instanceof Error ? cause.message : text.loadError });
+            });
+        }
+      }
+      return;
+    }
     if (!selected) return;
     if (initialAppointmentId && !initialOpenHandledRef.current) {
       const appointmentDate = selected.start.slice(0, 10);
@@ -858,7 +925,7 @@ export function CalendarWorkspace({ locale, initialView, initialDate, initialApp
       return;
     }
     if (!draft) setDraft(draftFromAppointment(selected));
-  }, [cursor, draft, initialAppointmentId, initialPendingResult, openAppointment, selected, view]);
+  }, [cursor, data, draft, initialAppointmentId, initialDate, initialPendingResult, loading, openAppointment, resolveCalendarTarget, startNavigationRequest, text.loadError, selected, view]);
 
   useEffect(() => subscribeToBrokerDeskNotificationNavigation((event) => {
     if (event.detail.scopeKey !== notificationScopeKey || !draft) return;
@@ -929,9 +996,18 @@ export function CalendarWorkspace({ locale, initialView, initialDate, initialApp
     }
     setPendingOpenId(item.appointmentId);
     setMessage(null);
+    const requestView = view;
+    const request = startNavigationRequest();
     try {
-      const current = data?.appointments.find((appointment) => appointment.id === item.appointmentId);
+      const targetDate = item.start.slice(0, 10);
+      const targetIsLoaded = loadedCalendarDays.includes(targetDate);
+      const current = targetIsLoaded ? data?.appointments.find((appointment) => appointment.id === item.appointmentId) : undefined;
       if (current) {
+        if (cursor !== targetDate) {
+          setPreviewCursor(null);
+          setCursor(targetDate);
+          syncCalendarUrl(targetDate, requestView);
+        }
         setSelectedId(current.id);
         setDraft(draftFromAppointment(current));
         setFullEditorOpen(true);
@@ -940,13 +1016,15 @@ export function CalendarWorkspace({ locale, initialView, initialDate, initialApp
         setPopoverAnchor(nextAnchor);
         return;
       }
-      const params = new URLSearchParams({ view, from: range.from, to: range.to, timezone: "Asia/Tokyo", appointmentId: item.appointmentId });
-      const response = await fetch(`/api/calendar?${params.toString()}`, { cache: "no-store" });
-      const body = await response.json().catch(() => null) as CalendarResponse | { error?: string } | null;
-      if (!response.ok || !body || !("appointments" in body)) { if (isCalendarDisabledError(body)) setDisabled(true); throw new Error(body && "error" in body && body.error ? body.error : text.loadError); }
-      const appointment = body.appointments.find((candidate) => candidate.id === item.appointmentId);
-      if (!appointment) throw new Error(text.loadError);
-      setData((currentData) => currentData ? { ...currentData, appointments: [...currentData.appointments.filter((candidate) => candidate.id !== appointment.id), appointment] } : body);
+      const resolved = await resolveCalendarTarget({ appointmentId: item.appointmentId, hintDate: targetDate, view: requestView, signal: request.controller.signal });
+      if (navigationSequenceRef.current !== request.sequence || view !== requestView) return;
+      if (!resolved) throw new Error(text.loadError);
+      const resolvedDate = resolved.appointment.start.slice(0, 10);
+      setPreviewCursor(null);
+      setCursor(resolvedDate);
+      syncCalendarUrl(resolvedDate, requestView);
+      setData(resolved.body);
+      const appointment = resolved.appointment;
       setSelectedId(appointment.id);
       setDraft(draftFromAppointment(appointment));
       setFullEditorOpen(true);
@@ -954,9 +1032,11 @@ export function CalendarWorkspace({ locale, initialView, initialDate, initialApp
       interactionAnchorRef.current = nextAnchor;
       setPopoverAnchor(nextAnchor);
     } catch (cause) {
+      if (cause instanceof DOMException && cause.name === "AbortError") return;
+      if (navigationSequenceRef.current !== request.sequence || view !== requestView) return;
       setMessage({ tone: "error", text: cause instanceof Error ? cause.message : text.loadError });
     } finally {
-      setPendingOpenId(null);
+      if (navigationSequenceRef.current === request.sequence) setPendingOpenId(null);
     }
   }
 
@@ -965,6 +1045,7 @@ export function CalendarWorkspace({ locale, initialView, initialDate, initialApp
   }
 
   function closeDrawer() {
+    clearCalendarNavigationTarget();
     setDraft(null);
     setSelectedId(undefined);
     setPopoverAnchor(null);

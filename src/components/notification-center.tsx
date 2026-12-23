@@ -4,7 +4,6 @@ import { usePathname } from "next/navigation";
 import { useCallback, useEffect, useId, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import type { Locale } from "@/lib/locale";
-import type { CalendarNotificationSnapshot } from "@/lib/calendar/contract";
 import {
   isInternalHref,
   resolveBrokerDeskNotificationHref,
@@ -17,6 +16,10 @@ import {
   type BrokerDeskNotificationRecord,
   type BrokerDeskPendingResultsSnapshot,
 } from "@/components/notification-events";
+import {
+  requestCalendarNotificationSnapshot,
+  SNAPSHOT_REQUEST_TIMEOUT_MS,
+} from "./notification-center-load";
 import styles from "./notification-center.module.css";
 
 const MAX_RECORDS = 50;
@@ -254,6 +257,9 @@ function NotificationCenterRuntime({ locale, scopeKey, moduleStatus = "unknown",
   const retryFocusPendingRef = useRef(false);
   const seenKeysRef = useRef(new Set<string>());
   const readMutationIdsRef = useRef(new Set<string>());
+  const snapshotRequestStartedAtRef = useRef<number | null>(null);
+  const snapshotLoadStateRef = useRef<SnapshotLoadState>("loading");
+  const resumeRetryQueuedRef = useRef(false);
   // Server-backed records are loaded after mount. Keep the server and first client
   // render identical and do not flash a previous tenant's records.
   const [records, setRecords] = useState<BrokerDeskNotificationRecord[]>([]);
@@ -315,6 +321,9 @@ function NotificationCenterRuntime({ locale, scopeKey, moduleStatus = "unknown",
     let disposed = false;
     const controller = new AbortController();
     const preserveCurrentScope = restoredScopeKeyRef.current === scopeKey;
+    snapshotRequestStartedAtRef.current = Date.now();
+    snapshotLoadStateRef.current = "loading";
+    resumeRetryQueuedRef.current = false;
     restoredScopeKeyRef.current = null;
     attentionCollapseTimersRef.current.forEach((timer) => window.clearTimeout(timer));
     attentionCollapseTimersRef.current.clear();
@@ -343,12 +352,7 @@ function NotificationCenterRuntime({ locale, scopeKey, moduleStatus = "unknown",
         window.cancelAnimationFrame(readyFrame);
       };
     }
-    void fetch("/api/calendar/notifications", { cache: "no-store", signal: controller.signal })
-      .then(async (response) => {
-        const body = await response.json().catch(() => null) as CalendarNotificationSnapshot | null;
-        if (!response.ok || !body || !Array.isArray(body.records) || !Array.isArray(body.pendingResults)) throw new Error("calendar_notifications_unavailable");
-        return body;
-      })
+    void requestCalendarNotificationSnapshot({ signal: controller.signal })
       .then((snapshot) => {
         if (disposed) return;
         const durableRecords = snapshot.records.map((record): BrokerDeskNotificationRecord => {
@@ -370,11 +374,15 @@ function NotificationCenterRuntime({ locale, scopeKey, moduleStatus = "unknown",
           return nextRecords;
         });
         restoredScopeKeyRef.current = scopeKey;
+        snapshotLoadStateRef.current = "ready";
+        snapshotRequestStartedAtRef.current = null;
         setSnapshotLoadState("ready");
         setRestoredScopeKey(scopeKey);
       })
       .catch((error) => {
         if (disposed || (error instanceof DOMException && error.name === "AbortError")) return;
+        snapshotLoadStateRef.current = "error";
+        snapshotRequestStartedAtRef.current = null;
         setSnapshotLoadState("error");
         restoredScopeKeyRef.current = scopeKey;
         setRestoredScopeKey(scopeKey);
@@ -385,6 +393,23 @@ function NotificationCenterRuntime({ locale, scopeKey, moduleStatus = "unknown",
       window.cancelAnimationFrame(resetFrame);
     };
   }, [locale, moduleStatus, scopeKey, snapshotRetryToken]);
+
+  useEffect(() => {
+    if (scopeKey === "anonymous" || moduleStatus !== "enabled") return;
+    const recoverSuspendedSnapshot = () => {
+      if (document.visibilityState !== "visible" || snapshotLoadStateRef.current !== "loading") return;
+      const startedAt = snapshotRequestStartedAtRef.current;
+      if (startedAt === null || Date.now() - startedAt < SNAPSHOT_REQUEST_TIMEOUT_MS || resumeRetryQueuedRef.current) return;
+      resumeRetryQueuedRef.current = true;
+      setSnapshotRetryToken((value) => value + 1);
+    };
+    document.addEventListener("visibilitychange", recoverSuspendedSnapshot);
+    window.addEventListener("pageshow", recoverSuspendedSnapshot);
+    return () => {
+      document.removeEventListener("visibilitychange", recoverSuspendedSnapshot);
+      window.removeEventListener("pageshow", recoverSuspendedSnapshot);
+    };
+  }, [moduleStatus, scopeKey]);
 
   useEffect(() => {
     return subscribeToBrokerDeskNotifications((event: BrokerDeskNotificationEvent) => {
@@ -568,6 +593,22 @@ function NotificationCenterRuntime({ locale, scopeKey, moduleStatus = "unknown",
     setSnapshotRetryToken((value) => value + 1);
   };
 
+  const toggleOpen = () => {
+    if (open) {
+      setOpen(false);
+      return;
+    }
+    const startedAt = snapshotRequestStartedAtRef.current;
+    const requestExpired = snapshotLoadState === "loading"
+      && startedAt !== null
+      && Date.now() - startedAt >= SNAPSHOT_REQUEST_TIMEOUT_MS;
+    if (snapshotLoadState === "error" || requestExpired) {
+      retryFocusPendingRef.current = false;
+      setSnapshotRetryToken((value) => value + 1);
+    }
+    setOpen(true);
+  };
+
   const navigateTo = (record: BrokerDeskNotificationRecord) => {
     const actionHref = record.action?.id === "open" && record.action.href && isInternalHref(record.action.href)
       ? record.action.href
@@ -687,7 +728,7 @@ function NotificationCenterRuntime({ locale, scopeKey, moduleStatus = "unknown",
           title={copy.label}
         aria-haspopup="dialog"
         aria-expanded={open}
-        onClick={() => setOpen((current) => !current)}
+        onClick={toggleOpen}
       >
         <NotificationIcon key={bellMotionVersion} />
         {attention.length > 0 ? <span className={styles.badge}>{attention.length > 99 ? "99+" : attention.length}</span> : null}
